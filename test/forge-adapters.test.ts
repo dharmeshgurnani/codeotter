@@ -210,7 +210,9 @@ test("git server adapters", async (ctx) => {
       assert.equal(hooks.length, 0);
       const r = dc.route!("pr:comment:added", { pullRequest: { id: 9, state: "OPEN", toRef: { repository: { slug: "app", project: { key: "PROJ" } } } }, comment: { id: 40, text: "/review", author: { slug: "lead" }, createdDate: 1762000000000 } });
       assert.deepEqual([r?.repo, r?.comment?.id, r?.comment?.prNumber, r?.comment?.user.login], ["bitbucketdc~PROJ/app", 40, 9, "lead"]);
-      assert.equal(dc.route!("pr:comment:added", { pullRequest: { id: 9 }, comment: { id: 1 }, commentParentId: 3 })?.comment, undefined, "replies are not commands");
+      assert.equal(r?.inThread, undefined);
+      const reply = dc.route!("pr:comment:added", { pullRequest: { id: 9 }, comment: { id: 1 }, commentParentId: 3 });
+      assert.deepEqual([reply?.comment?.id, reply?.inThread], [1, true], "a reply is a thread-reply candidate");
       ctx.diagnostic("Bitbucket Data Center: webhook added once, removed by id; comment events routed");
     }
 

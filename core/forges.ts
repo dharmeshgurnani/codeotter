@@ -219,6 +219,10 @@ const restLines = (s: string | undefined) => lines(s).slice(1).join("\n").trim()
 const isSha = (s: string) => /^[0-9a-f]{40}$/i.test(String(s || ""));
 const iso = (v: string | number | null | undefined) => (v === undefined || v === null || v === "" ? "" : new Date(typeof v === "number" ? v : String(v)).toISOString());
 const safeFile = (p: string) => !!p && !String(p).split("/").some((s) => !s || s === "." || s === "..");
+// A server date (ISO text or epoch ms) as ISO 8601; "" for anything unreadable rather than a throw.
+const when = (v: unknown) => { const d = new Date(typeof v === "number" ? v : String(v ?? "")); return v === undefined || v === null || v === "" || Number.isNaN(d.getTime()) ? "" : d.toISOString(); };
+// Thread comments oldest first; ids may be "<thread>:<comment>" (Azure DevOps), compared by their last part.
+const byTime = (a: ThreadComment, b: ThreadComment) => a.created_at.localeCompare(b.created_at) || Number(String(a.id).split(":").pop()) - Number(String(b.id).split(":").pop());
 // The HTTP status an httpError() carries; anything else has none.
 const statusOf = (e: unknown): number | undefined => (typeof e === "object" && e !== null && "status" in e && typeof e.status === "number" ? e.status : undefined);
 
@@ -619,7 +623,7 @@ interface BbPull {
 interface BbPage<T> { values?: T[]; next?: string }
 interface BbDiffstat { new?: { path?: string }; old?: { path?: string }; lines_added?: number; lines_removed?: number }
 interface BbCommit { hash: string; message?: string; author?: { user?: BbUser; raw?: string }; date?: string }
-interface BbComment { id: number; content?: { raw?: string }; created_on?: string; user?: BbUser; inline?: unknown; parent?: unknown; deleted?: boolean; resolution?: unknown }
+interface BbComment { id: number; content?: { raw?: string }; created_on?: string; user?: BbUser; inline?: { path?: string; to?: number | null; from?: number | null } | null; parent?: { id?: number } | null; deleted?: boolean; resolution?: unknown }
 interface BbRepo { mainbranch?: { name?: string }; workspace?: { slug?: string }; full_name?: string; slug?: string }
 interface BbIssue { id?: number; title?: string; content?: { raw?: string }; state?: string; links?: { html?: { href?: string } }; kind?: string; priority?: string }
 interface BbHook { url?: string; uuid: string }
@@ -781,6 +785,26 @@ function bitbucket(id: string, f: AuthedConfig): Forge {
       return (p?.reviewers || []).some((u) => !!u && (u.account_id === who || u.uuid === who));
     },
     react: () => null,
+    // Inline comments and their replies (parent.id), grouped under the first comment of each chain; line < 0: old side.
+    async reviewThreads(repo, n) {
+      const rows = (await list<BbComment>(`${r(repo)}/pullrequests/${n}/comments`)).filter((c) => Number.isSafeInteger(Number(c?.id)));
+      const byId = new Map(rows.map((c) => [Number(c.id), c]));
+      const threads = new Map<number, ThreadComment[]>();
+      for (const c of rows) {
+        let root = c;
+        for (let i = 0; i < 50 && root.parent && byId.has(Number(root.parent.id)); i++) root = byId.get(Number(root.parent.id))!; // has() just above
+        const to = Number(root.inline?.to) || 0, from = Number(root.inline?.from) || 0;
+        const path = String(root.inline?.path || ""), line = to > 0 ? to : from > 0 ? -from : 0;
+        if (c.deleted || root.parent || !line || !safeFile(path)) continue;
+        const t: ThreadComment = { id: Number(c.id), body: String(c.content?.raw || ""), created_at: when(c.created_on), user: { id: c.user?.account_id || c.user?.uuid || "", login: login(c.user) }, bot: false, path, line, hunk: "" };
+        threads.set(Number(root.id), [...(threads.get(Number(root.id)) || []), t]);
+      }
+      return [...threads.values()].map((t) => t.sort(byTime));
+    },
+    replyInThread(repo, n, root, body) {
+      if (!Number.isSafeInteger(Number(root.id)) || Number(root.id) <= 0) throw new Error("Invalid comment id");
+      return api(`${r(repo)}/pullrequests/${n}/comments`, { method: "POST", body: { content: { raw: body }, parent: { id: Number(root.id) } } });
+    },
     async ensureHook(repo, url, secret) {
       const hooks = await list<BbHook>(`${r(repo)}/hooks`);
       if (hooks.some((h) => h?.url === url)) return false;
@@ -799,7 +823,8 @@ function bitbucket(id: string, f: AuthedConfig): Forge {
       const repo = `${id}~${nativeOf(p.destination?.repository || x.repository)}`;
       // pushes to the source branch arrive as pullrequest:push, edits as pullrequest:updated
       if (["pullrequest:created", "pullrequest:updated", "pullrequest:push"].includes(event)) return p.state === "OPEN" ? { repo, pr: normalize(p, repo) } : null;
-      if (event === "pullrequest:comment_created" && x.comment && !x.comment.deleted) return { repo, comment: toComment(x.comment, p.id) };
+      // a reply (it has a parent): maybe one under CodeOtter's inline comment
+      if (event === "pullrequest:comment_created" && x.comment && !x.comment.deleted) return { repo, comment: toComment(x.comment, p.id), ...(x.comment.parent ? { inThread: true } : {}) };
       return null;
     },
   };
@@ -816,8 +841,10 @@ interface DcPull {
   state?: string; draft?: boolean; version?: number; reviewers?: ({ user?: DcUser } | null)[];
 }
 interface DcPage<T> { values?: T[]; isLastPage?: boolean; nextPageStart: number }
-interface DcComment { id: number; text?: string; createdDate?: number; author?: DcUser; version?: number; threadResolved?: boolean }
-interface DcActivity { action?: string; comment?: DcComment; commentAnchor?: unknown }
+interface DcAnchor { path?: string; line?: number; lineType?: string; fileType?: string }
+interface DcComment { id: number; text?: string; createdDate?: number; author?: DcUser; version?: number; threadResolved?: boolean; comments?: (DcComment | null)[]; anchor?: DcAnchor | null }
+interface DcActivity { action?: string; comment?: DcComment; commentAnchor?: DcAnchor | null }
+interface DcCodeHit { repository?: DcRepoRef; file?: string | { path?: string }; hitContexts?: ({ line?: number; text?: string } | null)[][] }
 interface DcCommit { id: string; message?: string; author?: DcUser; authorTimestamp?: number }
 interface DcSegment { type?: string; lines?: { line: string }[] }
 interface DcHunk { sourceLine: number; sourceSpan: number; destinationLine: number; destinationSpan: number; segments?: DcSegment[] }
@@ -831,7 +858,7 @@ function bitbucketdc(id: string, f: AuthedConfig): Forge {
     if (!f.url) throw new Error(`Set the ${f.label} server under Admin / Git providers`);
     if (!f.token) throw new Error(`Configure an access token in Admin / Git providers / ${f.label}`);
     if (path.split(/[/?]/).some((p) => p === "." || p === "..")) throw new Error("Invalid git server API path");
-    return http(f, `${f.url}/rest/${path.startsWith("build-status/") ? "" : "api/latest/"}${path}`, { ...opts, what: path.split("?")[0] }) as Promise<T>;
+    return http(f, `${f.url}/rest/${/^(?:build-status|search)\//.test(path) ? "" : "api/latest/"}${path}`, { ...opts, what: path.split("?")[0] }) as Promise<T>;
   };
   const list = async <T = unknown>(path: string, max = 2000): Promise<T[]> => {
     const rows: T[] = [];
@@ -901,7 +928,24 @@ function bitbucketdc(id: string, f: AuthedConfig): Forge {
       const page = await api<DcPage<DcCommit> | null>(`${r(repo)}/commits?until=${enc(branch)}&limit=${n}`);
       return (page?.values || []).map((c) => ({ sha: String(c.id || "").slice(0, 7), message: firstLine(c.message).trim(), author: login(c.author) || c.author?.name || "" }));
     },
-    searchCode: async () => null, // code search is a separate, optional Data Center plugin API
+    // The search REST API (Bitbucket 6.0+ with its search server) on the configured origin, narrowed to the repository.
+    // null: the server has no search (404).
+    async searchCode(repo, term, limit = 5) {
+      const [key, slug] = native(repo).split("/");
+      const res = await api<{ code?: { values?: DcCodeHit[] } } | null>("search/latest/search", { method: "POST", body: {
+        query: `"${term.replace(/"/g, "")}" project:${key} repo:${slug}`, entities: { code: {} }, limits: { primary: Math.min(20, limit), secondary: 0 },
+      } }).catch((e: unknown) => { if (statusOf(e) === 404) return undefined; throw e; });
+      if (res === undefined) return null;
+      // hit lines are HTML-escaped text with the match wrapped in <em>: drop only those tags, then unescape
+      const text = (s: string | undefined) => String(s || "").replace(/<\/?em>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#0?39;|&#x27;/g, "'").replace(/&amp;/g, "&");
+      return (Array.isArray(res?.code?.values) ? res.code.values : [])
+        .filter((v) => !!v && (!v.repository || nativeOf(v.repository).toLowerCase() === native(repo).toLowerCase()))
+        .slice(0, limit).map((v): CodeHit => {
+          const hits = (Array.isArray(v.hitContexts) ? v.hitContexts : []).flatMap((x) => (Array.isArray(x) ? x : []));
+          const m = hits.find((l) => String(l?.text || "").includes("<em>")) || hits[0];
+          return { path: String(typeof v.file === "string" ? v.file : v.file?.path || ""), line: Number(m?.line) > 0 ? Number(m?.line) : 0, snippet: text(m?.text) };
+        }).filter((h) => safeFile(h.path));
+    },
     compare: async (repo, from, to) => unified(await api<DcDiff | null>(`${r(repo)}/compare/diff?from=${enc(to)}&to=${enc(from)}&contextLines=3`)),
     issue: async () => null, // issues live in Jira
     status: (_repo, sha, s) => api(`build-status/1.0/commits/${enc(sha)}`, { method: "POST", body: { state: STATE.bitbucket[s.state] || "FAILED", key: s.context, name: s.context, url: s.target_url, description: s.description } }),
@@ -940,6 +984,35 @@ function bitbucketdc(id: string, f: AuthedConfig): Forge {
         if (!done?.threadResolved) await api(`${r(repo)}/pull-requests/${n}/comments`, { method: "POST", body: { text: note, parent: { id: Number(c.id) } } });
       }
       return open.length;
+    },
+    // An anchored comment with its nested replies is a thread, oldest first; line < 0 is a line on the old (FROM) side.
+    async reviewThreads(repo, n) {
+      const nested = new Set<number>();
+      const walk = (c: DcComment, out: DcComment[], depth: number): DcComment[] => {
+        for (const x of depth < 50 && Array.isArray(c.comments) ? c.comments : []) {
+          if (!x || !Number.isSafeInteger(Number(x.id))) continue;
+          nested.add(Number(x.id));
+          out.push(x);
+          walk(x, out, depth + 1);
+        }
+        return out;
+      };
+      // activities come newest first and may name one comment more than once: the first (newest) is kept
+      const seen = new Set<number>();
+      const roots = (await list<DcActivity>(`${r(repo)}/pull-requests/${n}/activities`, 1000))
+        .filter((a): a is DcActivity & { comment: DcComment } => a.action === "COMMENTED" && !!a.comment && Number.isSafeInteger(Number(a.comment.id)) && !!(a.commentAnchor || a.comment.anchor))
+        .filter((a) => !seen.has(Number(a.comment.id)) && !!seen.add(Number(a.comment.id)))
+        .map((a) => ({ anchor: a.commentAnchor || a.comment.anchor || {}, rows: walk(a.comment, [a.comment], 0) }));
+      return roots.filter(({ rows }) => !nested.has(Number(rows[0].id))).flatMap(({ anchor, rows }) => {
+        const path = String(anchor.path || ""), at = Number(anchor.line) || 0;
+        const line = at > 0 ? (anchor.fileType === "FROM" ? -at : at) : 0;
+        if (!line || !safeFile(path)) return [];
+        return [rows.map((c): ThreadComment => ({ id: Number(c.id), body: String(c.text || ""), created_at: when(c.createdDate), user: { id: c.author?.id ?? "", login: login(c.author) }, bot: false, path, line, hunk: "" })).sort(byTime)];
+      });
+    },
+    replyInThread(repo, n, root, body) {
+      if (!Number.isSafeInteger(Number(root.id)) || Number(root.id) <= 0) throw new Error("Invalid comment id");
+      return api(`${r(repo)}/pull-requests/${n}/comments`, { method: "POST", body: { text: body, parent: { id: Number(root.id) } } });
     },
     async setBody(repo, n, body) {
       const p = await api<DcPull>(`${r(repo)}/pull-requests/${n}`);
@@ -986,7 +1059,8 @@ function bitbucketdc(id: string, f: AuthedConfig): Forge {
       if (!p) return null;
       const repo = `${id}~${nativeOf(p.toRef?.repository)}`;
       if (event === "pr:opened" || event === "pr:from_ref_updated") return p.state === "OPEN" ? { repo, pr: normalize(p, repo) } : null;
-      if (event === "pr:comment:added" && x.comment && !x.commentParentId) return { repo, comment: toComment(x.comment, p.id) };
+      // a reply (it has a parent): maybe one under CodeOtter's inline comment
+      if (event === "pr:comment:added" && x.comment) return { repo, comment: toComment(x.comment, p.id), ...(x.commentParentId ? { inThread: true } : {}) };
       return null;
     },
   };
@@ -996,6 +1070,8 @@ function bitbucketdc(id: string, f: AuthedConfig): Forge {
 // Azure DevOps Services. A personal access token (Basic, empty user) and the organizations it may read.
 // Azure has no unified-diff endpoint: the diff is built here from the blobs of each changed file.
 const AZ = "https://dev.azure.com";
+// Code Search (a Microsoft extension) answers on its own fixed host, with the same token.
+const AZ_SEARCH = "https://almsearch.dev.azure.com";
 const AZ_SEG = /^[\w](?:[\w. -]*[\w.-])?$/;
 export const AZURE_MAX_DESCRIPTION = 4000;
 interface AzIdentity { uniqueName?: string; displayName?: string; id?: string }
@@ -1017,7 +1093,10 @@ interface AzComment {
   id: number; parentCommentId?: number; isDeleted?: boolean; commentType?: string; content?: string; publishedDate: string;
   author?: AzIdentity; _links?: { threads?: { href?: string } };
 }
-interface AzThread { id: number; isDeleted?: boolean; threadContext?: unknown; comments?: AzComment[]; status?: string }
+interface AzFilePos { line?: number; offset?: number }
+interface AzThreadContext { filePath?: string; rightFileStart?: AzFilePos | null; rightFileEnd?: AzFilePos | null; leftFileStart?: AzFilePos | null; leftFileEnd?: AzFilePos | null }
+interface AzThread { id: number; isDeleted?: boolean; threadContext?: AzThreadContext | null; comments?: AzComment[]; status?: string }
+interface AzCodeHit { path?: string; repository?: { name?: string }; matches?: { content?: ({ line?: number; codeSnippet?: string | null } | null)[] } }
 interface AzGitRepo { id?: string; name: string; isDisabled?: boolean; project: { id?: string; name: string } }
 interface AzWorkItem { id: number; fields?: { "System.Title"?: string; "System.Description"?: string; "System.State"?: string; "System.Tags"?: string } }
 interface AzSubscription { id?: string; eventType?: string; consumerInputs?: { url?: string }; publisherInputs?: { repository?: string } }
@@ -1172,7 +1251,25 @@ function azure(id: string, f: AuthedConfig): Forge {
       const rows = (await api<AzList<AzCommit> | null>(`${g(repo)}/commits?searchCriteria.itemVersion.version=${enc(b)}&searchCriteria.$top=${n}`))?.value || [];
       return rows.map((c) => ({ sha: String(c.commitId || "").slice(0, 7), message: firstLine(c.comment).trim(), author: c.author?.name || "" }));
     },
-    searchCode: async () => null, // Azure DevOps code search lives on almsearch.dev.azure.com, not the configured origin
+    // Code Search on almsearch.dev.azure.com, narrowed to the project and repository. null: the organization has not
+    // installed the Code Search extension (400/404).
+    async searchCode(repo, term, limit = 5) {
+      if (!f.token) throw new Error(`Configure an access token in Admin / Git providers / ${f.label}`);
+      const [org, project, name] = parts(repo);
+      const res = await http(f, `${AZ_SEARCH}/${enc(org)}/${enc(project)}/_apis/search/codesearchresults?api-version=7.1`, {
+        method: "POST", what: "search/codesearchresults",
+        body: { searchText: term, $skip: 0, $top: Math.min(20, limit), filters: { Project: [project], Repository: [name] }, includeFacets: false },
+      }).catch((e: unknown) => { if ([400, 404].includes(statusOf(e) ?? 0)) return undefined; throw e; }) as { results?: AzCodeHit[] } | null | undefined;
+      if (res === undefined) return null;
+      return (Array.isArray(res?.results) ? res.results : [])
+        .filter((v) => !!v && (!v.repository?.name || v.repository.name.toLowerCase() === name.toLowerCase()))
+        .slice(0, limit).map((v): CodeHit => {
+          const content = Array.isArray(v.matches?.content) ? v.matches.content : [];
+          const m = content.find((x) => Number(x?.line) > 0) || content[0];
+          const snippet = typeof m?.codeSnippet === "string" ? m.codeSnippet.split("\n").find((l) => l.includes(term)) || "" : "";
+          return { path: String(v.path || "").replace(/^\//, ""), line: Number(m?.line) > 0 ? Number(m?.line) : 0, snippet };
+        }).filter((h) => safeFile(h.path));
+    },
     async compare(repo, from, to) {
       const d = await api<{ changes?: AzChange[] } | null>(`${g(repo)}/diffs/commits?baseVersion=${enc(from)}&baseVersionType=commit&targetVersion=${enc(to)}&targetVersionType=commit&diffCommonCommit=true&$top=1000`);
       // the diffs endpoint lists items with objectIds; the changes shape matches the iteration one
@@ -1234,6 +1331,26 @@ function azure(id: string, f: AuthedConfig): Forge {
         await api(`${g(repo)}/pullRequests/${n}/threads/${thread}`, { method: "PATCH", body: { status: "fixed" } });
       }
       return open.length;
+    },
+    // Threads anchored on a file line, oldest comment first. Ids are "<thread>:<comment>", as comments() and the comment
+    // webhook give them; line < 0 is a line on the old side.
+    async reviewThreads(repo, n) {
+      return (await threads(repo, n)).flatMap((t) => {
+        const ctx = t.threadContext;
+        const path = String(ctx?.filePath || "").replace(/^\//, "");
+        const right = Number(ctx?.rightFileEnd?.line || ctx?.rightFileStart?.line) || 0, left = Number(ctx?.leftFileEnd?.line || ctx?.leftFileStart?.line) || 0;
+        const line = right > 0 ? right : left > 0 ? -left : 0;
+        if (t.isDeleted || !line || !safeFile(path) || !Number.isSafeInteger(Number(t.id))) return [];
+        const rows = (t.comments || []).filter((c) => !!c && !c.isDeleted && c.commentType !== "system" && Number.isSafeInteger(Number(c.id)))
+          .map((c): ThreadComment => ({ id: `${Number(t.id)}:${Number(c.id)}`, body: String(c.content || ""), created_at: when(c.publishedDate), user: { id: c.author?.id ?? "", login: login(c.author) }, bot: false, path, line, hunk: "", thread: String(Number(t.id)) }))
+          .sort(byTime);
+        return rows.length ? [rows] : [];
+      });
+    },
+    replyInThread(repo, n, root, body) {
+      const m = String(root.id).match(/^([1-9]\d*):([1-9]\d*)$/);
+      if (!m) throw new Error("Invalid Azure DevOps comment id");
+      return api(`${g(repo)}/pullRequests/${n}/threads/${Number(m[1])}/comments`, { method: "POST", body: { parentCommentId: Number(m[2]), content: body, commentType: 1 } });
     },
     async setBody(repo, n, body) {
       if (body.length > AZURE_MAX_DESCRIPTION) throw new Error(`Azure DevOps limits a pull request description to ${AZURE_MAX_DESCRIPTION} characters (this one is ${body.length})`);
@@ -1330,7 +1447,8 @@ function azure(id: string, f: AuthedConfig): Forge {
         const repo = `${id}~${repoOfPayload(p?.repository)}`;
         const thread = Number((String(c?._links?.threads?.href || "").match(/\/threads\/(\d+)/) || [])[1]);
         if (!p?.pullRequestId || !c?.id || !thread || repo === `${id}~` || c.commentType === "system") return null;
-        return { repo, comment: toComment(thread, c, p.pullRequestId) };
+        // a reply (it has a parent): maybe one under CodeOtter's inline comment
+        return { repo, comment: toComment(thread, c, p.pullRequestId), ...(Number(c.parentCommentId) > 0 ? { inThread: true } : {}) };
       }
       return null;
     },
