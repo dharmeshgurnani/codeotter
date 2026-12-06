@@ -7,7 +7,7 @@ import { parsePrUrl, validPrUrl } from "./git.ts";
 import { getRepoLearnings, reviewConfig } from "./context.ts";
 import { resolvePr, score } from "./review.ts";
 import { reviewPrompts } from "./fix.ts";
-import { reviewNext } from "./review-next.ts";
+import { reviewerParam, reviewNext } from "./review-next.ts";
 import { assertRepo, checkRepoScope, requestOrg, seesAll, visibleRepos } from "./access.ts";
 import { forViewer } from "./related.ts";
 import { repoOf } from "./views.ts";
@@ -194,6 +194,7 @@ const SERVER_TOOLS: McpToolDef[] = [
       type: "object",
       properties: {
         org: { type: "string", description: "Optional organization scope" },
+        reviewer: { type: "string", description: "Optional: only pull requests with a pending review request for this login; \"~none\" for those with no reviewer" },
       },
     },
   },
@@ -454,7 +455,7 @@ async function callTool(name: string, rawArgs: unknown, ctx: McpContext): Promis
       if (ctx.org && requestedOrg && requestedOrg !== ctx.org) {
         return toolError("Organization is outside the active scope");
       }
-      return okText(await reviewNext(org, ctx.viewer));
+      return okText(await reviewNext(org, ctx.viewer, reviewerParam(optString(rawArgs.reviewer, "arguments.reviewer", 200) || "")));
     } catch (err) {
       return toolError(err instanceof Error ? err.message : String(err));
     }

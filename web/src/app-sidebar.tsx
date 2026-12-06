@@ -37,6 +37,8 @@ type Props = {
   repos: string[];
   route: string;
   openCounts: Record<string, number>;
+  // open pull requests in the active organization overdue or at risk against the review SLA
+  sla?: { overdue: number; atRisk: number };
   settingsPages: { id: string; title: string; group: "settings" | "admin" | "workspace" | "repo" }[];
   org: string;
   setOrg: (o: string) => void;
@@ -193,7 +195,7 @@ function NavUser({ user, signInAvailable, onLogin, onLogout }: { user: User | nu
   );
 }
 
-export function AppSidebar({ repositoriesLoaded = true, repos, route, openCounts, settingsPages, org, setOrg, user, signInAvailable, onLogin, onLogout, go: rawGo, update }: Props) {
+export function AppSidebar({ repositoriesLoaded = true, repos, route, openCounts, sla, settingsPages, org, setOrg, user, signInAvailable, onLogin, onLogout, go: rawGo, update }: Props) {
   const { isMobile, setOpenMobile } = useSidebar();
   const go = (path: string) => {
     if (isMobile) setOpenMobile(false);
@@ -234,6 +236,12 @@ export function AppSidebar({ repositoriesLoaded = true, repos, route, openCounts
               <SidebarMenuButton tooltip="Home" isActive={route === "/"} onClick={() => go("/")}>
                 <House />
                 <span>Home</span>
+                {sla?.overdue || sla?.atRisk ? (
+                  <span className="ml-auto flex gap-1 group-data-[collapsible=icon]:hidden">
+                    {sla.overdue ? <Badge tone="bad" className="tabular-nums" title={`${sla.overdue} overdue`}>{sla.overdue}</Badge> : null}
+                    {sla.atRisk ? <Badge tone="warn" className="tabular-nums" title={`${sla.atRisk} at risk`}>{sla.atRisk}</Badge> : null}
+                  </span>
+                ) : null}
               </SidebarMenuButton>
             </SidebarMenuItem>
             <SidebarMenuItem>

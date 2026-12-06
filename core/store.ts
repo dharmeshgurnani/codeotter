@@ -27,7 +27,10 @@ export interface ReviewFailure { sha: string; at: number; tries: number; error: 
 export interface WebhookDelivery { at: number; event: string; delivery: string }
 export interface GuideSetting { use?: boolean; learnings?: string[] }
 // sandbox: core/sandbox.ts, kept apart from review so nothing that overrides review settings reaches it
-export interface RepoSetting { review?: Partial<ReviewSettings>; learnings?: string[]; accepted?: string[]; sandbox?: Partial<SandboxSettings> }
+// queue: Review next (core/review-next.ts): the repository's own SLA (hours; 0 = off, absent = the organization's) and
+// the reviewers suggested on its pull requests that have none
+export interface QueueSetting { slaHours?: number; reviewers?: string[] }
+export interface RepoSetting { review?: Partial<ReviewSettings>; learnings?: string[]; accepted?: string[]; sandbox?: Partial<SandboxSettings>; queue?: QueueSetting }
 // Generic OpenID Connect sign-in (PocketBase provider oidc2): the issuer it was discovered from, the email domains whose
 // verified addresses are trusted, auto-admission and whether the other sign-in buttons are hidden.
 export interface SsoSetting { issuer?: string; domains?: string[]; autoAdmit?: boolean; require?: boolean }
@@ -42,7 +45,8 @@ export interface SettingsMap {
   s1: ModelSetting;
   triage: TriageSetting;
   triageResults: Record<string, TriageResult>;
-  // Review next: hours before an open pull request counts as overdue, per organization ("" = no organization); 0 or missing = off
+  // Review next: hours from opening to the first review before an open pull request is overdue, per organization ("" = no
+  // organization); 0 or missing = off. A repository may override it (repoSettings[repo].queue.slaHours).
   reviewSla: Record<string, number>;
   autoReviewed: Record<string, string>;
   autoReviewFailed: Record<string, ReviewFailure>;

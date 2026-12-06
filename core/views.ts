@@ -8,7 +8,7 @@ import { seesAll, visibleRepos } from "./access.ts";
 import type { Viewer } from "./access.ts";
 import type { ReviewRecord } from "./review.ts";
 import type { Finding, Gate } from "./engines.ts";
-import { queueInputs, queueSection, rankQueue } from "./review-next.ts";
+import { queueInputs, queueReport, slaCounts } from "./review-next.ts";
 
 // Report JSON drawn by web/src/components/json-report.tsx (kinds: stats, table, links, bars); cells are web/src/components/data-table.tsx's Cell.
 export type Tone = "ok" | "muted" | "warn" | "bad" | "info" | "accent";
@@ -16,9 +16,11 @@ export type CellObject = { text: string; icon?: string; tone?: Tone; mono?: bool
 export type Cell = string | number | CellObject;
 export type StatItem = { label: string; value: string | number; unit?: string; hint?: string; action?: { label: string; path: string } };
 export type LinkItem = { label: string; hint?: string; path?: string; href?: string };
+// A picklist over a table; the page sends the picked value back as the query parameter `key`.
+export type ReportFilter = { key: string; label: string; value: string; options: { value: string; label: string }[] };
 export type ReportSection =
   | { id: string; kind: "stats"; title?: string; description?: string; items: StatItem[] }
-  | { id: string; kind: "table"; title: string; description?: string; columns: string[]; rows: Cell[][]; empty?: string }
+  | { id: string; kind: "table"; title: string; description?: string; columns: string[]; rows: Cell[][]; empty?: string; filter?: ReportFilter }
   | { id: string; kind: "links"; title: string; description?: string; items: LinkItem[] }
   | { id: string; kind: "bars"; title: string; description?: string; items: { label: string; value: number }[] };
 type Blast = ReviewRecord["blast"];
@@ -178,7 +180,8 @@ export function renderScore(r: ReviewRecord) {
 const avg = (xs: number[]) => (xs.length ? Math.round(xs.reduce((a, b) => a + b, 0) / xs.length) : 0);
 const VERDICT_CELL: Record<string, CellObject> = { approve: { text: "Approved", tone: "ok" }, comment: { text: "Commented", tone: "warn" }, request_changes: { text: "Changes requested", tone: "bad" } };
 // `g` is the viewer from gate(): a developer sees only assigned repositories and no settings links.
-export async function homeData(org = "", g: Viewer = { role: "owner" }): Promise<{ sections: ReportSection[] }> {
+// `reviewer` filters the Review next table (review-next.ts reviewerParam()).
+export async function homeData(org = "", g: Viewer = { role: "owner" }, reviewer = ""): Promise<{ sections: ReportSection[] }> {
   const admin = seesAll(g);
   const rs = (await visibleRepos(g)).filter((r) => !org || r.startsWith(`${org}/`));
   const all = (await store.all()).filter((r) => (admin && !org) || rs.includes(repoOf(r.pr)));
@@ -186,7 +189,9 @@ export async function homeData(org = "", g: Viewer = { role: "owner" }): Promise
   const open = (await Promise.all(rs.map((r) => openPrs(r)))).flat();
   const waiting = open.filter((p) => !done.has(p.url));
   await llmConfig();
-  const next = queueSection(rankQueue(open, await queueInputs(all)));
+  const inputs = await queueInputs(all);
+  const queue = queueReport(open, inputs, reviewer);
+  const { overdue, atRisk } = slaCounts(open, inputs);
   const week = all.filter((r) => Date.now() - Date.parse(r.at) < 7 * 864e5);
   const changes = all.filter((r) => r.review.verdict === "request_changes").length;
   const perRepo = (repo: string): Cell[] => {
@@ -203,11 +208,11 @@ export async function homeData(org = "", g: Viewer = { role: "owner" }): Promise
   };
   const sections: ReportSection[] = [
     { id: "stats", kind: "stats", items: [
-      { label: "Waiting for review", value: waiting.length, unit: waiting.length === 1 ? "pull request" : "pull requests", hint: `Across ${rs.length} ${rs.length === 1 ? "repository" : "repositories"}`, action: rs[0] ? { label: "Open pull requests", path: `/repo/${rs[0]}/open` } : admin ? { label: "Add a repository", path: "/settings/repos" } : undefined },
+      { label: "Waiting for review", value: waiting.length, unit: waiting.length === 1 ? "pull request" : "pull requests", hint: overdue || atRisk ? `${overdue} overdue · ${atRisk} at risk` : `Across ${rs.length} ${rs.length === 1 ? "repository" : "repositories"}`, action: rs[0] ? { label: "Open pull requests", path: `/repo/${rs[0]}/open` } : admin ? { label: "Add a repository", path: "/settings/repos" } : undefined },
       { label: "Reviewed", value: all.length, unit: all.length === 1 ? "review" : "reviews", hint: `${week.length} in the last 7 days` },
       { label: "Average quality", value: all.length ? avg(all.map((r) => r.review.scores.quality)) : "–", unit: all.length ? "/ 100" : "", hint: all.length ? `${changes} with changes requested` : "No reviews yet" },
     ] },
-    next,
+    ...queue.sections,
     { id: "repos", kind: "table", title: "Repositories", columns: ["Repository", "Waiting", "Reviewed", "Avg quality", "Avg blast", ""], rows: rs.map(perRepo), empty: admin ? "No repository yet. Use \"Add repository\" in the sidebar." : "No repository assigned to your account." },
     { id: "recent", kind: "table", title: "Recent reviews", columns: ["Pull request", "Repository", "Verdict", "Quality", "Blast", "Reviewed"],
       rows: all.slice(0, 8).map((r) => [

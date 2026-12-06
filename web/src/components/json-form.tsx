@@ -381,7 +381,7 @@ const Control = ({ f, vals, onChange, onSaveList, id, scope = "", onItemAction, 
         </span>
       );
     case "number":
-      return <Input id={id} className={cls} type="number" min={f.min} max={f.max} step={f.step} value={String(v ?? "")} onChange={(e) => onChange(e.target.value === "" ? "" : Number(e.target.value))} />;
+      return <Input id={id} className={cls} type="number" min={f.min} max={f.max} step={f.step} placeholder={f.placeholder} value={String(v ?? "")} onChange={(e) => onChange(e.target.value === "" ? "" : Number(e.target.value))} />;
     case "multiselect": {
       // A checkbox per option; the value is the list of checked option values, in option order.
       const picked = new Set((Array.isArray(v) ? v : []).map(String));

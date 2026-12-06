@@ -67,6 +67,13 @@ export interface PullRequest {
   labels: PrLabel[];
   files: PrFile[];
   commits: PrCommit[];
+  // Review requests and reviews as far as the server's pull request JSON says (absent: it does not say). `reviewRequests`:
+  // requested reviewers (people or teams) who have not reviewed yet; `reviewedBy`: who submitted a review, CodeOtter's
+  // own excluded; `firstReviewAt`: the earliest such review. `mergedAt`: on merged pull requests (mergedPrs()).
+  reviewRequests?: string[];
+  reviewedBy?: string[];
+  firstReviewAt?: string;
+  mergedAt?: string;
 }
 interface PullRequestInput {
   number: number;
@@ -88,6 +95,10 @@ interface PullRequestInput {
   labels?: PrLabel[];
   files?: PrFile[];
   commits?: PrCommit[];
+  reviewRequests?: (string | undefined | null)[];
+  reviewedBy?: (string | undefined | null)[];
+  firstReviewAt?: string;
+  mergedAt?: string;
 }
 // A top-level PR comment: what the marker upsert and the comment commands read.
 export interface ForgeComment { id: number | string; body: string; created_at: string; prNumber: number; user: { id: number | string; login: string } }
@@ -153,6 +164,8 @@ export interface Forge {
   pr(repo: string, n: number): Promise<PullRequest>;
   diff(repo: string, n: number): Promise<string>;
   openPrs(repo: string): Promise<PullRequest[]>;
+  // Recently merged pull requests, newest first, from one list request (at most MERGED_MAX): review-time analytics.
+  mergedPrs(repo: string): Promise<PullRequest[]>;
   file(repo: string, path: string, ref?: string): Promise<string | null>;
   baseCommits(repo: string, branch: string, n?: number): Promise<BaseCommit[]>;
   compare(repo: string, from: string, to: string): Promise<string>;
@@ -375,7 +388,16 @@ const pullRequest = (o: PullRequestInput): PullRequest => ({
   deletions: o.deletions ?? (o.files || []).reduce((n, f) => n + f.deletions, 0),
   changedFiles: o.changedFiles ?? (o.files || []).length,
   state: o.state || "OPEN", isDraft: !!o.isDraft, labels: o.labels || [], files: o.files || [], commits: o.commits || [],
+  ...(o.reviewRequests ? { reviewRequests: names(o.reviewRequests) } : {}),
+  ...(o.reviewedBy ? { reviewedBy: names(o.reviewedBy) } : {}),
+  ...(o.firstReviewAt ? { firstReviewAt: o.firstReviewAt } : {}),
+  ...(o.mergedAt ? { mergedAt: o.mergedAt } : {}),
 });
+// Reviewer names: strings only, trimmed, no blanks or repeats.
+const names = (xs: unknown[]): string[] => [...new Set(xs.map((x) => (typeof x === "string" ? x.trim() : "")).filter(Boolean))];
+export const MERGED_MAX = 50;
+// A review CodeOtter posted itself (inline suggestions): never a person's review.
+export const ownReview = (body: unknown) => /CodeOtter inline suggestion/i.test(String(body || "").replace(/\*/g, ""));
 const commit = (oid: string, message: string | undefined, login: string | undefined, date: string | undefined): PrCommit => ({ oid, messageHeadline: firstLine(message), messageBody: restLines(message), authors: [{ login: login || "" }], committedDate: date || "" });
 // A top-level PR comment: what the marker upsert and the comment commands read.
 const comment = (o: CommentInput): ForgeComment => ({ id: o.id, body: o.body || "", created_at: o.created_at || "", prNumber: o.prNumber || 0, user: { id: o.userId ?? "", login: o.login || "" } });
@@ -392,7 +414,7 @@ interface GiteaPull {
   number: number; title?: string; body?: string; user?: GiteaUser; updated_at?: string; created_at?: string;
   base?: { ref?: string }; head?: { ref?: string; sha?: string; repo?: { full_name?: string } };
   additions?: number; deletions?: number; changed_files?: number; merged?: boolean; state?: string; draft?: boolean; labels?: PrLabel[];
-  requested_reviewers?: (GiteaUser | null)[]; requested_reviewers_teams?: ({ id?: number } | null)[];
+  requested_reviewers?: (GiteaUser | null)[] | null; requested_reviewers_teams?: ({ id?: number; name?: string } | null)[] | null; merged_at?: string | null;
 }
 interface GiteaFile { filename: string; additions?: number; deletions?: number }
 interface GiteaCommit { sha: string; commit?: { message?: string; author?: { name?: string; date?: string } }; author?: { login?: string } }
@@ -429,6 +451,10 @@ function gitea(id: string, f: AuthedConfig): Forge {
     headRepo: p.head?.repo?.full_name ? `${id}~${p.head.repo.full_name}` : repo,
     additions: p.additions, deletions: p.deletions, changedFiles: p.changed_files ?? files?.length,
     state: p.merged ? "MERGED" : String(p.state || "open").toUpperCase(), isDraft: !!p.draft, labels: p.labels || [], files, commits,
+    // pending requests only: a reviewer who submits leaves the list; the list carries no submitted reviews. The server
+    // sends null for none, so only a missing key means it does not say.
+    reviewRequests: p.requested_reviewers === undefined ? undefined : [...(p.requested_reviewers || []).map((u) => u?.login || u?.username), ...(p.requested_reviewers_teams || []).map((t) => t?.name)],
+    mergedAt: p.merged_at || undefined,
   });
   const toComment = (c: GiteaComment) => comment({ id: c.id, body: c.body, created_at: c.created_at, prNumber: Number((String(c.html_url || "").match(/\/pulls?\/([1-9]\d*)(?:#|$)/) || [])[1]) || 0, userId: c.user?.id, login: c.user?.login });
   return {
@@ -462,6 +488,7 @@ function gitea(id: string, f: AuthedConfig): Forge {
     },
     diff: (repo, n) => api<string>(`${r(repo)}/pulls/${n}.diff`, { raw: true }),
     openPrs: async (repo) => (await list<GiteaPull>(`${r(repo)}/pulls?state=open`)).map((p) => normalize(p, repo)),
+    mergedPrs: async (repo) => ((await api<GiteaPull[] | null>(`${r(repo)}/pulls?state=closed&sort=recentupdate&limit=${MERGED_MAX}&page=1`)) || []).filter((p) => p?.merged && p.merged_at).map((p) => normalize(p, repo)),
     async file(repo, path, ref = "") {
       if (!safeFile(path)) return null;
       const data = await orNull(api<GiteaContent | null>(`${r(repo)}/contents/${encPath(path)}${ref ? `?ref=${enc(ref)}` : ""}`));
@@ -615,6 +642,7 @@ interface BbPull {
   destination?: { branch?: { name?: string }; repository?: BbRepoRef };
   source?: { branch?: { name?: string }; repository?: BbRepoRef; commit?: { hash?: string } };
   state?: string; draft?: boolean; reviewers?: (BbUser | null)[];
+  participants?: ({ user?: BbUser | null; role?: string; approved?: boolean; state?: string | null; participated_on?: string } | null)[];
 }
 interface BbPage<T> { values?: T[]; next?: string }
 interface BbDiffstat { new?: { path?: string }; old?: { path?: string }; lines_added?: number; lines_removed?: number }
@@ -662,7 +690,19 @@ function bitbucket(id: string, f: AuthedConfig): Forge {
       headRefOid: commits?.length ? commits.at(-1)?.oid : p.source?.commit?.hash,
       headRepo: src && src !== native(repo) ? `${id}~${src}` : repo,
       files, commits, state: ({ OPEN: "OPEN", MERGED: "MERGED", DECLINED: "CLOSED", SUPERSEDED: "CLOSED" } as Record<string, string>)[String(p.state)] || String(p.state || "OPEN"), isDraft: !!p.draft,
+      ...reviewState(p),
+      // the API has no merge time: a merged pull request's last update stands in
+      mergedAt: p.state === "MERGED" ? p.updated_on : undefined,
     });
+  };
+  // Reviewers and participants (in the list only with fields=+values.reviewers,+values.participants): a participant who
+  // approved or requested changes has reviewed; a reviewer who has not is a pending request.
+  const who = (u: BbUser | null | undefined) => u?.account_id || u?.uuid || login(u);
+  const reviewState = (p: BbPull): Pick<PullRequestInput, "reviewRequests" | "reviewedBy"> => {
+    if (!Array.isArray(p.reviewers) && !Array.isArray(p.participants)) return {};
+    const done = (p.participants || []).filter((x) => !!x?.user && who(x.user) !== who(p.author) && (x.approved || x.state === "approved" || x.state === "changes_requested"));
+    const doneIds = new Set(done.map((x) => who(x?.user)));
+    return { reviewedBy: done.map((x) => login(x?.user)), reviewRequests: (p.reviewers || []).filter((u) => !!u && !doneIds.has(who(u))).map(login) };
   };
   const toComment = (c: BbComment, n: number) => comment({ id: c.id, body: c.content?.raw, created_at: c.created_on, prNumber: n, userId: c.user?.account_id || c.user?.uuid, login: login(c.user) });
   const topLevel = (c: BbComment) => !c.inline && !c.parent && !c.deleted;
@@ -693,7 +733,8 @@ function bitbucket(id: string, f: AuthedConfig): Forge {
       return normalize(p, repo, files, commits.reverse().map((c) => commit(c.hash, c.message, login(c.author?.user) || String(c.author?.raw || "").replace(/\s*<.*>$/, ""), c.date)));
     },
     diff: (repo, n) => api<string>(`${r(repo)}/pullrequests/${n}/diff`, { as: "text", follow: true }),
-    openPrs: async (repo) => (await list<BbPull>(`${r(repo)}/pullrequests?state=OPEN`, 200)).map((p) => normalize(p, repo)),
+    openPrs: async (repo) => (await list<BbPull>(`${r(repo)}/pullrequests?state=OPEN&fields=${enc("+values.reviewers,+values.participants")}`, 200)).map((p) => normalize(p, repo)),
+    mergedPrs: async (repo) => (await list<BbPull>(`${r(repo)}/pullrequests?state=MERGED`, MERGED_MAX)).slice(0, MERGED_MAX).map((p) => normalize(p, repo)),
     async file(repo, path, ref = "") {
       if (!safeFile(path)) return null;
       const at = ref || (await api<BbRepo>(r(repo))).mainbranch?.name;
@@ -813,7 +854,7 @@ interface DcPull {
   id: number; title?: string; description?: string; author?: { user?: DcUser }; updatedDate?: number; createdDate?: number;
   toRef?: { displayId?: string; repository?: DcRepoRef };
   fromRef?: { displayId?: string; latestCommit?: string; repository?: DcRepoRef };
-  state?: string; draft?: boolean; version?: number; reviewers?: ({ user?: DcUser } | null)[];
+  state?: string; draft?: boolean; version?: number; reviewers?: ({ user?: DcUser; approved?: boolean; status?: string } | null)[]; closedDate?: number;
 }
 interface DcPage<T> { values?: T[]; isLastPage?: boolean; nextPageStart: number }
 interface DcComment { id: number; text?: string; createdDate?: number; author?: DcUser; version?: number; threadResolved?: boolean }
@@ -855,6 +896,12 @@ function bitbucketdc(id: string, f: AuthedConfig): Forge {
       baseRefName: p.toRef?.displayId, headRefName: p.fromRef?.displayId, headRefOid: p.fromRef?.latestCommit,
       headRepo: src !== "/" && src !== native(repo) ? `${id}~${src}` : repo,
       files, commits, state: ({ OPEN: "OPEN", MERGED: "MERGED", DECLINED: "CLOSED" } as Record<string, string>)[String(p.state)] || String(p.state || "OPEN"), isDraft: !!p.draft,
+      // a reviewer's status: UNAPPROVED until they approve or mark it as needing work
+      ...(Array.isArray(p.reviewers) ? {
+        reviewRequests: p.reviewers.filter((x) => !!x?.user && x.status !== "APPROVED" && x.status !== "NEEDS_WORK" && !x.approved).map((x) => login(x?.user)),
+        reviewedBy: p.reviewers.filter((x) => !!x?.user && (x.status === "APPROVED" || x.status === "NEEDS_WORK" || x.approved)).map((x) => login(x?.user)),
+      } : {}),
+      mergedAt: p.state === "MERGED" && p.closedDate ? iso(p.closedDate) : undefined,
     });
   };
   // JSON diff -> unified text
@@ -893,6 +940,7 @@ function bitbucketdc(id: string, f: AuthedConfig): Forge {
     },
     diff: prDiff,
     openPrs: async (repo) => (await list<DcPull>(`${r(repo)}/pull-requests?state=OPEN`, 200)).map((p) => normalize(p, repo)),
+    mergedPrs: async (repo) => (await list<DcPull>(`${r(repo)}/pull-requests?state=MERGED&order=NEWEST`, MERGED_MAX)).slice(0, MERGED_MAX).map((p) => normalize(p, repo)),
     async file(repo, path, ref = "") {
       if (!safeFile(path)) return null;
       return orNull(api<string>(`${r(repo)}/raw/${encPath(path)}${ref ? `?at=${enc(ref)}` : ""}`, { as: "text" }));
@@ -1004,7 +1052,7 @@ interface AzPull {
   pullRequestId: number; title?: string; description?: string; createdBy?: AzIdentity; closedDate?: string; creationDate?: string;
   targetRefName?: string; sourceRefName?: string; lastMergeSourceCommit?: { commitId?: string };
   forkSource?: { repository?: AzRepoRef }; repository?: AzRepoRef; status?: string; isDraft?: boolean;
-  labels?: { name: string; active?: boolean }[]; reviewers?: ((AzIdentity & { isContainer?: boolean }) | null)[];
+  labels?: { name: string; active?: boolean }[]; reviewers?: ((AzIdentity & { isContainer?: boolean; vote?: number }) | null)[];
 }
 interface AzList<T> { value?: T[] }
 interface AzIteration { id: number; sourceRefCommit?: { commitId?: string } }
@@ -1059,6 +1107,12 @@ function azure(id: string, f: AuthedConfig): Forge {
       headRepo: fork ? `${id}~${fork}` : repo,
       files, commits, state: ({ active: "OPEN", completed: "MERGED", abandoned: "CLOSED" } as Record<string, string>)[String(p.status)] || "OPEN", isDraft: !!p.isDraft,
       labels: (p.labels || []).filter((l) => l.active !== false).map((l) => ({ name: l.name })),
+      // vote 0: not voted yet; 10 / 5 approved, -5 waiting for the author, -10 rejected
+      ...(Array.isArray(p.reviewers) ? {
+        reviewRequests: p.reviewers.filter((x) => !!x && !Number(x.vote)).map((x) => (x?.isContainer && x.displayName) || login(x || undefined)),
+        reviewedBy: p.reviewers.filter((x) => !!x && !x.isContainer && !!Number(x.vote) && login(x) !== login(p.createdBy)).map((x) => login(x || undefined)),
+      } : {}),
+      mergedAt: p.status === "completed" ? p.closedDate : undefined,
     });
   };
   // One top-level thread comment; its id is "<thread>:<comment>" so it can be edited later.
@@ -1162,6 +1216,7 @@ function azure(id: string, f: AuthedConfig): Forge {
     },
     diff: (repo, n) => prDiff(repo, n),
     openPrs: async (repo) => ((await api<AzList<AzPull> | null>(`${g(repo)}/pullrequests?searchCriteria.status=active&$top=200`))?.value || []).map((p) => normalize(p, repo)),
+    mergedPrs: async (repo) => ((await api<AzList<AzPull> | null>(`${g(repo)}/pullrequests?searchCriteria.status=completed&$top=${MERGED_MAX}`))?.value || []).map((p) => normalize(p, repo)),
     async file(repo, path, ref = "") {
       if (!safeFile(path)) return null;
       const version = ref ? `&versionDescriptor.version=${enc(ref)}&versionDescriptor.versionType=${isSha(ref) ? "commit" : "branch"}` : "";
@@ -1346,7 +1401,7 @@ interface GlMr {
   target_branch?: string; source_branch?: string; sha?: string; last_commit?: { id?: string };
   source_project_id?: number; target_project_id?: number; state?: string; draft?: boolean; work_in_progress?: boolean;
   labels?: (string | { title?: string; name?: string })[]; diff_refs?: { base_sha?: string; start_sha?: string; head_sha?: string };
-  reviewers?: (GlUser | null)[];
+  reviewers?: (GlUser | null)[]; merged_at?: string | null;
 }
 interface GlDiff { old_path?: string; new_path?: string; diff?: string; new_file?: boolean; deleted_file?: boolean; renamed_file?: boolean }
 interface GlCommit { id: string; message?: string; title?: string; author_name?: string; committed_date?: string; authored_date?: string }
@@ -1394,6 +1449,9 @@ function gitlab(id: string, f: AuthedConfig): Forge {
     headRepo: repo, files, commits,
     state: ({ opened: "OPEN", merged: "MERGED", closed: "CLOSED", locked: "OPEN" } as Record<string, string>)[String(m.state)] || "OPEN",
     isDraft: !!(m.draft || m.work_in_progress), labels: (m.labels || []).map(label).filter(Boolean).map((name) => ({ name })),
+    // assigned reviewers; whether each has reviewed needs a call per merge request, so all of them count as pending
+    ...(Array.isArray(m.reviewers) ? { reviewRequests: m.reviewers.map((u) => u?.username) } : {}),
+    mergedAt: m.merged_at ? glDate(m.merged_at) : undefined,
   });
   const toComment = (c: GlNote, n: number, author?: GlUser) => comment({ id: c.id, body: c.body ?? c.note, created_at: glDate(c.created_at), prNumber: n, userId: c.author?.id ?? author?.id ?? c.author_id, login: c.author?.username || author?.username });
   // GitLab's per-file diffs (the hunks without headers) -> unified text
@@ -1452,6 +1510,7 @@ function gitlab(id: string, f: AuthedConfig): Forge {
     },
     diff: async (repo, n) => unified(await prDiffs(repo, n)),
     openPrs: async (repo) => (await list<GlMr>(`${p(repo)}/merge_requests?state=opened`, 200)).map((m) => normalize(m, repo)),
+    mergedPrs: async (repo) => (await list<GlMr>(`${p(repo)}/merge_requests?state=merged&order_by=updated_at&sort=desc`, MERGED_MAX)).slice(0, MERGED_MAX).map((m) => normalize(m, repo)),
     async file(repo, path, ref = "") {
       if (!safeFile(path)) return null;
       const at = ref || (await api<GlProject>(p(repo))).default_branch;

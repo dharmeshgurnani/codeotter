@@ -1,5 +1,6 @@
-// Review next: the ranking and grouping arithmetic (rankQueue, pure), then /api/review-next, Home and the Review queue
-// settings page through app.request(). A temp CODEOTTER_HOME, a PocketBase and a Gitea server faked inside fetch (so a
+// Review next: the ranking and grouping arithmetic (rankQueue, pure), reviewers and the SLA (at risk, overdue,
+// per-repository override), then /api/review-next, Home, the sidebar's alert counts, Analytics review times and the
+// Review queue settings (workspace page and Repository settings) through app.request(). A temp CODEOTTER_HOME, a PocketBase and a Gitea server faked inside fetch (so a
 // developer session exists), gh off PATH; nothing leaves the machine.
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -18,13 +19,13 @@ test("review next: ranking, groups, SLA, org scope and developer filtering", asy
   const ago = (h: number) => new Date(now - h * 36e5).toISOString();
 
   // ---- the fakes ----
-  type Pull = { number: number; title: string; body?: string; head: { ref: string; sha: string }; base: { ref: string }; additions: number; deletions: number; changed_files: number; draft?: boolean; created_at: string; updated_at: string };
+  type Pull = { number: number; title: string; body?: string; head: { ref: string; sha: string }; base: { ref: string }; additions: number; deletions: number; changed_files: number; draft?: boolean; created_at: string; updated_at: string; requested_reviewers?: { login: string }[] | null; merged?: boolean; merged_at?: string };
   const pull = (number: number, head: string, extra: Partial<Pull> = {}): Pull => ({ number, title: `pr ${number}`, head: { ref: head, sha: `sha${number}` }, base: { ref: "main" }, additions: 100, deletions: 20, changed_files: 3, created_at: ago(10), updated_at: ago(10), ...extra });
   const pulls: Record<string, Pull[]> = {
     "acme/api": [
-      pull(1, "feat/auth-1", { additions: 400, updated_at: ago(2) }),
-      pull(2, "feat/auth-2", { base: { ref: "feat/auth-1" }, updated_at: ago(1) }),
-      pull(3, "chore/deps", { created_at: ago(100), updated_at: ago(100) }),
+      pull(1, "feat/auth-1", { additions: 400, updated_at: ago(2), requested_reviewers: [{ login: "alice" }] }),
+      pull(2, "feat/auth-2", { base: { ref: "feat/auth-1" }, updated_at: ago(1), requested_reviewers: [{ login: "alice" }, { login: "bob" }] }),
+      pull(3, "chore/deps", { created_at: ago(100), updated_at: ago(100), requested_reviewers: null }),
       pull(4, "wip/spike", { draft: true, updated_at: ago(200), created_at: ago(200) }),
       pull(6, "fix/login", { body: "Fixes #40", additions: 10, deletions: 2 }),
       pull(7, "fix/login-copy", { title: "Copy for #40", additions: 5, deletions: 0 }),
@@ -71,6 +72,11 @@ test("review next: ranking, groups, SLA, org scope and developer filtering", asy
     }
     if (u.origin === GITEA) {
       const m = /^\/api\/v1\/repos\/([^/]+\/[^/]+)\/pulls$/.exec(u.pathname);
+      if (m && method === "GET" && u.searchParams.get("state") === "closed") return json(m[1] === "acme/api" ? [
+        pull(20, "old/a", { created_at: ago(30), merged: true, merged_at: ago(20) }),
+        pull(21, "old/b", { created_at: ago(30), merged: true, merged_at: ago(10) }),
+        pull(22, "old/c", { created_at: ago(30) }),
+      ] : []);
       if (m && method === "GET") return json(u.searchParams.get("page") === "1" ? pulls[m[1]] || [] : []);
       return json({ message: "not found" }, 404);
     }
@@ -78,7 +84,9 @@ test("review next: ranking, groups, SLA, org scope and developer filtering", asy
   };
   ctx.after(() => { globalThis.fetch = realFetch; rmSync(home, { recursive: true, force: true }); });
 
-  const { rankQueue, branchPrefix, duration } = await import("../core/review-next.ts");
+  const { rankQueue, branchPrefix, duration, byReviewer, queueSetting, reviewerParam, reviewerWorkload, slaCounts, NO_REVIEWER, WEIGHTS } = await import("../core/review-next.ts");
+  const { ghPrRows } = await import("../core/git.ts");
+  const { reviewTimes } = await import("../core/analytics.ts");
   const { initializeCore } = await import("../core/server.ts");
   const { app } = await import("../core/app.ts");
   await initializeCore();
@@ -156,9 +164,94 @@ test("review next: ranking, groups, SLA, org scope and developer filtering", asy
   }
   ctx.diagnostic("SLA per organization: overdue from the opening time, drafts exempt");
 
+  {
+    const sla = { acme: 40 };
+    const items = rankQueue([
+      pr(1, { createdAt: ago(31) }), // 77% of 40h: at risk
+      pr(2, { createdAt: ago(31), reviewedBy: ["carol"] }), // reviewed: the SLA is met
+      pr(3, { createdAt: ago(50), url: "https://github.com/acme/web/pull/3" }), // its repository's own 72h SLA
+      pr(4, { createdAt: ago(50), url: "https://github.com/acme/off/pull/4" }), // its repository switched the SLA off
+      pr(5, { createdAt: ago(41) }),
+    ], { reviews: [], triage: {}, sla, repoQueue: { "acme/web": { slaHours: 72 }, "acme/off": { slaHours: 0 } }, now });
+    const by = (n: number) => items.find((i) => i.pr.number === n)!;
+    assert.deepEqual([by(1).atRisk, by(1).overdue, by(1).slaHours], [true, false, 40]);
+    assert.ok(by(1).parts.some(([l, v]) => l === "75% of the 40h SLA" && v === WEIGHTS.atRisk));
+    assert.deepEqual([by(2).atRisk, by(2).overdue], [false, false], "a submitted review ends the SLA clock");
+    assert.deepEqual([by(3).slaHours, by(3).atRisk, by(3).overdue], [72, false, false]);
+    assert.deepEqual([by(4).slaHours, by(4).overdue], [0, false]);
+    assert.equal(by(5).overdue, true);
+    assert.deepEqual(slaCounts([pr(1, { createdAt: ago(31) }), pr(5, { createdAt: ago(41) }), pr(6, { createdAt: ago(41), isDraft: true })], { sla, now }), { overdue: 1, atRisk: 1 });
+  }
+  ctx.diagnostic("SLA: at risk from 75%, met by the first review, per-repository override (0: off)");
+
+  {
+    const open = [
+      pr(1, { reviewRequests: [], reviewedBy: [], author: { login: "alice" } }), // nobody: weighted, suggestions without the author
+      pr(2, { reviewRequests: ["Alice", "bob"], reviewedBy: ["carol"], createdAt: ago(41) }),
+      pr(3, { reviewRequests: ["bob"] }),
+      pr(4, { reviewRequests: [], reviewedBy: ["carol"] }), // reviewed, none pending: not unassigned
+      pr(5), // the server does not say: neither
+      pr(6, { reviewRequests: [], isDraft: true }), // drafts need no reviewer yet
+    ];
+    const items = rankQueue(open, { reviews: [], triage: {}, sla: { acme: 40 }, repoQueue: { "acme/api": { reviewers: ["alice", "dave"] } }, now });
+    const by = (n: number) => items.find((i) => i.pr.number === n)!;
+    assert.deepEqual([by(1).unassigned, by(1).suggested], [true, ["dave"]]);
+    assert.equal(by(1).priority - by(5).priority, WEIGHTS.unassigned, "no reviewer weighs in");
+    assert.deepEqual([by(2).requested, by(2).reviewedBy, by(2).unassigned], [["Alice", "bob"], ["carol"], false]);
+    assert.equal(by(2).overdue, false, "reviewed by carol: not overdue");
+    assert.equal(by(4).unassigned, false);
+    assert.deepEqual([by(5).unassigned, by(5).requested, by(5).reviewedBy], [false, null, null]);
+    assert.equal(by(6).unassigned, false);
+    assert.deepEqual(byReviewer(open, "alice").map((p) => p.number), [2], "case-insensitive, pending requests only");
+    assert.deepEqual(byReviewer(open, "BOB").map((p) => p.number), [2, 3]);
+    assert.deepEqual(byReviewer(open, NO_REVIEWER).map((p) => p.number), [1]);
+    assert.deepEqual(byReviewer(open, "").length, 6);
+    assert.deepEqual(reviewerWorkload(items).map((w) => [w.reviewer, w.pending]), [["bob", 2], ["Alice", 1]]);
+    assert.equal(reviewerParam(" bob "), "bob");
+    assert.throws(() => reviewerParam("a\nb"));
+    assert.throws(() => reviewerParam("x".repeat(201)));
+  }
+  ctx.diagnostic("reviewers: no reviewer weighted and suggested, pending requests, filter, workload");
+
+  {
+    assert.deepEqual(queueSetting({ slaHours: "", reviewers: "@alice\nbob\n\nAlice, carol" }), { reviewers: ["alice", "bob", "carol"] });
+    assert.deepEqual(queueSetting({ slaHours: 0, reviewers: "" }), { slaHours: 0 });
+    assert.deepEqual(queueSetting({ slaHours: 24 }), { slaHours: 24 });
+    assert.throws(() => queueSetting({ slaHours: 1.5 }), /whole hours/);
+    assert.throws(() => queueSetting({ slaHours: -1 }), /whole hours/);
+    assert.throws(() => queueSetting({ reviewers: Array.from({ length: 21 }, (_, i) => `r${i}`).join("\n") }), /at most 20/);
+  }
+  ctx.diagnostic("repository queue settings: validation");
+
+  {
+    const rows = ghPrRows([{
+      number: 1, url: "https://github.com/acme/api/pull/1", author: { login: "dev" },
+      reviewRequests: [{ __typename: "User", login: "alice" }, { __typename: "Team", name: "Core", slug: "core" }],
+      latestReviews: [{ author: { login: "bob" }, state: "APPROVED", submittedAt: ago(2) }, { author: { login: "codeotter" }, state: "COMMENTED", body: "🦦 **CodeOtter Inline Suggestion** (1 committable fix)", submittedAt: ago(5) }, { author: { login: "dev" }, state: "COMMENTED", submittedAt: ago(4) }, { author: { login: "eve" }, state: "PENDING" }],
+    }, {
+      number: 2, url: "https://github.com/acme/api/pull/2", author: { login: "dev" }, createdAt: ago(30), mergedAt: ago(1),
+      reviews: [{ author: { login: "bob" }, state: "COMMENTED", submittedAt: ago(20) }, { author: { login: "bob" }, state: "APPROVED", submittedAt: ago(3) }, { author: { login: "carol" }, state: "APPROVED", submittedAt: ago(10) }],
+    }, { number: 3, url: "https://github.com/acme/api/pull/3" }]);
+    assert.deepEqual(rows[0].reviewRequests, ["alice", "core"]);
+    assert.deepEqual(rows[0].reviewedBy, ["bob"], "CodeOtter's own review, the author's and a pending one do not count");
+    assert.equal(rows[0].firstReviewAt, undefined, "latestReviews cannot date the first review");
+    assert.equal("latestReviews" in rows[0], false, "review bodies are not passed on");
+    assert.deepEqual(rows[1].reviewedBy, ["bob", "carol"]);
+    assert.equal(rows[1].firstReviewAt, ago(20));
+    assert.deepEqual([rows[2].reviewRequests, rows[2].reviewedBy], [undefined, undefined]);
+    const t = reviewTimes([
+      { createdAt: ago(30), firstReviewAt: ago(20), mergedAt: ago(1) },
+      { createdAt: ago(30), mergedAt: ago(10) },
+      { createdAt: ago(30), firstReviewAt: ago(26), mergedAt: ago(20) },
+      { createdAt: ago(900), mergedAt: ago(800) },
+    ], now - 100 * 36e5);
+    assert.deepEqual(t, { merged: 3, reviewed: 2, firstReviewHours: 7, mergeHours: 20 }, "medians over the period");
+  }
+  ctx.diagnostic("GitHub review fields from gh, review-time medians");
+
   // ---- the routes ----
-  type Item = { repo: string; pr: { number: number }; scored: boolean; risk: number | null; overdue: boolean; group: { label: string } | null };
-  type Reply = { sections: { id: string; title: string; rows: unknown[][] }[]; items: Item[] };
+  type Item = { repo: string; pr: { number: number }; scored: boolean; risk: number | null; overdue: boolean; atRisk: boolean; unassigned: boolean; requested: string[] | null; group: { label: string } | null };
+  type Reply = { sections: { id: string; title: string; rows: unknown[][]; items?: { label: string; hint?: string }[]; filter?: { value: string; options: { value: string }[] } }[]; items: Item[]; sla?: { overdue: number; atRisk: number } };
   const get = async (path: string, token?: string) => {
     const res = await app.request(path, { headers: token ? { cookie: `pr_auth=${token}` } : {} });
     return { status: res.status, body: (await res.json()) as Reply };
@@ -178,6 +271,28 @@ test("review next: ranking, groups, SLA, org scope and developer filtering", asy
     assert.equal((await get("/api/review-next?org=bad%20org", "towner")).status >= 400, true);
   }
   ctx.diagnostic("/api/review-next ranks only the active organization's open pull requests");
+
+  {
+    const r = await get("/api/review-next?org=gitea~acme", "towner");
+    const by = (n: number) => r.body.items.find((i) => i.pr.number === n)!;
+    assert.deepEqual(by(1).requested, ["alice"]);
+    assert.equal(by(3).unassigned, true, "requested_reviewers null: nobody");
+    assert.equal(by(6).requested, null, "no key: the server did not say");
+    const next = r.body.sections.find((s) => s.id === "next")!;
+    assert.deepEqual(next.filter?.options.map((o) => o.value), ["", "~none", "alice", "bob"]);
+    const workload = r.body.sections.find((s) => s.id === "workload")!;
+    assert.deepEqual(workload.rows.map((row) => [typeof row[0] === "object" ? (row[0] as { text: string }).text : row[0], row[1]]), [["No reviewer", 1], ["alice", 2], ["bob", 1]]);
+    const alice = await get("/api/review-next?org=gitea~acme&reviewer=alice", "towner");
+    assert.deepEqual(alice.body.items.map((i) => i.pr.number), [1, 2]);
+    assert.equal(alice.body.sections.find((s) => s.id === "next")?.filter?.value, "alice");
+    assert.deepEqual((await get("/api/review-next?org=gitea~acme&reviewer=~none", "towner")).body.items.map((i) => i.pr.number), [3]);
+    assert.deepEqual((await get("/api/review-next?org=gitea~acme&reviewer=nobody", "towner")).body.items, []);
+    const home = await get("/api/home?org=gitea~acme&reviewer=bob", "towner");
+    assert.equal(home.status, 200);
+    assert.deepEqual(home.body.sections.find((s) => s.id === "next")?.rows.map((row) => (row[1] as { text: string }).text.split(" ")[0]), ["#2"]);
+    assert.ok(home.body.sections.some((s) => s.id === "workload"));
+  }
+  ctx.diagnostic("reviewers on the endpoint and Home: requests, the reviewer filter, the workload table");
 
   {
     const r = await get("/api/review-next?org=gitea~acme", "tdev");
@@ -208,4 +323,47 @@ test("review next: ranking, groups, SLA, org scope and developer filtering", asy
     assert.deepEqual(db.settings.reviewSla, {});
   }
   ctx.diagnostic("Review queue settings: admin only, per organization, 0 turns the SLA off");
+
+  {
+    const post = (path: string, token: string, body: unknown) => app.request(path, { method: "POST", headers: { cookie: `pr_auth=${token}`, "content-type": "application/json" }, body: JSON.stringify(body) });
+    await post("/api/settings/queue?org=gitea~acme", "towner", { queue: { slaHours: 120 } });
+    // 100h of 120h: at risk; acme/secret's own 5h SLA makes its PR (opened 10h ago) overdue
+    let board = await get("/api/reviews?org=gitea~acme", "towner");
+    assert.deepEqual(board.body.sla, { overdue: 0, atRisk: 1 });
+    assert.equal((await post("/api/settings/repo?org=gitea~acme&repo=gitea~acme/secret", "tdev", { queue: { slaHours: 5 } })).status, 403);
+    const save = await post("/api/settings/repo?org=gitea~acme&repo=gitea~acme/secret", "towner", { queue: { slaHours: 5, reviewers: "erin\nfrank" } });
+    assert.equal(save.status, 200, await save.text());
+    assert.deepEqual((db.settings.repoSettings as Record<string, { queue?: unknown }>)["gitea~acme/secret"].queue, { slaHours: 5, reviewers: ["erin", "frank"] });
+    assert.equal((await post("/api/settings/repo?org=gitea~acme&repo=gitea~acme/secret", "towner", { queue: { slaHours: "x" } })).status >= 400, true);
+    board = await get("/api/reviews?org=gitea~acme", "towner");
+    assert.deepEqual(board.body.sla, { overdue: 1, atRisk: 1 });
+    assert.deepEqual((await get("/api/reviews?org=gitea~acme", "tdev")).body.sla, { overdue: 0, atRisk: 1 }, "a developer counts only assigned repositories");
+    const r = await get("/api/review-next?org=gitea~acme", "towner");
+    const secret = r.body.items.find((i) => i.repo === "gitea~acme/secret")!;
+    assert.equal(secret.overdue, true);
+    const page = (await (await app.request("/api/settings/repo?org=gitea~acme&repo=gitea~acme/secret", { headers: { cookie: "pr_auth=towner" } })).json()) as { values: { queue: { slaHours: number; reviewers: string } } };
+    assert.deepEqual(page.values.queue, { slaHours: 5, reviewers: "erin\nfrank" });
+    const ws = (await (await app.request("/api/settings/queue?org=gitea~acme", { headers: { cookie: "pr_auth=towner" } })).json()) as { values: { repos: { rows: { id: string; cells: Record<string, unknown> }[] } } };
+    const row = ws.values.repos.rows.find((x) => x.id === "gitea~acme/secret")!;
+    assert.deepEqual([(row.cells.sla as { text: string }).text, row.cells.reviewers], ["5h", "erin, frank"]);
+    assert.equal(ws.values.repos.rows.find((x) => x.id === "gitea~acme/api")?.cells.sla, "120h");
+    assert.ok(!ws.values.repos.rows.some((x) => x.id.startsWith("gitea~other/")), "the active organization's repositories only");
+    // blank SLA: back to the organization's; the queue entry goes when nothing is left
+    await post("/api/settings/repo?org=gitea~acme&repo=gitea~acme/secret", "towner", { queue: { slaHours: "", reviewers: "" } });
+    assert.equal((db.settings.repoSettings as Record<string, { queue?: unknown }>)["gitea~acme/secret"].queue, undefined);
+  }
+  ctx.diagnostic("per-repository SLA and suggested reviewers: Repository settings, the workspace table, the sidebar alert counts");
+
+  {
+    type Analytics = { sections: { id: string; rows: unknown[][] }[] };
+    const res = await app.request("/api/analytics?org=gitea~acme&days=7", { headers: { cookie: "pr_auth=towner" } });
+    const times = ((await res.json()) as Analytics).sections.find((s) => s.id === "times")!;
+    const api = times.rows.find((row) => (row[0] as { path: string }).path === "/repo/gitea~acme/api")!;
+    assert.equal(api[1], 2, "two merged, the closed one left out");
+    assert.equal(api[2], "", "Gitea's list does not date the first review");
+    assert.equal((api[3] as { text: string }).text, "15h", "median of 10h and 20h");
+    const dev = ((await (await app.request("/api/analytics?org=gitea~acme&days=7", { headers: { cookie: "pr_auth=tdev" } })).json()) as Analytics).sections.find((s) => s.id === "times")!;
+    assert.equal(dev.rows.length, 1, "a developer sees assigned repositories only");
+  }
+  ctx.diagnostic("Analytics: review times per repository from merged pull requests");
 });

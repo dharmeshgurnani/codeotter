@@ -1,14 +1,16 @@
 // One renderer for every read-only dashboard/report. The server sends sections; nothing here is page-specific.
 // Kinds: "stats" (cards: label, value, unit, hint, optional action), "table" (columns + rows, cells may link), "links",
-// "bars" (a labelled count series, drawn as plain SVG bars).
+// "bars" (a labelled count series, drawn as plain SVG bars). A table may carry a `filter` picklist; the page owns its value
+// (onFilter) and asks the server again with it as a query parameter.
 import { CellView, DataTable, type Cell } from "@/components/data-table";
 
 export type { Cell } from "@/components/data-table";
 export type StatItem = { label: string; value: string | number; unit?: string; hint?: string; action?: { label: string; path: string } };
 export type BarItem = { label: string; value: number };
+export type ReportFilter = { key: string; label: string; value: string; options: { value: string; label: string }[] };
 export type ReportSection =
   | { id: string; kind: "stats"; title?: string; description?: string; items: StatItem[] }
-  | { id: string; kind: "table"; title: string; description?: string; columns: string[]; rows: Cell[][]; empty?: string }
+  | { id: string; kind: "table"; title: string; description?: string; columns: string[]; rows: Cell[][]; empty?: string; filter?: ReportFilter }
   | { id: string; kind: "links"; title: string; description?: string; items: { label: string; hint?: string; path?: string; href?: string }[] }
   | { id: string; kind: "bars"; title: string; description?: string; items: BarItem[] };
 
@@ -46,7 +48,7 @@ const Heading = ({ s }: { s: ReportSection }) =>
     </div>
   ) : null;
 
-export function JsonReport({ sections, go }: { sections: ReportSection[]; go: (p: string) => void }) {
+export function JsonReport({ sections, go, onFilter }: { sections: ReportSection[]; go: (p: string) => void; onFilter?: (key: string, value: string) => void }) {
   return (
     <div className="space-y-8">
       {list(sections).map((s, si) => {
@@ -84,6 +86,11 @@ export function JsonReport({ sections, go }: { sections: ReportSection[]; go: (p
                 </div>
               ))}
             </div>
+          )}
+          {s.kind === "table" && s.filter && onFilter && (
+            <select aria-label={s.filter.label} className="mb-2 h-9 rounded-md border border-input bg-transparent px-3 text-sm" value={s.filter.value} onChange={(e) => onFilter(s.filter!.key, e.target.value)}>
+              {list(s.filter.options).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+            </select>
           )}
           {s.kind === "table" && (
             <DataTable

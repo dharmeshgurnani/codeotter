@@ -1,9 +1,12 @@
 // Analytics: one event per finished review run (tokens, estimated cost, duration, findings by severity, gates,
 // suggestions posted and applied) and per later suggestion outcome (posted by hand, dismissed into a learning). The
 // Analytics report aggregates them for a period, scoped like Home: the active organization, and for a developer only the
-// assigned repositories.
+// assigned repositories. Review times (to the first review, to merge) come from each repository's recently merged pull
+// requests on its git server (one list request per repository, cached for MERGED_TTL).
 import { store } from "./store.ts";
-import { repoLabel } from "./git.ts";
+import { mergedPrs, repoLabel } from "./git.ts";
+import { duration } from "./review-next.ts";
+import type { PullRequest } from "./forges.ts";
 import { seesAll, visibleRepos } from "./access.ts";
 import type { Viewer } from "./access.ts";
 import type { Severity } from "./engines.ts";
@@ -118,6 +121,32 @@ export function totals(events: AnalyticsEvent[]): Totals {
   };
 }
 
+// Review times over merged pull requests: medians in hours of opening → first review (where the git server dates it) and
+// opening → merge. Drafts count from opening too: the server does not say when one was marked ready.
+export interface ReviewTimes { merged: number; reviewed: number; firstReviewHours: number | null; mergeHours: number | null }
+const median = (xs: number[]): number | null => {
+  if (!xs.length) return null;
+  const s = [...xs].sort((a, b) => a - b), m = Math.floor(s.length / 2);
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+};
+export function reviewTimes(prs: Pick<PullRequest, "createdAt" | "mergedAt" | "firstReviewAt">[], since = 0): ReviewTimes {
+  const hours = (a: string | undefined, b: string | undefined) => { const x = Date.parse(a || ""), y = Date.parse(b || ""); return Number.isFinite(x) && Number.isFinite(y) && y >= x ? (y - x) / 36e5 : NaN; };
+  const merged = prs.filter((p) => Date.parse(p.mergedAt || "") >= since);
+  const toMerge = merged.map((p) => hours(p.createdAt, p.mergedAt)).filter(Number.isFinite);
+  const toReview = merged.map((p) => hours(p.createdAt, p.firstReviewAt)).filter(Number.isFinite);
+  return { merged: merged.length, reviewed: toReview.length, firstReviewHours: median(toReview), mergeHours: median(toMerge) };
+}
+const MERGED_TTL = 10 * 60e3;
+const mergedCache = new Map<string, { at: number; prs: Promise<PullRequest[]> }>();
+function recentlyMerged(repo: string, now: number): Promise<PullRequest[]> {
+  const hit = mergedCache.get(repo);
+  if (hit && now - hit.at < MERGED_TTL) return hit.prs;
+  const prs = mergedPrs(repo);
+  mergedCache.set(repo, { at: now, prs });
+  prs.catch(() => mergedCache.delete(repo));
+  return prs;
+}
+
 // The report: `org` is the active organization ("" for every one an owner or admin sees), `days` one of PERIODS, `g` the
 // viewer from gate(). `now` is for tests.
 export async function analyticsData(org = "", days = 30, g: Viewer = { role: "owner" }, now = Date.now()) {
@@ -142,6 +171,17 @@ export async function analyticsData(org = "", days = 30, g: Viewer = { role: "ow
       x.reviews ? secs(x.durationMs) : "",
     ];
   });
+
+  // Review times: the visible repositories in scope; a server that cannot be read shows as unavailable, not as zero.
+  const timeRows: Cell[][] = await Promise.all(rs.map(async (repo): Promise<Cell[]> => {
+    const name = { text: repoLabel(repo), path: `/repo/${repo}` };
+    try {
+      const x = reviewTimes(await recentlyMerged(repo, now), since.getTime());
+      return [name, x.merged, x.firstReviewHours === null ? "" : { text: duration(x.firstReviewHours), mono: true, info: `Median of ${x.reviewed} with a dated first review` }, x.mergeHours === null ? "" : { text: duration(x.mergeHours), mono: true, info: `Median of ${x.merged}` }];
+    } catch (e) {
+      return [name, { text: "unavailable", tone: "muted", info: e instanceof Error ? e.message : String(e) }, "", ""];
+    }
+  }));
 
   const severityRows: Cell[][] = SEVERITIES.map((s) => {
     const n = sum(runs, (e) => e.findings?.[s] || 0);
@@ -180,6 +220,7 @@ export async function analyticsData(org = "", days = 30, g: Viewer = { role: "ow
     ] },
     { id: "volume", kind: "bars", title: "Review volume", description: step === 7 ? "Reviews per week" : "Reviews per day", items: buckets.map((b) => ({ label: dayLabel(b.from), value: b.n })) },
     { id: "repos", kind: "table", title: "Repositories", columns: ["Repository", "Reviews", "PRs", "Findings", "Posted", "Applied", "Dismissed", "Tokens", "Cost", "Avg time"], rows: repoRows, empty: admin ? "No repository yet." : "No repository assigned to your account." },
+    { id: "times", kind: "table", title: "Review times", columns: ["Repository", "Merged", "To first review", "To merge"], rows: timeRows, empty: admin ? "No repository yet." : "No repository assigned to your account." },
     { id: "severity", kind: "table", title: "Findings by severity", columns: ["Severity", "Findings", "Share"], rows: severityRows },
     { id: "gates", kind: "table", title: "Gate failures", columns: ["Gate", "Checked", "Failed", "Failure rate"], rows: gateRows, empty: "No gates checked in this period." },
   ];

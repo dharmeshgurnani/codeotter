@@ -26,6 +26,7 @@ import type { ReviewSettings } from "./context.ts";
 import { CONFIG_FILE, rulesAsText } from "./repo-rules.ts";
 import type { TrackerSettings } from "./trackers.ts";
 import { createMcpToken, mcpTokens, revokeMcpToken } from "./mcp-tokens.ts";
+import { AT_RISK, queueSetting, SLA_MAX, slaHoursOf } from "./review-next.ts";
 import { dockerStatus, LIMITS, normalizeSandbox, SANDBOX_TIMEOUTS, sandboxConfig, sandboxReady } from "./sandbox.ts";
 import { analyzerAsset, analyzerBin, ANALYZER_IDS, ANALYZERS, canInstall, installAnalyzer, isAnalyzerId, removeAnalyzer } from "./analyzers.ts";
 
@@ -389,8 +390,11 @@ export const SETTINGS_PAGES: Record<string, SettingsPage> = {
     access: "admin",
     async load({ org = "", repo = "" } = {}) {
       await onboardedRepo(repo, org);
-      const [rc, files, guides, rules, accepted, onboarded, configFile, sbx, docker] = await Promise.all([reviewConfig(repo), guideFiles(repo), store.getSetting("guides"), repoRules(repo), getRepoAccepted(repo), repos(),
-        repoConfigFile(repo).then((f) => (f ? `${CONFIG_FILE} on the default branch sets ${Object.keys(f).join(", ") || "nothing"}; those keys override the fields below` : `No ${CONFIG_FILE} at the root`), (e: Error) => e.message), sandboxConfig(repo), dockerStatus()]);
+      const [rc, files, guides, rules, accepted, onboarded, configFile, sbx, docker, slas, rs0] = await Promise.all([reviewConfig(repo), guideFiles(repo), store.getSetting("guides"), repoRules(repo), getRepoAccepted(repo), repos(),
+        repoConfigFile(repo).then((f) => (f ? `${CONFIG_FILE} on the default branch sets ${Object.keys(f).join(", ") || "nothing"}; those keys override the fields below` : `No ${CONFIG_FILE} at the root`), (e: Error) => e.message), sandboxConfig(repo), dockerStatus(),
+        store.getSetting("reviewSla"), store.getSetting("repoSettings")]);
+      const orgSla = slaHoursOf(repo, slas || {});
+      const queue = rs0?.[repo]?.queue || {};
       // One section, one Save: review settings, guidelines and learnings are all this repository's.
       const sections: Section[] = [
         {
@@ -452,6 +456,17 @@ export const SETTINGS_PAGES: Record<string, SettingsPage> = {
           ...(rules.error ? { description: `Drafting a rule failed: ${rules.error}` } : {}),
           fields: [{ key: "rows", label: "Learnings", type: "table", columns: [{ key: "rule", label: "Rule" }, { key: "status", label: "Status" }, { key: "fixed", label: "Fixed" }, { key: "ignored", label: "Ignored" }, { key: "dismissed", label: "Dismissed" }, { key: "reactions", label: "👍 / 👎" }] }],
         },
+        // Review next for this repository (core/review-next.ts): its own SLA and suggested reviewers, stored apart from
+        // the review settings (repoSettings[repo].queue).
+        {
+          id: "queue",
+          title: "Review queue",
+          fields: [
+            { key: "slaHours", label: "Review SLA (hours)", type: "number", min: 0, max: SLA_MAX, step: 1, placeholder: orgSla ? `${orgSla} (organization)` : "Off (organization)", hint: "Empty: the organization's. 0: off." },
+            { key: "reviewers", label: "Suggested reviewers", type: "textarea", placeholder: "alice\nbob", hint: "One login per line. Shown on pull requests with no reviewer." },
+          ],
+          actions: [{ id: "save", label: "Save" }],
+        },
         // Runs pull-request code: its own section and save, stored apart from the review settings (core/sandbox.ts).
         {
           id: "sandbox",
@@ -490,11 +505,18 @@ export const SETTINGS_PAGES: Record<string, SettingsPage> = {
             loadedAccepted: accepted,
           },
           rules: { rows: rules.rows.map(ruleTableRow) },
+          queue: { slaHours: queue.slaHours ?? "", reviewers: (queue.reviewers || []).join("\n") },
         },
       };
     },
     async save(body, { org = "", repo = "" } = {}) {
       await onboardedRepo(repo, org);
+      if (body.queue) {
+        const next = queueSetting(rec(body.queue));
+        const rs0 = await store.getSetting("repoSettings");
+        const { queue: _old, ...rest } = rs0?.[repo] || {};
+        await store.setSetting("repoSettings", { ...(rs0 || {}), [repo]: { ...rest, ...(Object.keys(next).length ? { queue: next } : {}) } });
+      }
       if (body.sandbox) {
         const next = normalizeSandbox(rec(body.sandbox));
         if (next.enabled) {
@@ -1084,23 +1106,41 @@ const accountsPage: SettingsPage & { invite(v: Body): Promise<void> } = {
   },
 };
 SETTINGS_PAGES.accounts = accountsPage;
-// Review next (Home): hours before an open pull request counts as overdue, kept per organization.
+// Review next (Home): hours from opening to the first review before an open pull request is overdue, kept per
+// organization; repositories may override it on Repository settings (listed here, with their suggested reviewers).
 SETTINGS_PAGES.queue = {
   title: "Review queue",
   group: "workspace",
   access: "admin",
   async load({ org = "" } = {}) {
-    const sla = (await store.getSetting("reviewSla")) || {};
+    const [sla0, rs, onboarded] = await Promise.all([store.getSetting("reviewSla"), store.getSetting("repoSettings"), repos()]);
+    const sla = sla0 || {};
+    const rows: Row[] = onboarded.filter((r) => !org || r.startsWith(`${org}/`)).map((r) => {
+      const q = rs?.[r]?.queue || {};
+      const hours = slaHoursOf(r, sla, { [r]: q });
+      return {
+        id: r,
+        label: repoLabel(r),
+        cells: {
+          repo: repoLabel(r),
+          sla: q.slaHours === undefined ? (hours ? `${hours}h` : { text: "off", tone: "muted" }) : q.slaHours ? { text: `${q.slaHours}h`, tone: "info", info: "Repository setting" } : { text: "off", tone: "info", info: "Repository setting" },
+          reviewers: q.reviewers?.length ? q.reviewers.join(", ") : "",
+        },
+      };
+    });
     return {
-      sections: [{ id: "queue", title: "Review next", fields: [{ key: "slaHours", label: "Review SLA (hours)", type: "number", min: 0, max: 8760, step: 1, hint: "Open pull requests older than this are overdue. 0: off." }], actions: [{ id: "save", label: "Save" }] }],
-      values: { queue: { slaHours: sla[org] ?? 0 } },
+      sections: [
+        { id: "queue", title: "Review next", fields: [{ key: "slaHours", label: "Review SLA (hours)", type: "number", min: 0, max: SLA_MAX, step: 1, hint: `Hours from opening to the first review. At risk from ${Math.round(AT_RISK * 100)}%. 0: off.` }], actions: [{ id: "save", label: "Save" }] },
+        { id: "repos", title: "Repositories", fields: [{ key: "rows", label: "Repositories", type: "table", columns: [{ key: "repo", label: "Repository" }, { key: "sla", label: "Review SLA" }, { key: "reviewers", label: "Suggested reviewers" }] }] },
+      ],
+      values: { queue: { slaHours: sla[org] ?? 0 }, repos: { rows } },
     };
   },
   async save(body, { org = "" } = {}) {
     if (!body.queue) return;
     const raw = rec(body.queue).slaHours;
     const hours = raw === "" || raw === null || raw === undefined ? 0 : Number(raw);
-    if (!Number.isInteger(hours) || hours < 0 || hours > 8760) throw new Error("Review SLA: whole hours, 0 to 8760");
+    if (!Number.isInteger(hours) || hours < 0 || hours > SLA_MAX) throw new Error(`Review SLA: whole hours, 0 to ${SLA_MAX}`);
     const sla = { ...((await store.getSetting("reviewSla")) || {}) };
     if (hours) sla[org] = hours;
     else delete sla[org];

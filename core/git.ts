@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FORGE_API, FORGE_IDS, FORGES, OWNER_RE, REPO, REPO_RE } from "./config.ts";
 import { PB_URL, store } from "./store.ts";
-import { FIX_BRANCH_RE } from "./forges.ts";
+import { FIX_BRANCH_RE, MERGED_MAX, ownReview } from "./forges.ts";
 import type { ApiOptions, GitFetch, PullRequest, StackedOps } from "./forges.ts";
 
 // A pull request URL's repository and number; selfHosted: a git server other than github.com.
@@ -512,11 +512,41 @@ export async function openPrs(repo: string, { strict = false } = {}): Promise<Pu
   // a git server's error (bad token, server down) reaches the page instead of looking like "no pull requests"
   if (isForgeRepo(repo)) return forgeOf(repo).openPrs(repo);
   try {
-    return JSON.parse(await ghAsync("pr", "list", "-R", repo, "--json", "number,title,body,author,url,createdAt,updatedAt,additions,deletions,changedFiles,headRefName,headRefOid,isDraft,labels,baseRefName", "--limit", "200"));
+    return ghPrRows(JSON.parse(await ghAsync("pr", "list", "-R", repo, "--json", "number,title,body,author,url,createdAt,updatedAt,additions,deletions,changedFiles,headRefName,headRefOid,isDraft,labels,baseRefName,reviewRequests,latestReviews", "--limit", "200")));
   } catch (e) {
     if (strict) throw e;
     return [];
   }
+}
+// Recently merged pull requests, newest first (review-time analytics). Errors reach the caller.
+export async function mergedPrs(repo: string): Promise<PullRequest[]> {
+  if (isForgeRepo(repo)) return forgeOf(repo).mergedPrs(repo);
+  if (!REPO_RE.test(repo)) throw new Error(`Not an owner/name: ${repo}`);
+  return ghPrRows(JSON.parse(await ghAsync("pr", "list", "-R", repo, "--state", "merged", "--json", "number,title,url,author,createdAt,updatedAt,mergedAt,isDraft,baseRefName,headRefName,reviews", "--limit", String(MERGED_MAX))));
+}
+// gh's review fields folded into the normalized ones: reviewRequests (users by login, teams by slug), and from
+// latestReviews or reviews the people who reviewed and the earliest review. Pending (unsubmitted) reviews, the author's
+// own and CodeOtter's inline-suggestion reviews do not count. The raw lists are dropped (they carry review bodies).
+type GhReview = { author?: { login?: string } | null; state?: string; submittedAt?: string; body?: string };
+export function ghPrRows(rows: unknown): PullRequest[] {
+  if (!Array.isArray(rows)) return [];
+  return rows.filter((r): r is Record<string, unknown> => !!r && typeof r === "object").map((row) => {
+    const { reviewRequests, latestReviews, reviews, ...pr } = row;
+    const out = pr as unknown as PullRequest;
+    const author = String((pr.author as { login?: string } | undefined)?.login || "").toLowerCase();
+    if (Array.isArray(reviewRequests)) {
+      out.reviewRequests = [...new Set((reviewRequests as { login?: unknown; slug?: unknown; name?: unknown }[]).map((x) => String(x?.login || x?.slug || x?.name || "")).filter(Boolean))];
+    }
+    const list = Array.isArray(reviews) ? reviews : Array.isArray(latestReviews) ? latestReviews : null;
+    if (list) {
+      const done = (list as GhReview[]).filter((v) => v && v.state !== "PENDING" && v.author?.login && v.author.login.toLowerCase() !== author && !ownReview(v.body));
+      out.reviewedBy = [...new Set(done.map((v) => String(v.author?.login)))];
+      const first = done.map((v) => Date.parse(String(v.submittedAt || ""))).filter(Number.isFinite).sort((a, b) => a - b)[0];
+      // latestReviews keeps one review per person, so only the full list dates the first review
+      if (first !== undefined && list === reviews) out.firstReviewAt = new Date(first).toISOString();
+    }
+    return out;
+  });
 }
 
 // Where a sandbox run fetches a pull request's head (core/sandbox.ts): the provider's adapter for forge repositories;
