@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Sandbox run on every provider.** Runs are verified against a live Docker daemon: a live Gitea and Forgejo over HTTPS, and every other provider's head-fetch URL, Authorization scheme and ref layout on local HTTPS git servers (`pnpm test:sandbox`, CI job `sandbox-docker`). Fixes: a Bitbucket Cloud or Azure DevOps source branch holding `#`, `@`, `+` or non-ASCII letters is fetched instead of refused (refs are checked against git's own naming rules); a missing source branch or a malformed fork repository says so; a fetch URL carrying credentials is refused; git gets the host's `GIT_SSL_CAINFO` / `GIT_SSL_CAPATH` / `SSL_CERT_FILE` / `SSL_CERT_DIR`, so a self-hosted server behind a private CA works; a timed-out or cancelled run waits for its container's removal (twice, for a create still in flight) before deleting the temp tree, and a tree Windows will not delete no longer turns the run into an exception. `CODEOTTER_SANDBOX_DIR` sets where runs check out the head (a path mounted identically on host and container when CodeOtter runs in Docker on the host's socket).
+
 - **Links to codeotter.io.** The update notice, the new **What's new** item in the sidebar footer and the Documentation links (header, home, sign-in page) open codeotter.io and docs.codeotter.io pages tagged `utm_source=app`. They are plain links: the app makes no new request and sends nothing, and the release check is unchanged (still turned off by `CODEOTTER_UPDATE_CHECK=0`).
 
 ## 0.11.1 (2026-12-05)

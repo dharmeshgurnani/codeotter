@@ -52,6 +52,23 @@ jobs:
         with: { node-version: "${{ matrix.node }}" }
       - name: Pack, install the tarball and run it (Node ${{ matrix.node }})
         run: npm run test:pack
+  sandbox-docker:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        server: ["gitea/gitea:1.24.6", "codeberg.org/forgejo/forgejo:15"]
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v7
+        with: { node-version: 22 }
+      - name: Sandbox runs on the runner's Docker daemon (live ${{ matrix.server }}, every provider's ref layout)
+        run: node --test --test-reporter=spec test/integration/sandbox.test.ts
+        env:
+          CODEOTTER_LIVE_DOCKER: "1"
+          CODEOTTER_SANDBOX_GITEA_IMAGE: ${{ matrix.server }}
   plugin-validate:
     runs-on: ubuntu-24.04
     timeout-minutes: 10

@@ -132,6 +132,15 @@ export type DiffOp = ["=" | "+" | "-", string];
 export interface GitFetch { url: string; header: string; ref: string }
 type HeadRef = { headRepo?: string; headRefName?: string };
 const basic = (user: string, token: string) => `Basic ${Buffer.from(`${user}:${token}`).toString("base64")}`;
+// Bitbucket Cloud and Azure DevOps keep no pull refs: the source branch is fetched, from the fork when there is one. The
+// fork must be one of this provider's repositories in its native shape; the branch must be named (sandbox.ts checks it
+// is a ref git accepts).
+function sourceBranch(id: string, repo: string, head: HeadRef, shape: (native: string) => boolean): { repo: string; ref: string } {
+  const from = head.headRepo || repo;
+  if (!from.startsWith(`${id}~`) || !shape(native(from))) throw new Error(`Not a head repository on this provider: ${from.slice(0, 120)}`);
+  if (!head.headRefName) throw new Error("The pull request names no source branch");
+  return { repo: from, ref: `refs/heads/${head.headRefName}` };
+}
 // One adapter. Payload parameters (`normalize`, `hookBody`, `route`) take untrusted server JSON; each adapter declares
 // the raw shape it reads.
 export interface Forge {
@@ -672,7 +681,11 @@ function bitbucket(id: string, f: AuthedConfig): Forge {
     issueUrl: (repo, n) => `https://bitbucket.org/${native(repo)}/issues/${n}`,
     repoUrl: (repo) => `https://bitbucket.org/${native(repo)}`,
     // no pull refs: the source branch, from the fork when there is one. Git takes API tokens as x-bitbucket-api-token-auth.
-    fetchSource: (repo, _n, head) => ({ url: `https://bitbucket.org/${native(head.headRepo || repo)}.git`, header: basic(f.user ? "x-bitbucket-api-token-auth" : "x-token-auth", f.token), ref: `refs/heads/${head.headRefName || ""}` }),
+    // A fork in another workspace is fetched with this provider's token: it needs read access there.
+    fetchSource(repo, _n, head) {
+      const src = sourceBranch(id, repo, head, (x) => /^[\w][\w.-]*\/[\w][\w.-]*$/.test(x));
+      return { url: `https://bitbucket.org/${native(src.repo)}.git`, header: basic(f.user ? "x-bitbucket-api-token-auth" : "x-token-auth", f.token), ref: src.ref };
+    },
     parsePr(u) {
       const m = u.pathname.match(/^\/([\w][\w.-]*\/[\w][\w.-]*)\/pull-requests\/([1-9]\d*)$/);
       return m ? { native: m[1], number: Number(m[2]) } : null;
@@ -1124,7 +1137,10 @@ function azure(id: string, f: AuthedConfig): Forge {
     issueUrl: (repo, n) => { const [org, project] = parts(repo); return `${AZ}/${enc(org)}/${enc(project)}/_workitems/edit/${n}`; },
     repoUrl: web,
     // refs/pull/<n>/merge is a merge commit, not the head: the source branch, from the fork when there is one
-    fetchSource: (repo, _n, head) => ({ url: web(head.headRepo || repo), header: f.auth(), ref: `refs/heads/${head.headRefName || ""}` }),
+    fetchSource(repo, _n, head) {
+      const src = sourceBranch(id, repo, head, (x) => { const s = x.split("/"); return s.length === 3 && s.every((y) => AZ_SEG.test(y)); });
+      return { url: web(src.repo), header: f.auth(), ref: src.ref };
+    },
     parsePr(u) {
       const m = u.pathname.match(/^\/([^/]+)\/([^/]+)\/_git\/([^/]+)\/pullrequest\/([1-9]\d*)$/);
       if (!m) return null;

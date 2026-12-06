@@ -71,6 +71,9 @@ export type SpawnFn = (cmd: string, args: string[], opts: SpawnOptions) => Child
 let spawnFn: SpawnFn = spawn;
 export const setSandboxSpawn = (fn: SpawnFn | null): void => { spawnFn = fn || spawn; dockerCache = null; };
 const DOCKER = process.env.CODEOTTER_DOCKER || "docker";
+// Where runs check out the head. The bind mount's source is read by the Docker daemon: when CodeOtter itself runs in a
+// container on the host's socket, point this at a directory mounted at the same path on both sides.
+const SANDBOX_ROOT = process.env.CODEOTTER_SANDBOX_DIR || tmpdir();
 // The docker CLI needs to find its daemon and its config, nothing else.
 export function dockerEnv(src: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   const keep = ["PATH", "Path", "HOME", "USERPROFILE", "SystemRoot", "TEMP", "TMP", "DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG", "DOCKER_CERT_PATH", "DOCKER_TLS_VERIFY", "XDG_RUNTIME_DIR"];
@@ -203,9 +206,22 @@ export const containerUser = (): string => {
 
 // Containers still running, killed on exit or by their run's time-out.
 const live = new Set<string>();
-const removeContainer = (name: string): void => {
+const rmOnce = (name: string): Promise<void> => new Promise((res) => {
+  const t = setTimeout(res, 20000);
+  const end = () => { clearTimeout(t); res(); };
+  try {
+    const p = spawnFn(DOCKER, ["rm", "-f", name], { env: dockerEnv(), stdio: "ignore", windowsHide: true });
+    p.on("error", end);
+    p.on("close", end);
+  } catch { end(); }
+});
+// A killed `docker run` may still have its create request in flight: remove, then once more a moment later. Resolves
+// when both are done, so a run removes its temp tree only after its container is gone.
+const removeContainer = async (name: string): Promise<void> => {
   live.delete(name);
-  try { spawnFn(DOCKER, ["rm", "-f", name], { env: dockerEnv(), stdio: "ignore", windowsHide: true }).on("error", () => {}); } catch {}
+  await rmOnce(name);
+  await new Promise((res) => setTimeout(res, 1000));
+  await rmOnce(name);
 };
 export const liveSandboxes = (): string[] => [...live];
 export function stopSandboxes(): void {
@@ -220,12 +236,20 @@ process.on("exit", stopSandboxes);
 // Fetching the head. A source names a URL on the provider's own origin, the Authorization header for it and the ref to
 // fetch; git.ts / forges.ts build it. The header reaches git only through its environment.
 export interface FetchSource { url: string; header: string; ref: string; }
-export const SAFE_REF = /^refs\/(?:heads|pull|pull-requests|merge-requests)\/[\w][\w./-]{0,250}$/;
+// A ref under the namespaces the adapters name, spelled as git accepts it (git check-ref-format): none of space ~ ^ : ? *
+// [ \ or control characters, no "..", "@{", "//", component starting with "." or ending ".lock", no trailing "/" or ".".
+// Never an option or a refspec: no leading "-" or "+" and no ":". Bitbucket Cloud and Azure DevOps fetch the source
+// branch by name, so a ref may hold "#", "@", "+" or non-ASCII letters.
+export const SAFE_REF = /^refs\/(?:heads|pull|pull-requests|merge-requests)\/[^\s~^:?*[\\\x00-\x1f\x7f+-][^\s~^:?*[\\\x00-\x1f\x7f]{0,250}$/u;
+export const safeRef = (ref: string): boolean => SAFE_REF.test(ref) && !/\.\.|@\{|\/\/|\/\.|\.lock(?:\/|$)|[/.]$|\/@(?:\/|$)/.test(ref);
+// Trust settings for a self-hosted server behind a private CA reach git; nothing else from the host does.
+const TLS_ENV = ["GIT_SSL_CAINFO", "GIT_SSL_CAPATH", "SSL_CERT_FILE", "SSL_CERT_DIR"];
 export function gitFetchEnv(src: FetchSource, home: string, base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   return {
     ...(base.PATH !== undefined ? { PATH: base.PATH } : {}),
     ...(base.Path !== undefined ? { Path: base.Path } : {}),
     ...(base.SystemRoot !== undefined ? { SystemRoot: base.SystemRoot } : {}),
+    ...Object.fromEntries(TLS_ENV.filter((k) => base[k]).map((k) => [k, base[k]])),
     HOME: home,
     GIT_TERMINAL_PROMPT: "0",
     GIT_ASKPASS: "",
@@ -238,8 +262,10 @@ export function gitFetchEnv(src: FetchSource, home: string, base: NodeJS.Process
 const GIT = process.env.CODEOTTER_GIT || "git";
 const gitSafety = ["-c", "http.followRedirects=false", "-c", "protocol.allow=never", "-c", "protocol.https.allow=always", "-c", "credential.helper=", "-c", "core.hooksPath=/dev/null", "-c", "submodule.recurse=false"];
 async function checkout(src: FetchSource, sha: string, dir: string, home: string, timeoutMs: number, signal?: AbortSignal): Promise<void> {
-  if (!/^https:\/\//.test(src.url)) throw new Error("Refusing a non-HTTPS fetch URL");
-  if (!SAFE_REF.test(src.ref) || src.ref.includes("..")) throw new Error(`Refusing ref ${oneLine(src.ref, 80)}`);
+  if (!/^https:\/\/\S+$/.test(src.url)) throw new Error("Refusing a non-HTTPS fetch URL");
+  // credentials travel in the header only, never in the URL (git prints it and keeps it in FETCH_HEAD)
+  if (/^https:\/\/[^/]*@/.test(src.url)) throw new Error("Refusing a fetch URL with credentials in it");
+  if (!safeRef(src.ref)) throw new Error(`Refusing ref ${oneLine(src.ref, 80)}`);
   const env = gitFetchEnv(src, home);
   const deadline = Date.now() + timeoutMs;
   const git = async (args: string[]): Promise<string> => {
@@ -327,6 +353,7 @@ export async function runSandbox({ settings: s, sha, source, files, llm = null, 
   const deadline = started + s.timeoutSec * 1000;
   const left = () => deadline - Date.now();
   let base = "";
+  const removals: Promise<void>[] = [];
   try {
     if (s.targets.length) {
       const pick = await chooseTargets(files, s.targets, llm, s1);
@@ -337,7 +364,7 @@ export async function runSandbox({ settings: s, sha, source, files, llm = null, 
       if (!pick.targets.length) return done("skipped", "The model picked no test target for this change");
     }
     if (signal?.aborted) return done("error", "Cancelled");
-    base = mkdtempSync(join(tmpdir(), "codeotter-sandbox-"));
+    base = mkdtempSync(join(SANDBOX_ROOT, "codeotter-sandbox-"));
     const home = join(base, "home");
     const dir = join(base, "work");
     mkdirSync(home, { recursive: true });
@@ -360,7 +387,7 @@ export async function runSandbox({ settings: s, sha, source, files, llm = null, 
       const t0 = Date.now();
       let r: ExecResult;
       try {
-        r = await exec(DOCKER, dockerRunArgs({ name, image: s.image, dir, script: st.script, args: st.args, network: st.network, user }), { env: dockerEnv(), timeoutMs: left(), signal, onKill: () => removeContainer(name) });
+        r = await exec(DOCKER, dockerRunArgs({ name, image: s.image, dir, script: st.script, args: st.args, network: st.network, user }), { env: dockerEnv(), timeoutMs: left(), signal, onKill: () => { removals.push(removeContainer(name)); } });
       } finally {
         live.delete(name);
       }
@@ -385,7 +412,10 @@ export async function runSandbox({ settings: s, sha, source, files, llm = null, 
   } catch (e) {
     return done("error", e instanceof Error ? e.message : String(e));
   } finally {
-    if (base) rmSync(base, { recursive: true, force: true, maxRetries: 3 });
+    // the container first, then its tree (a running container could still write into it; Windows refuses to delete
+    // files it holds open)
+    await Promise.all(removals);
+    if (base) { try { rmSync(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch (e) { console.warn(`[sandbox] could not remove ${base}: ${e instanceof Error ? e.message : e}`); } }
   }
 }
 // As root on the host, the container runs as nobody: the tree has to be theirs.
