@@ -259,6 +259,13 @@ for (const [cause, why] of [
 ] as const) assert.equal(await messageOf(fetchFailed(cause), c), `Cannot connect to OpenAI at https://api.example.com/v1: ${why}. Check the base URL and the network connection.`);
 // U8: the CodeReviewer route goes through the same mapping
 assert.match(await messageOf(refused, { ...c, api: "codereviewer", baseUrl: "http://127.0.0.1:9000/v1" }), /^Cannot connect to OpenAI at http:\/\/127\.0\.0\.1:9000\/v1: connection refused\. Start the model server/);
+// U9: the server was reached but did not answer in time (undici's 300 s headers timeout) or closed the connection: the same error object comes out.
+// undici's connect timeout is still a connection failure.
+for (const code of ["UND_ERR_HEADERS_TIMEOUT", "UND_ERR_SOCKET"]) {
+  const thrown = new TypeError("fetch failed", { cause: systemError(code, code) });
+  await assert.rejects(loadAskFetch(async () => { throw thrown; })("p", c), (e: unknown) => { assert.equal(e, thrown); return true; });
+}
+assert.equal(await messageOf(fetchFailed(systemError("UND_ERR_CONNECT_TIMEOUT", "Connect Timeout Error")), c), "Cannot connect to OpenAI at https://api.example.com/v1: UND_ERR_CONNECT_TIMEOUT. Check the base URL and the network connection.");
 ctx.diagnostic("a server that does not answer: the error names the provider, the address, the reason and the next step on all three request routes; timeouts and URL errors pass through unchanged");
 ctx.diagnostic("provider answers without text are reported with the provider's message, never as a TypeError");
 
