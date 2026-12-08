@@ -47,7 +47,15 @@ for (const envFile of envFiles) {
 const VERSION: string = JSON.parse(readFileSync(join(import.meta.dirname, "..", "package.json"), "utf8")).version;
 
 // --- ANSI Colors & Formatting Helpers ---
-const isTTY = process.stdout.isTTY && !process.env.NO_COLOR;
+// Node's own rule: FORCE_COLOR=1, 2, 3, true or an empty value turns colour on even when the
+// output is not a terminal (CI logs) and even when NO_COLOR is set; any other value turns it off.
+// Without FORCE_COLOR, colour needs a terminal and no NO_COLOR.
+function colorEnabled(): boolean {
+  const forced = process.env.FORCE_COLOR;
+  if (forced !== undefined) return ["1", "2", "3", "true", ""].includes(forced);
+  return Boolean(process.stdout.isTTY) && !process.env.NO_COLOR;
+}
+const isTTY = colorEnabled();
 const c = {
   reset: isTTY ? "\x1b[0m" : "",
   bold: isTTY ? "\x1b[1m" : "",
@@ -159,18 +167,24 @@ function getGitDiff(options: DiffOptions = {}, paths: readonly string[] | null |
 function parseDiff(diffText: string): DiffFile[] {
   const files: DiffFile[] = [];
   let currentFile: DiffFile | null = null;
+  let inHunk = false;
   const lines = diffText.split("\n");
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     if (line.startsWith("diff --git ")) {
+      inHunk = false;
       const match = line.match(/diff --git a\/(.+?) b\/(.+)/);
       if (match) {
         currentFile = { path: match[2], additions: 0, deletions: 0 };
         files.push(currentFile);
       }
     } else if (currentFile) {
-      if (line.startsWith("+++ ") || line.startsWith("--- ")) {
+      if (line.startsWith("@@")) {
+        inHunk = true;
+        continue;
+      }
+      if (!inHunk && (line.startsWith("+++ ") || line.startsWith("--- "))) {
         continue;
       }
       if (line.startsWith("+")) {
@@ -251,6 +265,20 @@ function resolveProvider(flags: ModelFlags = {}): string {
   return "ollama";
 }
 
+// Accepted --provider names. `custom` is the "Custom OpenAI-compatible" provider:
+// it goes through resolveModelConfig's `default:` branch together with --base-url.
+const KNOWN_PROVIDERS = [
+  "anthropic",
+  "openai",
+  "gemini",
+  "minimax",
+  "openrouter",
+  "groq",
+  "deepseek",
+  "ollama",
+  "custom",
+];
+
 // OLLAMA_HOST in Ollama's own format: host[:port] with or without a scheme, no /v1 (Ollama's default port is 11434; a scheme with no port is 80/443).
 // The CLI talks to Ollama's OpenAI-compatible route, so this returns the base URL ending in /v1. 0.0.0.0 is a bind address: reach it as 127.0.0.1.
 // A value that is not a URL comes back as given, and fetch names it in its own error.
@@ -308,12 +336,12 @@ function resolveModelConfig(flags: ModelFlags = {}): ModelConfig {
     case "groq":
       baseUrl = baseUrl || "https://api.groq.com/openai/v1";
       apiKey = apiKey || process.env.GROQ_API_KEY || "";
-      model = model || "llama-3.3-70b-versatile";
+      model = model || "openai/gpt-oss-120b";
       break;
     case "deepseek":
       baseUrl = baseUrl || "https://api.deepseek.com/v1";
       apiKey = apiKey || process.env.DEEPSEEK_API_KEY || "";
-      model = model || "deepseek-chat";
+      model = model || "deepseek-flash";
       break;
     case "ollama":
       baseUrl = baseUrl || ollamaBaseUrl(process.env.OLLAMA_HOST);
@@ -704,7 +732,7 @@ ${c.bold}USAGE:${c.reset}
 ${c.bold}COMMANDS:${c.reset}
   tui                 Connected repositories, scores and summaries (terminal default)
   review              Review local git diff (default outside a terminal)
-  pr <url-or-number>  Review and score a pull request (GitHub, GitLab, Bitbucket, Azure DevOps, Forgejo, Gitea)
+  pr <url-or-number>  Review and score a GitHub pull request (needs the GitHub CLI, gh)
   ci                  Run automated CI gate checks with merge blocker exit codes
   mcp                 Start Model Context Protocol (MCP) server over stdio (proxies the saved connection; --local to serve this checkout)
   connect [<url>]     Save a CodeOtter server for MCP (--token <t>, --org <o>); without a URL, show and test the saved one
@@ -716,13 +744,13 @@ ${c.bold}OPTIONS:${c.reset}
   -s, --staged        Review staged git changes (git diff --cached)
   -b, --base <branch> Review changes compared against base branch (e.g. main, master)
   --diff <file>       Read diff from file or standard input (-)
-  --files <paths...>  Limit review to specific files
+  --files <a,b,...>   Limit review to specific files (comma-separated list)
   --model <name>      Override model (e.g. gpt-6.2-sol, claude-sonnet-5-5, qwen2.5-coder)
-  --provider <name>   Override provider (anthropic, openai, gemini, ollama, groq, etc.)
+  --provider <name>   Override provider (anthropic, openai, gemini, minimax, openrouter, groq, deepseek, ollama, custom)
   --base-url <url>    Override the model API endpoint
   --key <api-key>     Override the provider API key (or use its environment variable)
   --fail-on-gate      Exit with code 1 if any pre-merge gate fails (CI mode)
-  --min-score <n>     Exit with code 1 if Quality score is less than <n> (default: 60)
+  --min-score <n>     Exit with code 1 if Quality score is less than <n> (0-100, default: 60)
   --post-comment      Post / update review scorecard comment on the Pull Request
   --json              Output raw JSON review payload
   --url <url>         CodeOtter server for mcp (overrides the saved connection)
@@ -731,6 +759,46 @@ ${c.bold}OPTIONS:${c.reset}
   -v, --version       Show version
   -h, --help          Show this help message
 `);
+}
+
+// --- Argument validation ---
+// Every flag the CLI accepts, as printed in printHelp(). A flag outside this
+// set, or a word that is not a command, a flag value, or the one argument `pr`
+// and `connect` take, is a usage error: exit 2 before any git or model work.
+const VALUE_FLAG_SPELLINGS = new Set([
+  "--base", "-b", "--diff", "--files", "--model", "--provider",
+  "--base-url", "--key", "--min-score", "--url", "--token", "--org",
+]);
+const BOOLEAN_FLAG_SPELLINGS = new Set([
+  "--local", "-s", "--staged", "--fail-on-gate", "--post-comment",
+  "--json", "-v", "--version", "-h", "--help",
+]);
+
+function editDistance(a: string, b: string): number {
+  let prev: number[] = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const cur: number[] = [i];
+    for (let j = 1; j <= b.length; j++) {
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    }
+    prev = cur;
+  }
+  return prev[b.length];
+}
+
+function didYouMean(unknown: string): string | null {
+  if (!unknown.startsWith("--")) return null;
+  let best: string | null = null;
+  let bestDistance = 3; // only suggest a flag one or two letters away
+  for (const known of [...VALUE_FLAG_SPELLINGS, ...BOOLEAN_FLAG_SPELLINGS]) {
+    if (!known.startsWith("--")) continue;
+    const distance = editDistance(unknown, known);
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      best = known;
+    }
+  }
+  return best;
 }
 
 async function main() {
@@ -762,8 +830,8 @@ async function main() {
 
   const minScoreRaw = flagValue("--min-score");
   const minScore = minScoreRaw === null ? 60 : Number(minScoreRaw);
-  if (!Number.isFinite(minScore)) {
-    console.error(`Invalid value for --min-score: expected a number, got "${minScoreRaw}"`);
+  if (!Number.isFinite(minScore) || minScore < 0 || minScore > 100) {
+    console.error(`Invalid value for --min-score: expected a number from 0 to 100, got "${minScoreRaw}"`);
     process.exit(2);
   }
   // Named `paths`, not `files`: runReview's `files` option is the parsed diff file list.
@@ -788,6 +856,56 @@ async function main() {
     diffFile: flagValue("--diff"),
     paths,
   };
+
+  // A typo in --provider used to fall through to resolveModelConfig's default
+  // branch and fail later with a connection error. Reject unknown names the
+  // same way unknown flags are rejected: exit 2 before any git or model work.
+  // `custom` is the "Custom OpenAI-compatible" provider; it goes through the
+  // default branch together with --base-url and stays valid.
+  if (flags.provider && !KNOWN_PROVIDERS.includes(flags.provider)) {
+    let best: string | null = null;
+    let bestDistance = 3; // only suggest a provider one or two letters away
+    for (const known of KNOWN_PROVIDERS) {
+      const distance = editDistance(flags.provider, known);
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        best = known;
+      }
+    }
+    console.error(`Unknown provider: ${flags.provider}${best ? ` (did you mean ${best}?)` : ""}`);
+    console.error(`Accepted providers: ${KNOWN_PROVIDERS.join(", ")}`);
+    process.exit(2);
+  }
+
+  // Reject unknown flags and stray words before any git or model work runs.
+  // `pr` and `connect` take one positional argument; every other command
+  // takes none. A value flag consumes the token after it (flagValue above
+  // already exits 2 when that token is missing or another flag).
+  {
+    let positionalAllowed = command === "pr" || command === "connect";
+    let i = argv.length > 0 && !argv[0].startsWith("-") ? 1 : 0;
+    for (; i < argv.length; i++) {
+      const arg = argv[i];
+      if (arg.startsWith("-") && arg !== "-") {
+        if (VALUE_FLAG_SPELLINGS.has(arg)) {
+          i++; // skip the flag's value
+          continue;
+        }
+        if (BOOLEAN_FLAG_SPELLINGS.has(arg)) continue;
+        const hint = didYouMean(arg);
+        console.error(`Unknown option: ${arg}${hint ? ` (did you mean ${hint}?)` : ""}`);
+        printHelp(true);
+        process.exit(2);
+      }
+      if (positionalAllowed) {
+        positionalAllowed = false;
+        continue;
+      }
+      console.error(`Unexpected argument: ${arg}`);
+      printHelp(true);
+      process.exit(2);
+    }
+  }
 
   if (command === "tui" || (!argv.length && process.stdin.isTTY && process.stdout.isTTY)) {
     if (!process.stdin.isTTY || !process.stdout.isTTY) throw new Error("The TUI requires an interactive terminal. Use review --json for automation.");
@@ -846,6 +964,12 @@ async function main() {
     }
 
     if (!diff.trim()) {
+      // `--json` exists for scripts, so an empty diff still answers with one JSON document: the same two fields
+      // the MCP gate check returns for an empty diff. Without it the human line stays as it was.
+      if (flags.json) {
+        console.log(JSON.stringify({ empty: true, summary: "No changes detected." }));
+        return;
+      }
       console.log(`${c.yellow}No changes detected in diff.${c.reset} Try ${c.bold}codeotter --staged${c.reset} or ${c.bold}codeotter --base main${c.reset}`);
       return;
     }
@@ -916,7 +1040,11 @@ async function main() {
         console.log(`${c.green}✅ Posted scorecard comment to PR #${pr.number}${c.reset}`);
       }
     } catch (err) {
-      console.error(`${c.red}Failed to review PR: ${(err as Error).message}${c.reset}`);
+      if ((err as NodeJS.ErrnoException)?.code === "ENOENT") {
+        console.error(`${c.red}codeotter pr needs the GitHub CLI (gh). Install it from https://cli.github.com, run "gh auth login", then try again.${c.reset}`);
+      } else {
+        console.error(`${c.red}Failed to review PR: ${(err as Error).message}${c.reset}`);
+      }
       process.exit(1);
     }
     return;

@@ -56,12 +56,39 @@ try {
   // Argument validation: bad flags and unknown commands exit 2 before any git or model work runs.
   // `temp` is not a git repository, so a review that slipped past validation would fail with exit 1, not 2.
   const spawn = (args: string[], input = '') => spawnSync(process.execPath, [cli, ...args], { cwd: temp, env, encoding: 'utf8', input, timeout: 10000 });
+
+  // Colour follows FORCE_COLOR like Node's own: on even when stdout is a pipe (CI logs), off for 0.
+  // `review --diff` on an empty file prints the coloured "No changes detected" line and exits 0.
+  const emptyDiff = join(temp, 'empty.diff');
+  writeFileSync(emptyDiff, '');
+  const colourRun = (forceColor: string) => spawnSync(process.execPath, [cli, 'review', '--diff', emptyDiff], { cwd: temp, env: { ...env, FORCE_COLOR: forceColor }, encoding: 'utf8', timeout: 10000 });
+  const forced = colourRun('1');
+  assert.equal(forced.status, 0, forced.stderr);
+  assert.match(forced.stdout, /No changes detected/);
+  assert.match(forced.stdout, /\x1b\[/, 'FORCE_COLOR=1 keeps colour when stdout is not a terminal');
+  const disabled = colourRun('0');
+  assert.equal(disabled.status, 0, disabled.stderr);
+  assert.match(disabled.stdout, /No changes detected/);
+  assert.doesNotMatch(disabled.stdout, /\x1b\[/, 'FORCE_COLOR=0 turns colour off');
+  // `node --test` sets FORCE_COLOR=1 for each test file when its own output is coloured, so leave the inherited value out here.
+  const plainEnv: NodeJS.ProcessEnv = { ...env };
+  delete plainEnv.FORCE_COLOR;
+  const notForced = spawnSync(process.execPath, [cli, 'review', '--diff', emptyDiff], { cwd: temp, env: plainEnv, encoding: 'utf8', timeout: 10000 });
+  assert.doesNotMatch(notForced.stdout, /\x1b\[/, 'without FORCE_COLOR a pipe stays plain');
   const noValue = spawn(['--min-score']);
   assert.equal(noValue.status, 2, '--min-score without a value exits 2');
   assert.match(noValue.stderr, /Missing value for --min-score/);
   const notNumber = spawn(['--min-score', 'abc']);
   assert.equal(notNumber.status, 2, '--min-score abc exits 2');
   assert.match(notNumber.stderr, /--min-score/);
+  const outOfRange = spawn(['ci', '--min-score', '150', '--diff', emptyDiff]);
+  assert.equal(outOfRange.status, 2, '--min-score 150 exits 2');
+  assert.match(outOfRange.stderr, /0 to 100/);
+  const aboveMax = spawn(['ci', '--min-score', '101', '--diff', emptyDiff]);
+  assert.equal(aboveMax.status, 2, '--min-score 101 exits 2');
+  assert.match(aboveMax.stderr, /0 to 100/);
+  const inRange = spawn(['ci', '--min-score', '100', '--diff', emptyDiff]);
+  assert.equal(inRange.status, 0, '--min-score 100 exits 0');
   const flagAsValue = spawn(['--base', '--json']);
   assert.equal(flagAsValue.status, 2, 'a flag where a value belongs exits 2');
   assert.match(flagAsValue.stderr, /Missing value for --base/);
@@ -73,7 +100,56 @@ try {
   const helpOk = spawn(['help']);
   assert.equal(helpOk.status, 0, 'help exits 0');
   assert.match(helpOk.stdout, /USAGE/, 'help goes to stdout');
+  assert.match(helpOk.stdout, /GitHub pull request/, 'help says pr is for GitHub pull requests');
+
+  const emptyPath = join(temp, 'empty-bin');
+  mkdirSync(emptyPath);
+  const prNoGhEnv: NodeJS.ProcessEnv = { ...env, PATH: emptyPath };
+  delete prNoGhEnv.Path;
+  const prNoGh = spawnSync(process.execPath, [cli, 'pr', '42'], { cwd: temp, env: prNoGhEnv, encoding: 'utf8', timeout: 10000 });
+  assert.equal(prNoGh.status, 1, 'codeotter pr without gh exits 1');
+  assert.match(prNoGh.stderr, /GitHub CLI/, 'codeotter pr without gh names the GitHub CLI');
+  assert.doesNotMatch(prNoGh.stderr, /ENOENT/, 'codeotter pr without gh does not expose raw ENOENT');
+  const typoStaged = spawn(['review', '--stagged']);
+  assert.equal(typoStaged.status, 2, 'review --stagged exits 2');
+  assert.match(typoStaged.stderr, /Unknown option: --stagged/);
+  assert.match(typoStaged.stderr, /did you mean --staged\?/, 'a one-letter typo suggests the real flag');
+  assert.match(typoStaged.stderr, /USAGE/, 'help goes to stderr for an unknown option');
+  const typoGate = spawn(['review', '--fail-on-gates']);
+  assert.equal(typoGate.status, 2, 'review --fail-on-gates exits 2');
+  assert.match(typoGate.stderr, /Unknown option: --fail-on-gates/);
+  assert.match(typoGate.stderr, /did you mean --fail-on-gate\?/);
+  const typoScore = spawn(['ci', '--min-scor', '80']);
+  assert.equal(typoScore.status, 2, 'ci --min-scor 80 exits 2');
+  assert.match(typoScore.stderr, /Unknown option: --min-scor/);
+  const extraWord = spawn(['review', '--files', 'a.ts', 'b.ts']);
+  assert.equal(extraWord.status, 2, 'review --files a.ts b.ts exits 2');
+  assert.match(extraWord.stderr, /Unexpected argument: b\.ts/);
+  const commaFiles = spawn(['review', '--files', 'a.ts,b.ts', '--json']);
+  assert.equal(commaFiles.status, 1, 'review --files a.ts,b.ts --json gets past validation and then fails outside a git repo');
+  const loneDash = spawn(['review', '--diff', '-', '--json'], '');
+  assert.notEqual(loneDash.status, 2, '--diff - still means standard input, not an unknown option');
+  const tokenDash = spawn(['connect', '--token', '-'], '');
+  assert.notEqual(tokenDash.status, 2, '--token - still reads the token from standard input');
+  const unknownProvider = spawn(['review', '--provider', 'groqq', '--diff', emptyDiff]);
+  assert.equal(unknownProvider.status, 2, 'an unknown --provider exits 2');
+  assert.match(unknownProvider.stderr, /Unknown provider: groqq/);
+  assert.match(unknownProvider.stderr, /did you mean groq\?/, 'a one-letter typo suggests the real provider');
+  assert.match(unknownProvider.stderr, /Accepted providers: anthropic/, 'the error lists the accepted names');
+  const customProvider = spawn(['review', '--provider', 'custom', '--base-url', 'http://127.0.0.1:9/v1', '--diff', emptyDiff]);
+  assert.equal(customProvider.status, 0, `--provider custom with --base-url still exits 0 on an empty diff: ${customProvider.stderr}`);
   ctx.diagnostic('CLI argument validation: missing/invalid flag values and unknown commands exit 2.');
+
+  // `--json` is for scripts, so an empty diff is still one parseable JSON document and not the human line.
+  for (const command of ['review', 'ci']) {
+    const emptyJson = spawn([command, '--json', '--diff', emptyDiff]);
+    assert.equal(emptyJson.status, 0, `${command} --json on an empty diff exits 0: ${emptyJson.stderr}`);
+    assert.deepEqual(JSON.parse(emptyJson.stdout), { empty: true, summary: 'No changes detected.' }, `${command} --json on an empty diff prints one JSON object`);
+  }
+  const emptyText = spawn(['review', '--diff', emptyDiff]);
+  assert.equal(emptyText.status, 0, `review on an empty diff exits 0: ${emptyText.stderr}`);
+  assert.match(emptyText.stdout, /No changes detected in diff/, 'without --json the human line is unchanged');
+  ctx.diagnostic('review/ci --json answer an empty diff with a JSON object; the text line is unchanged.');
 
   // MCP server hardening: malformed requests get JSON-RPC errors and the process keeps answering.
   const hostile = [
