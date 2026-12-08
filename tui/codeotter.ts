@@ -300,12 +300,12 @@ function resolveModelConfig(flags: ModelFlags = {}): ModelConfig {
     case "groq":
       baseUrl = baseUrl || "https://api.groq.com/openai/v1";
       apiKey = apiKey || process.env.GROQ_API_KEY || "";
-      model = model || "llama-3.3-70b-versatile";
+      model = model || "openai/gpt-oss-120b";
       break;
     case "deepseek":
       baseUrl = baseUrl || "https://api.deepseek.com/v1";
       apiKey = apiKey || process.env.DEEPSEEK_API_KEY || "";
-      model = model || "deepseek-chat";
+      model = model || "deepseek-flash";
       break;
     case "ollama":
       baseUrl = baseUrl || process.env.OLLAMA_HOST || "http://localhost:11434/v1";
