@@ -1030,7 +1030,7 @@ async function main() {
   process.exit(2);
 }
 
-export { computeBlastRadius, getGitDiff, parseDiff, getLocalGuidelines, getRepoRoot, resolveModelConfig, requestLlm, runReview };
+export { computeBlastRadius, formatMarkdownComment, getGitDiff, parseDiff, getLocalGuidelines, getRepoRoot, resolveModelConfig, requestLlm, runReview };
 
 if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) main().catch((err: Error) => {
   console.error(`${c.red}Fatal: ${err.message}${c.reset}`);
