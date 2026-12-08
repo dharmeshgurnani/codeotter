@@ -160,18 +160,24 @@ function getGitDiff(options: DiffOptions = {}, paths: readonly string[] | null |
 function parseDiff(diffText: string): DiffFile[] {
   const files: DiffFile[] = [];
   let currentFile: DiffFile | null = null;
+  let inHunk = false;
   const lines = diffText.split("\n");
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     if (line.startsWith("diff --git ")) {
+      inHunk = false;
       const match = line.match(/diff --git a\/(.+?) b\/(.+)/);
       if (match) {
         currentFile = { path: match[2], additions: 0, deletions: 0 };
         files.push(currentFile);
       }
     } else if (currentFile) {
-      if (line.startsWith("+++ ") || line.startsWith("--- ")) {
+      if (line.startsWith("@@")) {
+        inHunk = true;
+        continue;
+      }
+      if (!inHunk && (line.startsWith("+++ ") || line.startsWith("--- "))) {
         continue;
       }
       if (line.startsWith("+")) {
@@ -691,7 +697,7 @@ ${c.bold}USAGE:${c.reset}
 ${c.bold}COMMANDS:${c.reset}
   tui                 Connected repositories, scores and summaries (terminal default)
   review              Review local git diff (default outside a terminal)
-  pr <url-or-number>  Review and score a pull request (GitHub, GitLab, Bitbucket, Azure DevOps, Forgejo, Gitea)
+  pr <url-or-number>  Review and score a GitHub pull request (needs the GitHub CLI, gh)
   ci                  Run automated CI gate checks with merge blocker exit codes
   mcp                 Start Model Context Protocol (MCP) server over stdio (proxies the saved connection; --local to serve this checkout)
   connect [<url>]     Save a CodeOtter server for MCP (--token <t>, --org <o>); without a URL, show and test the saved one
@@ -703,7 +709,7 @@ ${c.bold}OPTIONS:${c.reset}
   -s, --staged        Review staged git changes (git diff --cached)
   -b, --base <branch> Review changes compared against base branch (e.g. main, master)
   --diff <file>       Read diff from file or standard input (-)
-  --files <paths...>  Limit review to specific files
+  --files <a,b,...>   Limit review to specific files (comma-separated list)
   --model <name>      Override model (e.g. gpt-6.2-sol, claude-sonnet-5-5, qwen2.5-coder)
   --provider <name>   Override provider (anthropic, openai, gemini, ollama, groq, etc.)
   --base-url <url>    Override the model API endpoint
@@ -718,6 +724,46 @@ ${c.bold}OPTIONS:${c.reset}
   -v, --version       Show version
   -h, --help          Show this help message
 `);
+}
+
+// --- Argument validation ---
+// Every flag the CLI accepts, as printed in printHelp(). A flag outside this
+// set, or a word that is not a command, a flag value, or the one argument `pr`
+// and `connect` take, is a usage error: exit 2 before any git or model work.
+const VALUE_FLAG_SPELLINGS = new Set([
+  "--base", "-b", "--diff", "--files", "--model", "--provider",
+  "--base-url", "--key", "--min-score", "--url", "--token", "--org",
+]);
+const BOOLEAN_FLAG_SPELLINGS = new Set([
+  "--local", "-s", "--staged", "--fail-on-gate", "--post-comment",
+  "--json", "-v", "--version", "-h", "--help",
+]);
+
+function editDistance(a: string, b: string): number {
+  let prev: number[] = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const cur: number[] = [i];
+    for (let j = 1; j <= b.length; j++) {
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    }
+    prev = cur;
+  }
+  return prev[b.length];
+}
+
+function didYouMean(unknown: string): string | null {
+  if (!unknown.startsWith("--")) return null;
+  let best: string | null = null;
+  let bestDistance = 3; // only suggest a flag one or two letters away
+  for (const known of [...VALUE_FLAG_SPELLINGS, ...BOOLEAN_FLAG_SPELLINGS]) {
+    if (!known.startsWith("--")) continue;
+    const distance = editDistance(unknown, known);
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      best = known;
+    }
+  }
+  return best;
 }
 
 async function main() {
@@ -775,6 +821,36 @@ async function main() {
     diffFile: flagValue("--diff"),
     paths,
   };
+
+  // Reject unknown flags and stray words before any git or model work runs.
+  // `pr` and `connect` take one positional argument; every other command
+  // takes none. A value flag consumes the token after it (flagValue above
+  // already exits 2 when that token is missing or another flag).
+  {
+    let positionalAllowed = command === "pr" || command === "connect";
+    let i = argv.length > 0 && !argv[0].startsWith("-") ? 1 : 0;
+    for (; i < argv.length; i++) {
+      const arg = argv[i];
+      if (arg.startsWith("-") && arg !== "-") {
+        if (VALUE_FLAG_SPELLINGS.has(arg)) {
+          i++; // skip the flag's value
+          continue;
+        }
+        if (BOOLEAN_FLAG_SPELLINGS.has(arg)) continue;
+        const hint = didYouMean(arg);
+        console.error(`Unknown option: ${arg}${hint ? ` (did you mean ${hint}?)` : ""}`);
+        printHelp(true);
+        process.exit(2);
+      }
+      if (positionalAllowed) {
+        positionalAllowed = false;
+        continue;
+      }
+      console.error(`Unexpected argument: ${arg}`);
+      printHelp(true);
+      process.exit(2);
+    }
+  }
 
   if (command === "tui" || (!argv.length && process.stdin.isTTY && process.stdout.isTTY)) {
     if (!process.stdin.isTTY || !process.stdout.isTTY) throw new Error("The TUI requires an interactive terminal. Use review --json for automation.");
@@ -900,7 +976,11 @@ async function main() {
         console.log(`${c.green}✅ Posted scorecard comment to PR #${pr.number}${c.reset}`);
       }
     } catch (err) {
-      console.error(`${c.red}Failed to review PR: ${(err as Error).message}${c.reset}`);
+      if ((err as NodeJS.ErrnoException)?.code === "ENOENT") {
+        console.error(`${c.red}codeotter pr needs the GitHub CLI (gh). Install it from https://cli.github.com, run "gh auth login", then try again.${c.reset}`);
+      } else {
+        console.error(`${c.red}Failed to review PR: ${(err as Error).message}${c.reset}`);
+      }
       process.exit(1);
     }
     return;
