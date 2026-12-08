@@ -131,6 +131,13 @@ try {
   assert.notEqual(loneDash.status, 2, '--diff - still means standard input, not an unknown option');
   const tokenDash = spawn(['connect', '--token', '-'], '');
   assert.notEqual(tokenDash.status, 2, '--token - still reads the token from standard input');
+  const unknownProvider = spawn(['review', '--provider', 'groqq', '--diff', emptyDiff]);
+  assert.equal(unknownProvider.status, 2, 'an unknown --provider exits 2');
+  assert.match(unknownProvider.stderr, /Unknown provider: groqq/);
+  assert.match(unknownProvider.stderr, /did you mean groq\?/, 'a one-letter typo suggests the real provider');
+  assert.match(unknownProvider.stderr, /Accepted providers: anthropic/, 'the error lists the accepted names');
+  const customProvider = spawn(['review', '--provider', 'custom', '--base-url', 'http://127.0.0.1:9/v1', '--diff', emptyDiff]);
+  assert.equal(customProvider.status, 0, `--provider custom with --base-url still exits 0 on an empty diff: ${customProvider.stderr}`);
   ctx.diagnostic('CLI argument validation: missing/invalid flag values and unknown commands exit 2.');
 
   // `--json` is for scripts, so an empty diff is still one parseable JSON document and not the human line.

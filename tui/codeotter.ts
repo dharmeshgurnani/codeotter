@@ -265,6 +265,20 @@ function resolveProvider(flags: ModelFlags = {}): string {
   return "ollama";
 }
 
+// Accepted --provider names. `custom` is the "Custom OpenAI-compatible" provider:
+// it goes through resolveModelConfig's `default:` branch together with --base-url.
+const KNOWN_PROVIDERS = [
+  "anthropic",
+  "openai",
+  "gemini",
+  "minimax",
+  "openrouter",
+  "groq",
+  "deepseek",
+  "ollama",
+  "custom",
+];
+
 function resolveModelConfig(flags: ModelFlags = {}): ModelConfig {
   const provider = resolveProvider(flags);
   let baseUrl = flags.baseUrl || "";
@@ -710,7 +724,7 @@ ${c.bold}OPTIONS:${c.reset}
   --diff <file>       Read diff from file or standard input (-)
   --files <a,b,...>   Limit review to specific files (comma-separated list)
   --model <name>      Override model (e.g. gpt-6.2-sol, claude-sonnet-5-5, qwen2.5-coder)
-  --provider <name>   Override provider (anthropic, openai, gemini, ollama, groq, etc.)
+  --provider <name>   Override provider (anthropic, openai, gemini, minimax, openrouter, groq, deepseek, ollama, custom)
   --base-url <url>    Override the model API endpoint
   --key <api-key>     Override the provider API key (or use its environment variable)
   --fail-on-gate      Exit with code 1 if any pre-merge gate fails (CI mode)
@@ -820,6 +834,26 @@ async function main() {
     diffFile: flagValue("--diff"),
     paths,
   };
+
+  // A typo in --provider used to fall through to resolveModelConfig's default
+  // branch and fail later with a connection error. Reject unknown names the
+  // same way unknown flags are rejected: exit 2 before any git or model work.
+  // `custom` is the "Custom OpenAI-compatible" provider; it goes through the
+  // default branch together with --base-url and stays valid.
+  if (flags.provider && !KNOWN_PROVIDERS.includes(flags.provider)) {
+    let best: string | null = null;
+    let bestDistance = 3; // only suggest a provider one or two letters away
+    for (const known of KNOWN_PROVIDERS) {
+      const distance = editDistance(flags.provider, known);
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        best = known;
+      }
+    }
+    console.error(`Unknown provider: ${flags.provider}${best ? ` (did you mean ${best}?)` : ""}`);
+    console.error(`Accepted providers: ${KNOWN_PROVIDERS.join(", ")}`);
+    process.exit(2);
+  }
 
   // Reject unknown flags and stray words before any git or model work runs.
   // `pr` and `connect` take one positional argument; every other command
