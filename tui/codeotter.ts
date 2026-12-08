@@ -47,7 +47,15 @@ for (const envFile of envFiles) {
 const VERSION: string = JSON.parse(readFileSync(join(import.meta.dirname, "..", "package.json"), "utf8")).version;
 
 // --- ANSI Colors & Formatting Helpers ---
-const isTTY = process.stdout.isTTY && !process.env.NO_COLOR;
+// Node's own rule: FORCE_COLOR=1, 2, 3, true or an empty value turns colour on even when the
+// output is not a terminal (CI logs) and even when NO_COLOR is set; any other value turns it off.
+// Without FORCE_COLOR, colour needs a terminal and no NO_COLOR.
+function colorEnabled(): boolean {
+  const forced = process.env.FORCE_COLOR;
+  if (forced !== undefined) return ["1", "2", "3", "true", ""].includes(forced);
+  return Boolean(process.stdout.isTTY) && !process.env.NO_COLOR;
+}
+const isTTY = colorEnabled();
 const c = {
   reset: isTTY ? "\x1b[0m" : "",
   bold: isTTY ? "\x1b[1m" : "",
@@ -900,6 +908,12 @@ async function main() {
     }
 
     if (!diff.trim()) {
+      // `--json` exists for scripts, so an empty diff still answers with one JSON document: the same two fields
+      // the MCP gate check returns for an empty diff. Without it the human line stays as it was.
+      if (flags.json) {
+        console.log(JSON.stringify({ empty: true, summary: "No changes detected." }));
+        return;
+      }
       console.log(`${c.yellow}No changes detected in diff.${c.reset} Try ${c.bold}codeotter --staged${c.reset} or ${c.bold}codeotter --base main${c.reset}`);
       return;
     }
