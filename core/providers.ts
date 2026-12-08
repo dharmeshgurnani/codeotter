@@ -96,8 +96,8 @@ export const PROVIDERS: Record<string, ProviderDef> = {
   gemini: { label: "Google Gemini", api: "openai", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", models: ["gemini-2.5-flash", "gemini-2.5-pro"], keyEnv: "GEMINI_API_KEY", keyUrl: "https://aistudio.google.com/apikey" },
   minimax: { label: "MiniMax", api: "openai", baseUrl: "https://api.minimax.io/v1", models: ["MiniMax-M3", "MiniMax-M2.5"], keyEnv: "MINIMAX_API_KEY", keyUrl: "https://platform.minimax.io/user-center/basic-information/interface-key" },
   openrouter: { label: "OpenRouter", api: "openai", baseUrl: "https://openrouter.ai/api/v1", models: ["typesafe/jev-router", "anthropic/claude-sonnet-5", "openai/gpt-6.2-sol", "qwen/qwen3-coder", "deepseek/deepseek-chat"], keyEnv: "OPENROUTER_API_KEY", keyUrl: "https://openrouter.ai/keys" },
-  groq: { label: "Groq", api: "openai", baseUrl: "https://api.groq.com/openai/v1", models: ["llama-3.3-70b-versatile"], keyEnv: "GROQ_API_KEY", keyUrl: "https://console.groq.com/keys" },
-  deepseek: { label: "DeepSeek", api: "openai", baseUrl: "https://api.deepseek.com/v1", models: ["deepseek-chat", "deepseek-reasoner"], keyEnv: "DEEPSEEK_API_KEY", keyUrl: "https://platform.deepseek.com/api_keys" },
+  groq: { label: "Groq", api: "openai", baseUrl: "https://api.groq.com/openai/v1", models: ["openai/gpt-oss-120b"], keyEnv: "GROQ_API_KEY", keyUrl: "https://console.groq.com/keys" },
+  deepseek: { label: "DeepSeek", api: "openai", baseUrl: "https://api.deepseek.com/v1", models: ["deepseek-flash", "deepseek-v4-pro"], keyEnv: "DEEPSEEK_API_KEY", keyUrl: "https://platform.deepseek.com/api_keys" },
   ollama: { label: "Ollama (local)", api: "openai", baseUrl: "http://localhost:11434/v1", models: ["qwen2.5-coder:latest", "deepseek-coder-v2:latest", "llama3.1:latest"], noKey: true },
   custom: { label: "Custom OpenAI-compatible", api: "openai", baseUrl: "", models: [] },
 };
