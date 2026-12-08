@@ -81,6 +81,14 @@ try {
   const notNumber = spawn(['--min-score', 'abc']);
   assert.equal(notNumber.status, 2, '--min-score abc exits 2');
   assert.match(notNumber.stderr, /--min-score/);
+  const outOfRange = spawn(['ci', '--min-score', '150', '--diff', emptyDiff]);
+  assert.equal(outOfRange.status, 2, '--min-score 150 exits 2');
+  assert.match(outOfRange.stderr, /0 to 100/);
+  const aboveMax = spawn(['ci', '--min-score', '101', '--diff', emptyDiff]);
+  assert.equal(aboveMax.status, 2, '--min-score 101 exits 2');
+  assert.match(aboveMax.stderr, /0 to 100/);
+  const inRange = spawn(['ci', '--min-score', '100', '--diff', emptyDiff]);
+  assert.equal(inRange.status, 0, '--min-score 100 exits 0');
   const flagAsValue = spawn(['--base', '--json']);
   assert.equal(flagAsValue.status, 2, 'a flag where a value belongs exits 2');
   assert.match(flagAsValue.stderr, /Missing value for --base/);

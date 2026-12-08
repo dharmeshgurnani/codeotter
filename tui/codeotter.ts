@@ -714,7 +714,7 @@ ${c.bold}OPTIONS:${c.reset}
   --base-url <url>    Override the model API endpoint
   --key <api-key>     Override the provider API key (or use its environment variable)
   --fail-on-gate      Exit with code 1 if any pre-merge gate fails (CI mode)
-  --min-score <n>     Exit with code 1 if Quality score is less than <n> (default: 60)
+  --min-score <n>     Exit with code 1 if Quality score is less than <n> (0-100, default: 60)
   --post-comment      Post / update review scorecard comment on the Pull Request
   --json              Output raw JSON review payload
   --url <url>         CodeOtter server for mcp (overrides the saved connection)
@@ -794,8 +794,8 @@ async function main() {
 
   const minScoreRaw = flagValue("--min-score");
   const minScore = minScoreRaw === null ? 60 : Number(minScoreRaw);
-  if (!Number.isFinite(minScore)) {
-    console.error(`Invalid value for --min-score: expected a number, got "${minScoreRaw}"`);
+  if (!Number.isFinite(minScore) || minScore < 0 || minScore > 100) {
+    console.error(`Invalid value for --min-score: expected a number from 0 to 100, got "${minScoreRaw}"`);
     process.exit(2);
   }
   // Named `paths`, not `files`: runReview's `files` option is the parsed diff file list.

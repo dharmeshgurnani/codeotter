@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **`ci --min-score` rejects values outside 0-100.** A typo such as `--min-score 150` used to be accepted and then fail every CI run as if the quality score was too low; the CLI now exits 2 with the valid range before any git or model work.
 - **The CLI keeps its colours in CI with `FORCE_COLOR`.** Colour used to need a terminal, so GitHub Actions and other CI logs lost all of it. `FORCE_COLOR=1`, `2`, `3`, `true` or an empty value now turns colour on even when stdout is a pipe and `NO_COLOR` is set, `FORCE_COLOR=0` or `false` keeps it off, and without `FORCE_COLOR` the old rule is unchanged. Thanks @Beehtrix.
 - **`review --json` and `ci --json` answer an empty diff with JSON, not the human line.** On a clean working tree the CLI printed `No changes detected in diff. Try codeotter --staged or codeotter --base main` on stdout and exited 0, so `codeotter review --json | jq .scores` failed with a JSON parse error. With `--json`, an empty diff now prints the two fields the MCP gate check already returns for one, `{"empty":true,"summary":"No changes detected."}`, and still exits 0; without `--json` the message is unchanged. Thanks @Beehtrix.
 - **`codeotter pr` without `gh` now explains how to install the GitHub CLI.** Running `codeotter pr` when `gh` is missing exits 1 with a clear message instead of `spawnSync gh ENOENT`, and `codeotter --help` now says `pr` is for GitHub pull requests. Thanks @kartikbhai23.
