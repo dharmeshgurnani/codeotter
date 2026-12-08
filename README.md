@@ -19,6 +19,8 @@
 
 <p>
   <a href="https://github.com/dharmeshgurnani/CodeOtter/stargazers"><img src="https://img.shields.io/github/stars/dharmeshgurnani/CodeOtter?style=social" alt="GitHub Stars" /></a>
+  <a href="https://www.npmjs.com/package/codeotter"><img src="https://img.shields.io/npm/v/codeotter?color=c2410c" alt="npm version" /></a>
+  <a href="https://www.npmjs.com/package/codeotter"><img src="https://img.shields.io/npm/dw/codeotter?color=c2410c" alt="npm downloads per week" /></a>
   <a href="https://github.com/dharmeshgurnani/CodeOtter/actions/workflows/ci.yml"><img src="https://github.com/dharmeshgurnani/CodeOtter/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0-c2410c.svg" alt="AGPL-3.0" /></a>
   <a href="https://www.bestpractices.dev/projects/16972"><img src="https://www.bestpractices.dev/projects/16972/badge" alt="OpenSSF Best Practices" /></a>
