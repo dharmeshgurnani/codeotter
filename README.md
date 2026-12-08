@@ -66,6 +66,10 @@ Use it from Claude Code, Cursor or any MCP client that reads `mcpServers` JSON:
 
 Codex: `codex mcp add codeotter -- npx -y codeotter mcp`. The MCP tools read their model from `~/.codeotter/.env` (`LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY`). Details: [Quickstart](https://docs.codeotter.io/docs/quickstart?utm_source=github&utm_medium=readme), [CLI](https://docs.codeotter.io/docs/cli?utm_source=github&utm_medium=readme), [MCP](https://docs.codeotter.io/docs/mcp?utm_source=github&utm_medium=readme).
 
+CodeOtter's MCP server is also listed on [Glama](https://glama.ai/mcp/servers/dharmeshgurnani/codeotter), a directory of MCP servers. The badge shows the rating Glama gives it:
+
+[![dharmeshgurnani/codeotter MCP server](https://glama.ai/mcp/servers/dharmeshgurnani/codeotter/badges/score.svg)](https://glama.ai/mcp/servers/dharmeshgurnani/codeotter)
+
 ---
 
 ## 🚀 Deploy in one click
@@ -105,7 +109,7 @@ Full guides: **[Quickstart](https://docs.codeotter.io/docs/quickstart?utm_source
 | Air-gapped / offline | No | **Yes: llama.cpp, ggmlc and CodeT5 sidecars** |
 | Models | Vendor's choice | **Claude, OpenAI, MiniMax, OpenRouter or any local GGUF** |
 | Scores | Prose opinions | **6 calibrated 0–100 scores + 9 merge gates from a System 1 model** |
-| Git providers | Usually GitHub first | **GitHub, Bitbucket Cloud & Data Center, Azure DevOps, Forgejo, Gitea** |
+| Git providers | Usually GitHub first | **GitHub, Forgejo, Gitea; Bitbucket Cloud & Data Center and Azure DevOps stub-tested, not yet run against live servers** |
 | Team conventions | Config files per vendor | **Your existing `AGENTS.md` / `CLAUDE.md`** |
 | Source | Closed | **Open source, AGPL-3.0** |
 
@@ -161,7 +165,7 @@ Download open-weight GGUF and CodeT5 models from Hugging Face in one click. Code
 
 ### Every Git Provider
 
-Reviews follow your `AGENTS.md` / `CLAUDE.md` and post committable fixes inline. Works with GitHub, Bitbucket, Azure DevOps, Forgejo and Gitea.
+Reviews follow your `AGENTS.md` / `CLAUDE.md` and post committable fixes inline. Works with GitHub, Forgejo and Gitea. Bitbucket Cloud, Bitbucket Data Center and Azure DevOps are stub-tested, not yet run against live servers.
 
 [Review features →](https://docs.codeotter.io/docs/review-features?utm_source=github&utm_medium=readme)
 
