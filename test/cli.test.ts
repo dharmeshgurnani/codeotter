@@ -83,6 +83,27 @@ try {
   assert.equal(prNoGh.status, 1, 'codeotter pr without gh exits 1');
   assert.match(prNoGh.stderr, /GitHub CLI/, 'codeotter pr without gh names the GitHub CLI');
   assert.doesNotMatch(prNoGh.stderr, /ENOENT/, 'codeotter pr without gh does not expose raw ENOENT');
+  const typoStaged = spawn(['review', '--stagged']);
+  assert.equal(typoStaged.status, 2, 'review --stagged exits 2');
+  assert.match(typoStaged.stderr, /Unknown option: --stagged/);
+  assert.match(typoStaged.stderr, /did you mean --staged\?/, 'a one-letter typo suggests the real flag');
+  assert.match(typoStaged.stderr, /USAGE/, 'help goes to stderr for an unknown option');
+  const typoGate = spawn(['review', '--fail-on-gates']);
+  assert.equal(typoGate.status, 2, 'review --fail-on-gates exits 2');
+  assert.match(typoGate.stderr, /Unknown option: --fail-on-gates/);
+  assert.match(typoGate.stderr, /did you mean --fail-on-gate\?/);
+  const typoScore = spawn(['ci', '--min-scor', '80']);
+  assert.equal(typoScore.status, 2, 'ci --min-scor 80 exits 2');
+  assert.match(typoScore.stderr, /Unknown option: --min-scor/);
+  const extraWord = spawn(['review', '--files', 'a.ts', 'b.ts']);
+  assert.equal(extraWord.status, 2, 'review --files a.ts b.ts exits 2');
+  assert.match(extraWord.stderr, /Unexpected argument: b\.ts/);
+  const commaFiles = spawn(['review', '--files', 'a.ts,b.ts', '--json']);
+  assert.equal(commaFiles.status, 1, 'review --files a.ts,b.ts --json gets past validation and then fails outside a git repo');
+  const loneDash = spawn(['review', '--diff', '-', '--json'], '');
+  assert.notEqual(loneDash.status, 2, '--diff - still means standard input, not an unknown option');
+  const tokenDash = spawn(['connect', '--token', '-'], '');
+  assert.notEqual(tokenDash.status, 2, '--token - still reads the token from standard input');
   ctx.diagnostic('CLI argument validation: missing/invalid flag values and unknown commands exit 2.');
 
   // MCP server hardening: malformed requests get JSON-RPC errors and the process keeps answering.
