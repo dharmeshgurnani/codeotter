@@ -780,7 +780,17 @@ function didYouMean(unknown: string): string | null {
 }
 
 async function main() {
-  const argv = process.argv.slice(2);
+  let argv = process.argv.slice(2);
+  // Accept `--name=value` for value flags: split at the first `=` so a value
+  // that contains `=` (e.g. a --base-url query string) stays whole. Boolean
+  // flags and unknown options keep the equals sign and are rejected as usual.
+  argv = argv.flatMap((arg) => {
+    if (!arg.startsWith("--")) return [arg];
+    const eq = arg.indexOf("=");
+    if (eq === -1) return [arg];
+    const name = arg.slice(0, eq);
+    return VALUE_FLAG_SPELLINGS.has(name) ? [name, arg.slice(eq + 1)] : [arg];
+  });
   if (argv.includes("-h") || argv.includes("--help") || argv[0] === "help") {
     printHelp();
     return;

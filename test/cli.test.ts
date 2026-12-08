@@ -138,6 +138,14 @@ try {
   assert.match(unknownProvider.stderr, /Accepted providers: anthropic/, 'the error lists the accepted names');
   const customProvider = spawn(['review', '--provider', 'custom', '--base-url', 'http://127.0.0.1:9/v1', '--diff', emptyDiff]);
   assert.equal(customProvider.status, 0, `--provider custom with --base-url still exits 0 on an empty diff: ${customProvider.stderr}`);
+  const eqRange = spawn(['ci', '--min-score=150', '--diff', emptyDiff]);
+  assert.equal(eqRange.status, 2, '--min-score=150 in equals form exits 2 on the range check');
+  assert.match(eqRange.stderr, /0 to 100/);
+  const eqOk = spawn(['ci', `--min-score=100`, `--diff=${emptyDiff}`]);
+  assert.equal(eqOk.status, 0, `--min-score=100 and --diff=... in equals form exit 0 on an empty diff: ${eqOk.stderr}`);
+  const eqBool = spawn(['ci', '--json=true', '--diff', emptyDiff]);
+  assert.equal(eqBool.status, 2, 'a boolean option with a value stays an unknown option');
+  assert.match(eqBool.stderr, /Unknown option: --json=true/);
   ctx.diagnostic('CLI argument validation: missing/invalid flag values and unknown commands exit 2.');
 
   // `--json` is for scripts, so an empty diff is still one parseable JSON document and not the human line.
