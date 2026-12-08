@@ -682,7 +682,7 @@ ${c.bold}USAGE:${c.reset}
 ${c.bold}COMMANDS:${c.reset}
   tui                 Connected repositories, scores and summaries (terminal default)
   review              Review local git diff (default outside a terminal)
-  pr <url-or-number>  Review and score a pull request (GitHub, GitLab, Bitbucket, Azure DevOps, Forgejo, Gitea)
+  pr <url-or-number>  Review and score a GitHub pull request (needs the GitHub CLI, gh)
   ci                  Run automated CI gate checks with merge blocker exit codes
   mcp                 Start Model Context Protocol (MCP) server over stdio (proxies the saved connection; --local to serve this checkout)
   connect [<url>]     Save a CodeOtter server for MCP (--token <t>, --org <o>); without a URL, show and test the saved one
@@ -891,7 +891,11 @@ async function main() {
         console.log(`${c.green}✅ Posted scorecard comment to PR #${pr.number}${c.reset}`);
       }
     } catch (err) {
-      console.error(`${c.red}Failed to review PR: ${(err as Error).message}${c.reset}`);
+      if ((err as NodeJS.ErrnoException)?.code === "ENOENT") {
+        console.error(`${c.red}codeotter pr needs the GitHub CLI (gh). Install it from https://cli.github.com, run "gh auth login", then try again.${c.reset}`);
+      } else {
+        console.error(`${c.red}Failed to review PR: ${(err as Error).message}${c.reset}`);
+      }
       process.exit(1);
     }
     return;

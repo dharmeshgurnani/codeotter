@@ -73,6 +73,16 @@ try {
   const helpOk = spawn(['help']);
   assert.equal(helpOk.status, 0, 'help exits 0');
   assert.match(helpOk.stdout, /USAGE/, 'help goes to stdout');
+  assert.match(helpOk.stdout, /GitHub pull request/, 'help says pr is for GitHub pull requests');
+
+  const emptyPath = join(temp, 'empty-bin');
+  mkdirSync(emptyPath);
+  const prNoGhEnv: NodeJS.ProcessEnv = { ...env, PATH: emptyPath };
+  delete prNoGhEnv.Path;
+  const prNoGh = spawnSync(process.execPath, [cli, 'pr', '42'], { cwd: temp, env: prNoGhEnv, encoding: 'utf8', timeout: 10000 });
+  assert.equal(prNoGh.status, 1, 'codeotter pr without gh exits 1');
+  assert.match(prNoGh.stderr, /GitHub CLI/, 'codeotter pr without gh names the GitHub CLI');
+  assert.doesNotMatch(prNoGh.stderr, /ENOENT/, 'codeotter pr without gh does not expose raw ENOENT');
   ctx.diagnostic('CLI argument validation: missing/invalid flag values and unknown commands exit 2.');
 
   // MCP server hardening: malformed requests get JSON-RPC errors and the process keeps answering.
