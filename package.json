@@ -53,7 +53,7 @@
     "@hono/node-server": "2.1.11",
     "ansi-regex": "^6.6.0",
     "blessed": "0.1.81",
-    "hono": "4.13.23",
+    "hono": "5.0.0",
     "slice-ansi": "^10.0.1",
     "wrap-ansi": "^10.0.2"
   },
