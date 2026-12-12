@@ -129,8 +129,14 @@ export async function listModels(kind: string, c: ModelListConfig): Promise<Mode
       }
     } else if (kind === "s1-typesafe") {
       const r = await fetch(`${base}/v1/models`, opt({ authorization: `Bearer ${c.apiKey}`, accept: "application/json" }));
-      // the list holds ids or { id } objects; an object without one passes through as it always has
-      if (r.ok) list = (((await r.json()) as { models?: (string | { id?: string })[] }).models || []).map((m) => { const id = (typeof m === "string" ? m : m.id || m) as string; return { value: id, label: id, icon: modelIcon(id, c.provider) }; });
+      // the list holds ids, { id } objects or { name } objects (the current shape); an entry with neither is skipped
+      if (r.ok) {
+        const models = ((await r.json()) as { models?: unknown }).models;
+        list = (Array.isArray(models) ? models : [])
+          .map((m: unknown) => (typeof m === "string" ? m : m && typeof m === "object" ? ((m as { id?: unknown }).id ?? (m as { name?: unknown }).name) : undefined))
+          .filter((id): id is string => typeof id === "string" && id.length > 0)
+          .map((id) => ({ value: id, label: id, icon: modelIcon(id, c.provider) }));
+      }
     } else if (kind === "s1-openrouter") {
       // decision models are listed only when every output modality is asked for
       const prefix = S1_PROVIDERS[String(c.provider)]?.listPrefix || "";
