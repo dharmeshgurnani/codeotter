@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **The Model provider page no longer crashes with TypeSafe Jev as System One.** TypeSafe's model list now names each model with `name` instead of `id`, and CodeOtter passed the whole object through as the model, so **Settings → System → Model provider** failed with `e.split is not a function` whenever Jev was the System One provider with a saved key. The list now reads `name` as well as `id` and plain strings, and skips any entry that has none of them (#164).
+
 ## 0.11.5 (2026-12-11)
 
 0.11.4 was prepared but never tagged, so this release also ships everything listed under 0.11.4 below.
