@@ -8,7 +8,7 @@ const home = mkdtempSync(join(tmpdir(), 'codeotter-providers-test-'));
 const prevHome = process.env.CODEOTTER_HOME;
 process.env.CODEOTTER_HOME = home;
 
-const { PROVIDERS, HF_AVATARS, HF_LOGO, providerIcon } = await import('../core/providers.ts');
+const { PROVIDERS, HF_AVATARS, HF_LOGO, GEMINI_ICON, providerIcon, modelIcon } = await import('../core/providers.ts');
 const { resolveModelConfig } = await import('../tui/codeotter.ts');
 
 test('PROVIDERS matches CLI resolveModelConfig for gemini, groq, and deepseek', () => {
@@ -24,7 +24,7 @@ test('PROVIDERS matches CLI resolveModelConfig for gemini, groq, and deepseek', 
       assert.ok(def.keyUrl?.startsWith('https://'), `${id} has https keyUrl`);
     }
 
-    assert.equal(providerIcon('gemini'), HF_AVATARS.google);
+    assert.equal(providerIcon('gemini'), GEMINI_ICON);
     assert.equal(providerIcon('deepseek'), HF_AVATARS.deepseek);
     assert.equal(providerIcon('groq'), HF_LOGO);
 
@@ -39,5 +39,13 @@ test('PROVIDERS matches CLI resolveModelConfig for gemini, groq, and deepseek', 
     if (prevHome === undefined) delete process.env.CODEOTTER_HOME;
     else process.env.CODEOTTER_HOME = prevHome;
     rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('gemini does not borrow a Hugging Face avatar', () => {
+  const icon = providerIcon('gemini');
+  assert.ok(!icon.includes('huggingface'), `providerIcon('gemini') = ${icon}, want Google's own icon (issue #157)`);
+  for (const model of ['google/gemini-2.5-pro', 'gemini-2.5-flash', 'gemma-3-27b']) {
+    assert.ok(!modelIcon(model).includes('huggingface'), `modelIcon('${model}') = ${modelIcon(model)}`);
   }
 });

@@ -54,6 +54,10 @@ export const HF_AVATARS: Record<string, string> = {
   huggingface: "https://cdn-avatars.huggingface.co/v1/production/uploads/1583856921041-5dd96eb166059660ed1ee413.png",
 };
 const CLOUDFLARE_ICON = "https://www.cloudflare.com/favicon.ico";
+// Gemini is served by Google, so it gets Google's own mark. The Hugging Face org
+// avatar it used before is a face on the Hugging Face avatar CDN, which read as
+// "this model runs on Hugging Face" (issue #157).
+export const GEMINI_ICON = "https://www.google.com/favicon.ico";
 export function modelIcon(id = "", provider = ""): string {
   const s = String(id).toLowerCase();
   const p = String(provider).toLowerCase();
@@ -66,7 +70,7 @@ export function modelIcon(id = "", provider = ""): string {
   if (/deepseek/.test(s)) return HF_AVATARS.deepseek;
   if (/llama/.test(s)) return HF_AVATARS["meta-llama"];
   if (/codereviewer|microsoft|\bphi-/.test(s)) return HF_AVATARS.microsoft;
-  if (/gemini|gemma|google/.test(s)) return HF_AVATARS.google;
+  if (/gemini|gemma|google/.test(s)) return GEMINI_ICON;
   if (/mistral|mixtral|codestral/.test(s)) return HF_AVATARS.mistralai;
   if (/command|cohere/.test(s)) return HF_AVATARS.cohere;
   if (/glm|thudm/.test(s)) return HF_AVATARS.thudm;
@@ -84,7 +88,7 @@ export function providerIcon(key: string): string {
   if (LOCAL[k]) return LOCAL[k].icon || modelIcon(LOCAL[k].repo, k);
   if (k === "jev" || k === "jev_openrouter") return HF_AVATARS.mys;
   if (k === "clef") return CLOUDFLARE_ICON;
-  if (k === "gemini") return HF_AVATARS.google;
+  if (k === "gemini") return GEMINI_ICON;
   if (k === "openrouter" || k === "custom") return HF_LOGO;
   return HF_AVATARS[k] || HF_LOGO;
 }
