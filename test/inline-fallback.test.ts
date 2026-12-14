@@ -12,7 +12,7 @@ import { test } from "node:test";
 
 test("inline suggestions fall back per comment, not per review", async (ctx) => {
   const home = mkdtempSync(join(tmpdir(), "codeotter-inline-fallback-"));
-  const saved = { GH_TOKEN: process.env.GH_TOKEN, PB_URL: process.env.PB_URL };
+  const saved = { CODEOTTER_HOME: process.env.CODEOTTER_HOME, CODEOTTER_UPDATE_CHECK: process.env.CODEOTTER_UPDATE_CHECK, GH_TOKEN: process.env.GH_TOKEN, PB_URL: process.env.PB_URL };
   Object.assign(process.env, { CODEOTTER_HOME: home, CODEOTTER_UPDATE_CHECK: "0", GH_TOKEN: "test-token" });
   delete process.env.PB_URL;
   const { spawn } = childProcess;
