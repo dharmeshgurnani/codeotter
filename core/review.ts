@@ -740,28 +740,42 @@ export async function postInlineSuggestionsOnPr(r: InlineTarget, repo = repoOf(r
     }
     return args;
   };
-  // One GitHub review, pinned to the head commit when known and retried unpinned (the head may have moved).
-  // GitHub rejects the whole review when any one comment can't be placed, so the error is logged to explain fallbacks.
-  const postReview = async (batch: InlineComment[]): Promise<boolean> => {
-    const attempts = rawHeadSha.length >= 7 ? [true, false] : [false];
-    for (const pinned of attempts) {
-      try {
-        await ghAsApp(repo, buildReviewArgs(batch, pinned));
-        return true;
-      } catch (e) {
-        const where = batch.length === 1 ? `${batch[0].path}:${batch[0].line}` : `${batch.length} comments`;
-        console.warn(`[inline] ${repo}#${r.pr.number} review (${where}${pinned ? ", pinned" : ""}) rejected: ${(e as Error)?.message || e}`);
-      }
+  // One GitHub review per call; the error comes back instead of being thrown, and is logged to explain fallbacks.
+  const postReview = async (batch: InlineComment[], pinned: boolean): Promise<unknown> => {
+    try {
+      await ghAsApp(repo, buildReviewArgs(batch, pinned));
+      return null;
+    } catch (e) {
+      const where = batch.length === 1 ? `${batch[0].path}:${batch[0].line}` : `${batch.length} comments`;
+      console.warn(`[inline] ${repo}#${r.pr.number} review (${where}${pinned ? ", pinned" : ""}) rejected: ${(e as Error)?.message || e}`);
+      return e ?? new Error("failed");
     }
-    return false;
   };
+  // GitHub answers 422 when it can't place a comment (a line outside the diff). Anything else (a rate limit, auth, a 5xx)
+  // is not about placement, and more writes would only feed it.
+  const unplaceable = (e: unknown) => /HTTP 422\b/.test(e instanceof Error ? e.message : String(e));
+  const pin = rawHeadSha.length >= 7;
 
-  // All in one review when GitHub takes it; otherwise each comment in its own review, so one comment GitHub can't place
-  // (a line outside the diff) doesn't push the rest out of line. Only the ones still rejected go into a PR comment.
+  // All in one review, pinned to the head commit when known and retried unpinned (the head may have moved). GitHub rejects
+  // the whole review when any one comment can't be placed, so on a 422 each comment goes in its own review (one attempt,
+  // about 1 s apart, GitHub's guidance for writes) and one unplaceable line doesn't push the rest out of line. Only the
+  // comments still rejected go into a PR comment; a non-422 error stops the fan-out and sends the rest there too.
   let failed: InlineComment[] = [];
-  if (!(await postReview(comments))) {
-    if (comments.length === 1) failed = comments;
-    else for (const c of comments) if (!(await postReview([c]))) failed.push(c);
+  let err = await postReview(comments, pin);
+  if (err && pin && unplaceable(err)) err = await postReview(comments, false);
+  if (err) {
+    if (comments.length === 1 || !unplaceable(err)) failed = comments;
+    else
+      for (let i = 0; i < comments.length; i++) {
+        if (i) await new Promise((res) => setTimeout(res, 1000));
+        const e = await postReview([comments[i]], pin);
+        if (!e) continue;
+        failed.push(comments[i]);
+        if (!unplaceable(e)) {
+          failed.push(...comments.slice(i + 1));
+          break;
+        }
+      }
   }
   if (failed.length) {
     // Fallback to a line-referenced PR comment if the target line isn't part of the GitHub diff hunk

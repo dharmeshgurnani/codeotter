@@ -1,6 +1,7 @@
 // GitHub inline suggestions: GitHub rejects a whole review when any one comment can't be placed (a line outside the
 // diff), so a rejected batch is retried one comment per review and only the comments still rejected become a PR comment.
-// gh is stubbed at spawn; it rejects any review that carries a comment on bad.js.
+// A rate limit or any other non-422 error stops the fan-out. gh is stubbed at spawn: it rejects any review carrying a
+// comment on bad.js with a 422, and one on limit.js with GitHub's secondary rate limit.
 import assert from "node:assert/strict";
 import childProcess from "node:child_process";
 import { EventEmitter } from "node:events";
@@ -21,9 +22,10 @@ test("inline suggestions fall back per comment, not per review", async (ctx) => 
     assert.equal(bin, "gh", "only gh is spawned");
     calls.push(args);
     const p = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), stderr: new EventEmitter(), kill: () => true });
-    const rejected = args.some((a) => a.endsWith("/reviews")) && args.includes("comments[][path]=bad.js");
+    const review = args.some((a) => a.endsWith("/reviews"));
+    const error = !review ? "" : args.includes("comments[][path]=bad.js") ? "HTTP 422: Unprocessable Entity (Line could not be resolved)" : args.includes("comments[][path]=limit.js") ? "HTTP 403: You have exceeded a secondary rate limit" : "";
     process.nextTick(() => {
-      if (rejected) { p.stderr.emit("data", "HTTP 422: Unprocessable Entity (Line could not be resolved)"); p.emit("close", 1); }
+      if (error) { p.stderr.emit("data", error); p.emit("close", 1); }
       else { p.stdout.emit("data", "{}"); p.emit("close", 0); }
     });
     return p;
@@ -59,8 +61,8 @@ test("inline suggestions fall back per comment, not per review", async (ctx) => 
   assert.equal(prComments().length, 0);
   ctx.diagnostic("a placeable batch is one review");
 
-  // One comment GitHub can't place: the batch fails (pinned, then unpinned), the good ones post on their own, and only
-  // the rejected one goes into the PR comment.
+  // One comment GitHub can't place: the batch fails (pinned, then unpinned), each comment is posted once on its own, and
+  // only the rejected one goes into the PR comment.
   reset();
   res = await post(["a.js", "bad.js", "b.js"]);
   assert.equal(res.mode, "mixed");
@@ -68,7 +70,8 @@ test("inline suggestions fall back per comment, not per review", async (ctx) => 
   const single = reviews().filter((a) => a.filter((x) => x.startsWith("comments[][path]=")).length === 1);
   const posted = single.filter((a) => !a.includes("comments[][path]=bad.js")).map((a) => a.find((x) => x.startsWith("comments[][path]=")));
   assert.deepEqual(posted, ["comments[][path]=a.js", "comments[][path]=b.js"]);
-  assert.equal(reviews().length, 2 + 2 + 2, "batch twice, each good comment once, the bad one pinned and unpinned");
+  assert.equal(reviews().length, 2 + 3, "batch pinned and unpinned, then each comment once");
+  assert.ok(single.every((a) => a.includes(`commit_id=${"a".repeat(40)}`)), "per-comment reviews are pinned");
   assert.equal(prComments().length, 1);
   const body = prComments()[0][prComments()[0].indexOf("--body") + 1];
   assert.ok(body.includes("bad.js:L11") && !body.includes("a.js:L10") && !body.includes("b.js:L12"), "the PR comment carries only the rejected finding");
@@ -83,4 +86,21 @@ test("inline suggestions fall back per comment, not per review", async (ctx) => 
   assert.equal(reviews().length, 2, "a single comment is not retried on its own again");
   assert.equal(prComments().length, 1);
   ctx.diagnostic("a lone rejected comment falls back after the pinned and unpinned tries");
+
+  // A rate limit on the batch: no unpinned retry, no per-comment fan-out, one PR comment with every finding.
+  reset();
+  res = await post(["a.js", "limit.js", "b.js"]);
+  assert.equal(res.mode, "pr_comment_fallback");
+  assert.equal(reviews().length, 1, "no further review writes after a rate limit");
+  assert.equal(prComments().length, 1, "at most one write after the failure");
+  ctx.diagnostic("a rate-limited batch is not fanned out");
+
+  // A rate limit during the fan-out stops it: that comment and the rest go into the PR comment.
+  reset();
+  res = await post(["a.js", "bad.js", "limit.js", "b.js"]);
+  assert.equal(res.mode, "mixed");
+  assert.equal(reviews().length, 2 + 3, "batch twice, then a.js, bad.js and limit.js; b.js is not tried");
+  const fallback = prComments()[0][prComments()[0].indexOf("--body") + 1];
+  assert.ok(["bad.js:L11", "limit.js:L12", "b.js:L13"].every((s) => fallback.includes(s)) && !fallback.includes("a.js:L10"));
+  ctx.diagnostic("a rate limit mid fan-out sends the remaining comments to the PR comment");
 });
