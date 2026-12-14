@@ -711,7 +711,7 @@ export async function postInlineSuggestionsOnPr(r: InlineTarget, repo = repoOf(r
     return { posted: comments.length, mode: !failed.length ? "inline_review" : failed.length === comments.length ? "pr_comment_fallback" : "mixed", comments: comments.map((c) => ({ path: c.path, line: c.line })) };
   }
 
-  const buildReviewArgs = (includeCommitId: boolean): string[] => {
+  const buildReviewArgs = (batch: InlineComment[], includeCommitId: boolean): string[] => {
     const args = [
       "api",
       "--method",
@@ -720,12 +720,12 @@ export async function postInlineSuggestionsOnPr(r: InlineTarget, repo = repoOf(r
       "-f",
       "event=COMMENT",
       "-f",
-      `body=🦦 **CodeOtter Inline Suggestion${comments.length === 1 ? "" : "s"}** (${comments.length} committable fix${comments.length === 1 ? "" : "es"})`,
+      `body=🦦 **CodeOtter Inline Suggestion${batch.length === 1 ? "" : "s"}** (${batch.length} committable fix${batch.length === 1 ? "" : "es"})`,
     ];
     if (includeCommitId && rawHeadSha) {
       args.push("-f", `commit_id=${rawHeadSha}`);
     }
-    for (const c of comments) {
+    for (const c of batch) {
       args.push(
         "-f",
         `comments[][path]=${c.path}`,
@@ -740,32 +740,35 @@ export async function postInlineSuggestionsOnPr(r: InlineTarget, repo = repoOf(r
     }
     return args;
   };
-
-  try {
-    const args = buildReviewArgs(rawHeadSha.length >= 7);
-    await ghAsApp(repo, args);
-    return {
-      posted: comments.length,
-      mode: "inline_review",
-      comments: comments.map((c) => ({ path: c.path, line: c.line })),
-    };
-  } catch {
-    try {
-      if (rawHeadSha) {
-        const argsNoSha = buildReviewArgs(false);
-        await ghAsApp(repo, argsNoSha);
-        return {
-          posted: comments.length,
-          mode: "inline_review",
-          comments: comments.map((c) => ({ path: c.path, line: c.line })),
-        };
+  // One GitHub review, pinned to the head commit when known and retried unpinned (the head may have moved).
+  // GitHub rejects the whole review when any one comment can't be placed, so the error is logged to explain fallbacks.
+  const postReview = async (batch: InlineComment[]): Promise<boolean> => {
+    const attempts = rawHeadSha.length >= 7 ? [true, false] : [false];
+    for (const pinned of attempts) {
+      try {
+        await ghAsApp(repo, buildReviewArgs(batch, pinned));
+        return true;
+      } catch (e) {
+        const where = batch.length === 1 ? `${batch[0].path}:${batch[0].line}` : `${batch.length} comments`;
+        console.warn(`[inline] ${repo}#${r.pr.number} review (${where}${pinned ? ", pinned" : ""}) rejected: ${(e as Error)?.message || e}`);
       }
-    } catch {}
+    }
+    return false;
+  };
+
+  // All in one review when GitHub takes it; otherwise each comment in its own review, so one comment GitHub can't place
+  // (a line outside the diff) doesn't push the rest out of line. Only the ones still rejected go into a PR comment.
+  let failed: InlineComment[] = [];
+  if (!(await postReview(comments))) {
+    if (comments.length === 1) failed = comments;
+    else for (const c of comments) if (!(await postReview([c]))) failed.push(c);
+  }
+  if (failed.length) {
     // Fallback to a line-referenced PR comment if the target line isn't part of the GitHub diff hunk
     const fallbackBody = [
       `<!-- codeotter:suggestion-comment -->`,
-      `### 🦦 CodeOtter — Inline Suggestion${comments.length === 1 ? "" : "s"}`,
-      ...comments.flatMap((c) => [
+      `### 🦦 CodeOtter — Inline Suggestion${failed.length === 1 ? "" : "s"}`,
+      ...failed.flatMap((c) => [
         "",
         `#### \`${c.path}:L${c.line}\` — **${c.finding.title || "Suggested fix"}** (\`${String(c.finding.severity || "low").toUpperCase()}\`)`,
         ...(c.finding.detail ? [String(c.finding.detail).split("\n\n@@")[0].trim()] : []),
@@ -779,12 +782,12 @@ export async function postInlineSuggestionsOnPr(r: InlineTarget, repo = repoOf(r
       ]),
     ].join("\n");
     await ghAsApp(repo, "pr", "comment", r.pr.url, "--body", fallbackBody);
-    return {
-      posted: comments.length,
-      mode: "pr_comment_fallback",
-      comments: comments.map((c) => ({ path: c.path, line: c.line })),
-    };
   }
+  return {
+    posted: comments.length,
+    mode: !failed.length ? "inline_review" : failed.length === comments.length ? "pr_comment_fallback" : "mixed",
+    comments: comments.map((c) => ({ path: c.path, line: c.line })),
+  };
 }
 
 export async function syncPrComments(r: CommentTarget, repo = repoOf(r.pr), { postScores = false, postReview = false, postInlineSuggestions = false, resolveFixed = [], triage = null, extra = [] }: { postScores?: boolean; postReview?: boolean; postInlineSuggestions?: boolean; resolveFixed?: Finding[]; triage?: TriageResult | null; extra?: [string, string, string][] } = {}): Promise<string[]> {

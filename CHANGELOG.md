@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **One misplaced finding no longer moves every GitHub inline suggestion into a PR comment.** CodeOtter posts a review's inline suggestions as one GitHub review, and GitHub rejects the whole review when it can't place any one comment, such as a line outside the diff. CodeOtter then posted every finding as a single PR comment. It now retries each suggestion as its own review, and only the ones GitHub still rejects go into the PR comment, as the other git servers already did. GitHub's error is logged instead of discarded, so a fallback can be explained.
 - **The roadmap lives on the [GitHub project](https://github.com/users/dharmeshgurnani/projects/4).** `ROADMAP.md` is gone. Planned work, its priority and its status are tickets on the public CodeOtter Roadmap & Backlog board, and the README, CONTRIBUTING, the docs rules and the PR template point there.
 
 ## 0.11.6 (2026-12-13)
