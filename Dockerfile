@@ -1,6 +1,6 @@
 # Stage 1: build the React UI
 # Built on the runner's own platform; only the runtime stage is per-architecture.
-FROM --platform=$BUILDPLATFORM node:26-bookworm-slim AS web
+FROM --platform=$BUILDPLATFORM node:26-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f AS web
 WORKDIR /app/web
 RUN npm i -g pnpm@10.20.0
 COPY web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml ./
@@ -11,14 +11,14 @@ COPY package.json /app/package.json
 RUN pnpm build
 
 # Production dependencies are pure JavaScript: the terminal UI's, the backend's HTTP server (Hono) and the review agent (Pi).
-FROM --platform=$BUILDPLATFORM node:26-bookworm-slim AS terminal-deps
+FROM --platform=$BUILDPLATFORM node:26-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f AS terminal-deps
 WORKDIR /app
 RUN npm i -g pnpm@10.20.0
 COPY package.json pnpm-lock.yaml ./
 RUN pnpm install --prod --frozen-lockfile
 
 # Runtime = node + python3 + venv + gh + pocketbase in one image
-FROM node:26-bookworm-slim
+FROM node:26-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f
 ARG PB_VERSION=0.40.4
 ARG GH_VERSION=2.92.0
 ARG TARGETARCH=amd64
@@ -41,7 +41,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
  && apt-get clean && rm -rf /var/lib/apt/lists/*
 
 # Client only, for sandbox runs on a daemon the operator connects (bin/deploy/sandbox.yml). Nothing uses it by default.
-COPY --from=docker:29.10.2-cli /usr/local/bin/docker /usr/local/bin/docker
+COPY --from=docker:29.10.2-cli@sha256:cc8dfc3346c62e18fef4a763004e6a4a09edbe23c2796b5a531bc416fea27439 /usr/local/bin/docker /usr/local/bin/docker
 
 WORKDIR /app
 COPY package.json ./
