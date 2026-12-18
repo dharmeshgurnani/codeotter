@@ -1,6 +1,7 @@
 name: Issue link
 
-# Every pull request is tied to a GitHub issue and every commit in it says which one.
+# Every pull request is tied to a GitHub issue: the body links it and the title carries (#N).
+# main takes squash merges only, so the title is the commit that lands; branch commits are not checked.
 # Exempt: Dependabot, release/* branches, and PRs labelled `no-issue`.
 
 on:
@@ -10,7 +11,6 @@ on:
 permissions:
   contents: read
   issues: read
-  pull-requests: read
 
 jobs:
   issue-link:
@@ -50,19 +50,11 @@ jobs:
             // 2. The title carries the issue number.
             if (!ref.test(pr.title)) errors.push(`PR title has no issue number. End it with (#${issues[0] ?? 'N'}).`);
 
-            // 3. Every non-merge commit mentions an issue.
-            const commits = await github.paginate(github.rest.pulls.listCommits, { owner, repo, pull_number: pr.number, per_page: 100 });
-            for (const c of commits) {
-              if (c.parents.length > 1) continue;
-              const subject = c.commit.message.split('\n')[0];
-              if (!ref.test(c.commit.message)) errors.push(`Commit ${c.sha.slice(0, 7)} "${subject}" has no #N.`);
-            }
-
             if (errors.length) {
               core.summary.addHeading('Issue link check failed', 3).addList(errors);
-              core.summary.addRaw('Branch as <type>/<N>-slug and run pnpm install once: the commit-msg hook adds (#N) for you. See CONTRIBUTING.md.');
+              core.summary.addRaw('Edit the pull request body and title; no new commit is needed. See CONTRIBUTING.md.');
               await core.summary.write();
               core.setFailed(errors.join('\n'));
             } else {
-              core.notice(`Linked to ${issues.map((n) => '#' + n).join(', ')}; ${commits.length} commit(s) checked.`);
+              core.notice(`Linked to ${issues.map((n) => '#' + n).join(', ')}.`);
             }
