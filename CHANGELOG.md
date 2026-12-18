@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Docker base images are pinned by digest.** `Dockerfile` and `Dockerfile.mcp` now reference their Node and Docker CLI base images by multi-platform index digest (keeping the readable tags), so builds are reproducible and Dependabot's docker entry can propose digest updates (#230).
 - **The Issue link check reads only the pull request title and body.** It no longer fails on branch commits without `#N`, such as commits made in GitHub's web editor; `main` is squash-merged, so the title is the commit that lands (#252).
 - **A commit pushed while another review is running is no longer skipped.** The automatic review joined the running review of the older commit and recorded the new one as reviewed. The queue now records the commit that was actually reviewed and reviews the new one straight after. A TLA+ model of the queue (`pnpm test:spec`) checks this in CI (#248).
 - **Learned rules read reactions on comments posted by the GitHub App.** CodeOtter skipped inline comments written by a bot, which with the GitHub App are its own, so 👍 / 👎 and the text of replies there never counted. The MCP tool `codeotter_get_learned_rules` now also lists suggested rules, apart from the active ones (#225).
