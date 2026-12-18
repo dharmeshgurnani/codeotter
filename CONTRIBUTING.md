@@ -13,16 +13,10 @@ Every pull request starts from an issue. No issue, no merge: the required **Issu
 
 1. **Open an issue** with the [Bug report, Feature request or Task form](https://github.com/dharmeshgurnani/codeotter/issues/new/choose). Say what is wrong or what you want and why. A screenshot or short recording helps; drag it into the form. The issue lands on [the project board](https://github.com/users/dharmeshgurnani/projects/4) as Triage. Already an issue for it? Comment there that you are taking it.
 2. **Branch** as `<type>/<issue>-<slug>`, for example `fix/165-context-size` or `feat/183-coolify-deploy`.
-3. **Commit** with the issue number in every message: `fix: keep stdout clean for --json (#168)`. Run `pnpm install` once; its `commit-msg` hook appends ` (#N)` from the branch name when you leave it out, and refuses a commit on a branch without a number. Merge, `fixup!` and `squash!` commits are exempt.
+3. **Commit** as you like. Pull requests are squash-merged with the title as the commit message, so only the title and body are checked. Locally, `pnpm install` sets up a `commit-msg` hook that appends ` (#N)` from the branch name.
 4. **Open the pull request** with `Closes #N` in the body (`Fixes` and `Resolves` work too; `Refs #N` when it does not finish the issue) and `(#N)` at the end of the title. Merging closes the issue and moves it to Done.
 
-Already opened a pull request without an issue? Open the issue, add `Closes #N` to the body and `(#N)` to the title, then reword the commits and force-push:
-
-```bash
-git commit --amend -m "fix: what changed (#N)"        # last commit only
-git rebase -i origin/main                              # several: mark each "reword"
-git push --force-with-lease
-```
+Already opened a pull request without an issue? Open the issue, then add `Closes #N` to the body and `(#N)` to the title. The check re-runs on the edit; no new commit or force-push is needed.
 
 Exempt from the check: Dependabot, `release/*` branches, and pull requests a maintainer labels `no-issue`. Maintainers move cards to **In progress** and **In review** on the board.
 
