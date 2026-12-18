@@ -1,4 +1,4 @@
-<!-- Title ends with (#N). Every commit mentions #N. The Issue link check enforces both. -->
+<!-- Title ends with (#N) and the body says Closes #N (or Refs #N). The Issue link check enforces both. -->
 
 ## What and why
 
