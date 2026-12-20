@@ -12,6 +12,7 @@ export interface ProviderDef {
   keyEnv?: string;
   keyUrl?: string;
   noKey?: boolean;
+  maxTokens?: boolean;
   local?: LocalModel;
 }
 export interface S1ProviderDef {
@@ -21,6 +22,7 @@ export interface S1ProviderDef {
   keyEnv: string;
   keyUrl?: string;
   listPrefix?: string;
+  contextChars?: number;
   local?: boolean;
 }
 export interface ModelChoice { value: string; label: string; icon: string }
@@ -49,6 +51,7 @@ export const HF_AVATARS: Record<string, string> = {
   ollama: "https://cdn-avatars.huggingface.co/v1/production/uploads/noauth/MMgt1jNfE_ML3JWg3hz41.png",
   huggingface: "https://cdn-avatars.huggingface.co/v1/production/uploads/1583856921041-5dd96eb166059660ed1ee413.png",
 };
+export const SARVAM_ICON = "https://www.sarvam.ai/favicon.svg";
 const CLOUDFLARE_ICON = "https://www.cloudflare.com/favicon.ico";
 export const GEMINI_ICON = "https://www.google.com/favicon.ico";
 export function modelIcon(id = "", provider = ""): string {
@@ -67,6 +70,7 @@ export function modelIcon(id = "", provider = ""): string {
   if (/mistral|mixtral|codestral/.test(s)) return HF_AVATARS.mistralai;
   if (/command|cohere/.test(s)) return HF_AVATARS.cohere;
   if (/glm|thudm/.test(s)) return HF_AVATARS.thudm;
+  if (/sarvam/.test(s)) return SARVAM_ICON;
   if (/laya|typed-decisions|jev|typesafe/.test(s)) return HF_AVATARS.mys;
   if (/clef|cloudflare/.test(s)) return CLOUDFLARE_ICON;
   if (s.includes("/")) {
@@ -81,6 +85,7 @@ export function providerIcon(key: string): string {
   if (LOCAL[k]) return LOCAL[k].icon || modelIcon(LOCAL[k].repo, k);
   if (k === "jev" || k === "jev_openrouter") return HF_AVATARS.mys;
   if (k === "clef") return CLOUDFLARE_ICON;
+  if (k === "sarvam") return SARVAM_ICON;
   if (k === "gemini") return GEMINI_ICON;
   if (k === "openrouter" || k === "custom") return HF_LOGO;
   return HF_AVATARS[k] || HF_LOGO;
@@ -94,6 +99,7 @@ export const PROVIDERS: Record<string, ProviderDef> = {
   openrouter: { label: "OpenRouter", api: "openai", baseUrl: "https://openrouter.ai/api/v1", models: ["typesafe/jev-router", "anthropic/claude-sonnet-5", "openai/gpt-6.2-sol", "qwen/qwen3-coder", "deepseek/deepseek-chat"], keyEnv: "OPENROUTER_API_KEY", keyUrl: "https://openrouter.ai/keys" },
   groq: { label: "Groq", api: "openai", baseUrl: "https://api.groq.com/openai/v1", models: ["openai/gpt-oss-120b"], keyEnv: "GROQ_API_KEY", keyUrl: "https://console.groq.com/keys" },
   deepseek: { label: "DeepSeek", api: "openai", baseUrl: "https://api.deepseek.com/v1", models: ["deepseek-flash", "deepseek-v4-pro"], keyEnv: "DEEPSEEK_API_KEY", keyUrl: "https://platform.deepseek.com/api_keys" },
+  sarvam: { label: "Sarvam Token Factory", api: "openai", baseUrl: "https://api.sarvam.ai/v2", models: ["sarvam-105b", "glm5.3-flash", "deepseekv4.1-flash-1214", "gemma4", "qwen38-27b", "glm5.3"], keyEnv: "SARVAM_API_KEY", keyUrl: "https://indus.sarvam.ai/key-management", maxTokens: true },
   ollama: { label: "Ollama (local)", api: "openai", baseUrl: "http://localhost:11434/v1", models: ["qwen2.5-coder:latest", "deepseek-coder-v2:latest", "llama3.1:latest"], noKey: true },
   custom: { label: "Custom OpenAI-compatible", api: "openai", baseUrl: "", models: [] },
 };
@@ -113,9 +119,9 @@ export async function listModels(kind: string, c: ModelListConfig): Promise<Mode
     } else if (kind === "openai") {
       const r = await fetch(`${base}/models`, opt(c.apiKey ? { authorization: `Bearer ${c.apiKey}` } : {}));
       if (r.ok) {
-        const d = ((await r.json()) as { data?: { id: string; architecture?: { modality?: string } }[] }).data || [];
+        const d = ((await r.json()) as { data?: { id: string; type?: string; architecture?: { modality?: string } }[] }).data || [];
         list = d
-          .filter((m) => m.id && (!m.architecture?.modality || /->text$/.test(m.architecture.modality)) && !/^typesafe\/jev-\d/.test(m.id) && !NON_CHAT.test(m.id))
+          .filter((m) => m.id && (!m.type || m.type === "chat") && (!m.architecture?.modality || /->text$/.test(m.architecture.modality)) && !/^typesafe\/jev-\d/.test(m.id) && !NON_CHAT.test(m.id))
           .map((m) => ({ value: m.id, label: m.id, icon: modelIcon(m.id, c.provider) }))
           .sort((a, b) => a.value.localeCompare(b.value));
       }
@@ -150,6 +156,7 @@ export const S1_PROVIDERS: Record<string, S1ProviderDef> = {
   jev: { label: "TypeSafe Jev", baseUrl: "https://api.typesafe.ai", models: ["jev-latest", "jev-1.13.0"], keyEnv: "TYPESAFE_API_KEY", keyUrl: "https://console.typesafe.ai/settings/keys" },
   jev_openrouter: { label: "TypeSafe Jev via OpenRouter", baseUrl: "https://openrouter.ai/api", models: ["typesafe/jev-1.13"], listPrefix: "typesafe/jev-", keyEnv: "OPENROUTER_API_KEY", keyUrl: "https://openrouter.ai/keys" },
   clef: { label: "Cloudflare Clef via OpenRouter", baseUrl: "https://openrouter.ai/api", models: ["cloudflare/clef", "cloudflare/clef-flash"], listPrefix: "cloudflare/clef", keyEnv: "OPENROUTER_API_KEY", keyUrl: "https://openrouter.ai/keys" },
+  sarvam: { label: "Sarvam Prism / Clef", baseUrl: "https://api.sarvam.ai/v2", models: ["sarvam-prism", "clef"], keyEnv: "SARVAM_API_KEY", keyUrl: "https://indus.sarvam.ai/key-management", contextChars: 60000 },
   ...Object.fromEntries(LOCAL_S1.map((m) => [m.id, { get label() { return modelReady(m) ? `${m.label} (local)` : `${m.label} (local), not downloaded`; }, local: true, baseUrl: "", models: [m.modelId], keyEnv: "" }])),
   custom: { label: "Custom System One endpoint", baseUrl: "", models: [], keyEnv: "", keyUrl: "" },
 };

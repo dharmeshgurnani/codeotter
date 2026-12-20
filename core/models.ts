@@ -48,7 +48,7 @@ export function s1ConfigFrom(saved: ModelSetting): S1Config {
   }
   const apiKey = saved.apiKey || (p.keyEnv && process.env[p.keyEnv]) || "";
   const baseUrl = saved.baseUrl || p.baseUrl;
-  return { provider, model: saved.model || p.models[0] || "", baseUrl, apiKey, contextChars: Number(saved.contextChars) || undefined, enabled: provider === "custom" ? !!baseUrl : !!apiKey };
+  return { provider, model: saved.model || p.models[0] || "", baseUrl, apiKey, contextChars: Number(saved.contextChars) || p.contextChars, enabled: provider === "custom" ? !!baseUrl : !!apiKey };
 }
 export async function askSystemOne(state: S1State, questions: S1Questions, c: S1Config, onChunk?: (answers: S1Answers) => void): Promise<S1Answers> {
   if (!c.enabled) throw new Error(c.local ? `${c.local.label} is not downloaded: open Settings / Local models` : "No System One model configured: open Settings");

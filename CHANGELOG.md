@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Sarvam Token Factory as a provider.** Pick it for the language model (`sarvam-105b` and the GLM, DeepSeek, Gemma and Qwen models Sarvam serves) or for System One (`sarvam-prism`, `clef`), with one `SARVAM_API_KEY`; the CLI takes `--provider sarvam` (#259).
 - **Docker base images are pinned by digest.** `Dockerfile` and `Dockerfile.mcp` now reference their Node and Docker CLI base images by multi-platform index digest (keeping the readable tags), so builds are reproducible and Dependabot's docker entry can propose digest updates (#230).
 - **The Issue link check reads only the pull request title and body.** It no longer fails on branch commits without `#N`, such as commits made in GitHub's web editor; `main` is squash-merged, so the title is the commit that lands (#252).
 - **A commit pushed while another review is running is no longer skipped.** The automatic review joined the running review of the older commit and recorded the new one as reviewed. The queue now records the commit that was actually reviewed and reviews the new one straight after. A TLA+ model of the queue (`pnpm test:spec`) checks this in CI (#248).

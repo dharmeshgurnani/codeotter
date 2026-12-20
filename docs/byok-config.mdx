@@ -29,6 +29,7 @@ CodeOtter runs a [dual engine](/docs/dual-engine): a language model that writes 
 - **OpenRouter**: one `OPENROUTER_API_KEY` for every model OpenRouter routes to, including Claude, OpenAI and MiniMax, on one bill. Use it to switch language model providers without re-entering credentials.
 - **Groq**: `openai/gpt-oss-120b` via `GROQ_API_KEY`.
 - **DeepSeek**: `deepseek-flash` or `deepseek-v4-pro` via `DEEPSEEK_API_KEY`.
+- **Sarvam Token Factory**: `sarvam-105b` (default), GLM, DeepSeek, Gemma and Qwen models served by Sarvam in India, via `SARVAM_API_KEY`. The same key works for the decision model. Sarvam may use requests to train its models unless the account opts out in its settings.
 
 Paste the key and save it; the **Language model** row shows **Key saved**. Click **Test** to send one short prompt and see whether the model answers.
 
@@ -49,9 +50,9 @@ Use this for self-hosted Ollama, vLLM, LiteLLM proxies, internal AI gateways, or
 CodeOtter runs two engines, and you pick each one independently:
 
 - **The language model** is the provider you connected with your own API key above. It writes the review, walkthrough, findings and inline committable `suggestion` blocks.
-- **The decision model** answers the scoring questions and merge gates. The app labels it **System One**. Run it locally with a model you download under **Settings → System → Local models** (Laya typed-decisions, Kev 0.8B, or Kev 4B, the most accurate and best with a GPU), or point it at TypeSafe Jev, Cloudflare Clef through OpenRouter, or a custom endpoint that speaks the same `POST /v1/systemone` contract.
+- **The decision model** answers the scoring questions and merge gates. The app labels it **System One**. Run it locally with a model you download under **Settings → System → Local models** (Laya typed-decisions, Kev 0.8B, or Kev 4B, the most accurate and best with a GPU), or point it at TypeSafe Jev, Cloudflare Clef through OpenRouter, Sarvam Prism or Clef on Sarvam Token Factory (`POST /v2/systemone`, context size 60,000 by default), or a custom endpoint that speaks the same `POST /v1/systemone` contract.
 
-For a hosted decision model, **Context size (characters)** in the **System One** dialog sets how much of the diff is sent per request (empty: 80,000). Lower it if the provider rejects large pull requests. When the provider answers `max_tokens_exceeded`, CodeOtter retries once with the compact summary local models get (changed files and the largest hunks); if that also fails, the review fails with the provider's error. Scores never fall back to the language model.
+For a hosted decision model, **Context size (characters)** in the **System One** dialog sets how much of the diff is sent per request (empty: 80,000). Lower it if the provider rejects large pull requests. A custom base URL that ends in a version segment (`/v2`) is used as-is; any other gets `/v1` appended. When the provider answers `max_tokens_exceeded`, CodeOtter retries once with the compact summary local models get (changed files and the largest hunks); if that also fails, the review fails with the provider's error. Scores never fall back to the language model.
 
 A common setup is Claude as the language model plus Laya as a local decision model: the scoring runs on your machine, and the language model call sends the diff and its surrounding context to Anthropic.
 
