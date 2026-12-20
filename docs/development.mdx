@@ -67,7 +67,7 @@ Every call to a git server, model provider or issue tracker goes through `core/o
 | `<kind>:<origin>` | Forgejo, Gitea, GitLab, Bitbucket, Bitbucket Data Center, Azure DevOps (e.g. `gitlab:https://gitlab.com`) |
 | `llm:<provider>` | The language model provider |
 | `s1:<provider>` | The decision model (System One) provider |
-| `tracker:<host>` | Jira or Linear |
+| `tracker:<host>` | Jira, Linear, or GitHub Projects with its own token |
 
 Per key:
 
@@ -79,7 +79,7 @@ Defaults: `minGapMs: 0`, `failures: 5`, `coolMs: 30000`, `maxWaitMs: 60000`. To 
 
 ```ts
 const LIMITS: Record<string, Partial<Limit>> = {
-  tracker: { minGapMs: 250 },                    // every Jira and Linear host
+  tracker: { minGapMs: 250 },                    // every issue tracker host
   "gitlab:https://gitlab.example.com": { failures: 3, coolMs: 60_000 },
 };
 ```
