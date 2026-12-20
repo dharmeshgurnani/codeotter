@@ -90,7 +90,7 @@ function shapeRequest(payload: unknown, c: LlmConfig): unknown {
   if (c.api === "anthropic") return { ...payload, ...(/^claude-(opus|sonnet|fable)-5/.test(c.model) ? { output_config: { effort: "high" } } : {}) };
   const { max_completion_tokens: _a, max_tokens: _b, store: _c, ...rest } = payload;
   if (Array.isArray(rest.messages)) rest.messages = rest.messages.map((m: unknown) => (isRecord(m) && Array.isArray(m.content) && m.content.every((p: unknown) => isRecord(p) && p.type === "text") ? { ...m, content: m.content.map((p: { text?: unknown }) => String(p.text ?? "")).join("\n") } : m));
-  const max = CLAUDE_4_PLUS.test(c.model) ? OUTPUT_TOKENS : c.local ? LOCAL_OUTPUT_TOKENS : 0;
+  const max = CLAUDE_4_PLUS.test(c.model) || PROVIDERS[c.provider]?.maxTokens ? OUTPUT_TOKENS : c.local ? LOCAL_OUTPUT_TOKENS : 0;
   return { ...rest, ...(max ? { max_tokens: max } : {}), ...(c.local ? { dry_multiplier: 0.8 } : {}) };
 }
 
@@ -219,7 +219,7 @@ export async function classify(state: S1State, questions: S1Questions, c: S1Conf
     }));
     return Response.json({ ...(isRecord(body) ? body : {}), answers });
   });
-  const model: ClassifierModel<"typesafe-system-one"> = { type: "classifier", id: c.model, name: c.model, api: "typesafe-system-one", provider: c.provider, baseUrl: `${base}/v1`, input: ["text"], cost: NO_COST, contextWindow: 0 };
+  const model: ClassifierModel<"typesafe-system-one"> = { type: "classifier", id: c.model, name: c.model, api: "typesafe-system-one", provider: c.provider, baseUrl: /\/v\d+$/.test(base) ? base : `${base}/v1`, input: ["text"], cost: NO_COST, contextWindow: 0 };
   const ask = Object.fromEntries(Object.entries(questions).map(([k, q]) => [k, q.type === "noul" ? { ...q, type: "bool" } : q])) as ClassifierContext["questions"];
   const r = await typesafeSystemOneApi().classify(model, { state: state as ClassifierContext["state"], questions: ask }, {
     apiKey: c.apiKey || "none", headers: headersFor(c.apiKey),

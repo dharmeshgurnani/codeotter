@@ -291,6 +291,7 @@ function resolveProvider(flags: ModelFlags = {}): string {
   if (process.env.OPENROUTER_API_KEY) return "openrouter";
   if (process.env.GROQ_API_KEY) return "groq";
   if (process.env.DEEPSEEK_API_KEY) return "deepseek";
+  if (process.env.SARVAM_API_KEY) return "sarvam";
   return "ollama";
 }
 
@@ -302,6 +303,7 @@ const KNOWN_PROVIDERS = [
   "openrouter",
   "groq",
   "deepseek",
+  "sarvam",
   "ollama",
   "custom",
 ];
@@ -374,6 +376,12 @@ function resolveModelConfig(flags: ModelFlags = {}): ModelConfig {
       apiKey = apiKey || process.env.DEEPSEEK_API_KEY || "";
       model = model || "deepseek-flash";
       break;
+    case "sarvam":
+      baseUrl = baseUrl || "https://api.sarvam.ai/v2";
+      keyEnv = "SARVAM_API_KEY";
+      apiKey = apiKey || process.env.SARVAM_API_KEY || "";
+      model = model || "sarvam-105b";
+      break;
     case "ollama":
       baseUrl = baseUrl || ollamaBaseUrl(process.env.OLLAMA_HOST);
       apiKey = apiKey || "ollama";
@@ -425,6 +433,7 @@ async function requestLlm(prompt: string, config: ModelConfig, signal?: AbortSig
         model,
         messages: [{ role: "user", content: prompt }],
         ...(refusesTemperature(model) ? {} : { temperature: 0.1 }),
+        ...(provider === "sarvam" ? { max_tokens: 16000 } : {}),
       }),
       signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(180000)]) : AbortSignal.timeout(180000),
     });
@@ -845,7 +854,7 @@ ${c.bold}OPTIONS:${c.reset}
   --diff <file>       Read diff from file or standard input (-)
   --files <a,b,...>   Limit review to specific files (comma-separated list)
   --model <name>      Override model (e.g. gpt-6.2-sol, claude-sonnet-5-5, qwen2.5-coder)
-  --provider <name>   Override provider (anthropic, openai, gemini, minimax, openrouter, groq, deepseek, ollama, custom)
+  --provider <name>   Override provider (anthropic, openai, gemini, minimax, openrouter, groq, deepseek, sarvam, ollama, custom)
   --base-url <url>    Override the model API endpoint
   --key <api-key>     Override the provider API key (or use its environment variable)
   --fail-on-gate      Exit with code 1 if any pre-merge gate fails (CI mode)
