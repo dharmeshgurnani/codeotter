@@ -29,7 +29,7 @@ test("sarvam: chat request, model list and System One wire", async (ctx) => {
   };
   ctx.after(() => { globalThis.fetch = realFetch; rmSync(home, { recursive: true, force: true }); });
 
-  const { PROVIDERS, S1_PROVIDERS, listModels } = await import("../core/providers.ts");
+  const { PROVIDERS, S1_PROVIDERS, SARVAM_ICON, listModels, modelIcon, providerIcon } = await import("../core/providers.ts");
   const { askModel, askSystemOne, s1ConfigFrom } = await import("../core/models.ts");
   const { resolveModelConfig } = await import("../tui/codeotter.ts");
 
@@ -38,6 +38,12 @@ test("sarvam: chat request, model list and System One wire", async (ctx) => {
   assert.equal(PROVIDERS.sarvam.models[0], cli.model);
   assert.equal(cli.keyEnv, "SARVAM_API_KEY");
   ctx.diagnostic("the server and the CLI agree on base URL, default model and key variable");
+
+  assert.equal(SARVAM_ICON, "https://www.sarvam.ai/favicon.svg");
+  assert.equal(providerIcon("sarvam"), SARVAM_ICON);
+  assert.equal(modelIcon("sarvam-105b"), SARVAM_ICON);
+  assert.equal(modelIcon("sarvam-prism", "sarvam"), SARVAM_ICON);
+  ctx.diagnostic("the provider and Sarvam's own models show Sarvam's official mark");
 
   const reply = await askModel("x", { provider: "sarvam", api: "openai", baseUrl: PROVIDERS.sarvam.baseUrl, model: "glm5.3", apiKey: "sk-test", source: "settings" });
   assert.equal(reply, "hi");

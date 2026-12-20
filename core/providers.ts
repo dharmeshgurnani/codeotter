@@ -51,7 +51,7 @@ export const HF_AVATARS: Record<string, string> = {
   ollama: "https://cdn-avatars.huggingface.co/v1/production/uploads/noauth/MMgt1jNfE_ML3JWg3hz41.png",
   huggingface: "https://cdn-avatars.huggingface.co/v1/production/uploads/1583856921041-5dd96eb166059660ed1ee413.png",
 };
-const SARVAM_ICON = "/api/hf-avatar?owner=sarvamai";
+export const SARVAM_ICON = "https://www.sarvam.ai/favicon.svg";
 const CLOUDFLARE_ICON = "https://www.cloudflare.com/favicon.ico";
 export const GEMINI_ICON = "https://www.google.com/favicon.ico";
 export function modelIcon(id = "", provider = ""): string {
