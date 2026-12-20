@@ -13,7 +13,7 @@ import type { RuleAction, RuleRow } from "./learned.ts";
 import { TRIAGE_STOP, triageConfig } from "./review.ts";
 import { actionSecret, describeDelivery, forwarderStatus, LOCAL_APP_URL, reposChanged, syncForwarders, webhookUrl } from "./queue.ts";
 import { repoOf } from "./views.ts";
-import { clearTicketCache, jiraBase, LINEAR_API, testJira, testLinear, trackerKeys, trackerSettings } from "./trackers.ts";
+import { clearTicketCache, GITHUB_GRAPHQL, githubProjects, jiraBase, LINEAR_API, testGithubProjects, testJira, testLinear, trackerKeys, trackerSettings } from "./trackers.ts";
 import { accessQueue, allowed, effectiveRole, emailDomainAllowed, isEmailDomain, isRole, onboardedRepo, ROLES, SSO_PB, userView } from "./access.ts";
 import { auditPage, auditRepos } from "./audit.ts";
 import type { Access, Role, SessionUser } from "./access.ts";
@@ -754,7 +754,8 @@ export const SETTINGS_PAGES: Record<string, SettingsPage> = {
     group: "admin",
     access: "admin",
     async load() {
-      const { jira = {}, linear = {} } = await trackerSettings();
+      const { jira = {}, linear = {}, github = {} } = await trackerSettings();
+      const githubReady = !!github.projects?.length;
       const jiraReady = !!(jira.url && jira.token);
       const rows: Row[] = [
         {
@@ -797,6 +798,25 @@ export const SETTINGS_PAGES: Record<string, SettingsPage> = {
             values: { apiKey: "", teams: (linear.teams || []).join(", "), ...(linear.apiKey ? { clear: false } : {}) },
           },
         },
+        {
+          id: "github",
+          label: "GitHub Projects",
+          cells: {
+            provider: { text: "GitHub Projects", icon: PROVIDER_ICONS.github },
+            server: { text: new URL(GITHUB_GRAPHQL).host, mono: true },
+            status: connection(githubReady),
+          },
+          actions: [{ id: "testgithub", label: "Test", ...(githubReady ? {} : { disabled: true }) }],
+          settings: {
+            title: "GitHub Projects connection",
+            fields: [
+              { key: "projects", label: "Projects", type: "text", placeholder: "acme/4, octocat/12", hint: "owner/number" },
+              { key: "token", label: "Token", type: "password", placeholder: mask(github.token), hint: github.token ? "Leave blank to keep the stored token." : "Projects read. Empty uses the GitHub connection.", link: { label: "Get a token", url: "https://github.com/settings/personal-access-tokens/new" } },
+              ...(githubReady ? ([{ key: "clear", label: "Saved connection", type: "checkbox", text: "Remove it" }] satisfies Field[]) : []),
+            ],
+            values: { projects: (github.projects || []).join(", "), token: "", ...(githubReady ? { clear: false } : {}) },
+          },
+        },
       ];
       return {
         sections: [{
@@ -811,9 +831,10 @@ export const SETTINGS_PAGES: Record<string, SettingsPage> = {
     actions: {
       testjira: async () => ({ message: await testJira(await trackerSettings()) }),
       testlinear: async () => ({ message: await testLinear(await trackerSettings()) }),
+      testgithub: async () => ({ message: await testGithubProjects(await trackerSettings()) }),
     },
     async save(body) {
-      const edited = editedRow(body.trackers, (r) => r.id === "jira" || r.id === "linear");
+      const edited = editedRow(body.trackers, (r) => r.id === "jira" || r.id === "linear" || r.id === "github");
       if (edited) body = { [String(edited.id)]: rec(rec(edited.settings).values) };
       const current = await trackerSettings();
       const next: TrackerSettings = { ...current };
@@ -833,6 +854,15 @@ export const SETTINGS_PAGES: Record<string, SettingsPage> = {
         const v = rec(body.linear);
         if (v.clear) delete next.linear;
         else next.linear = { apiKey: String(v.apiKey || "").trim() || current.linear?.apiKey || "", teams: trackerKeys(v.teams ?? current.linear?.teams) };
+      }
+      if (body.github) {
+        const v = rec(body.github);
+        if (v.clear) delete next.github;
+        else {
+          const projects = githubProjects(v.projects ?? current.github?.projects);
+          if (!projects.length) throw new Error("Add a project as owner/number");
+          next.github = { token: String(v.token || "").trim() || current.github?.token || "", projects };
+        }
       }
       await store.setSetting("issueTrackers", next);
       clearTicketCache();

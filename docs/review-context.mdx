@@ -1,11 +1,11 @@
 ---
 title: Extra review context
-description: Feed reviews Jira and Linear tickets, gitleaks, Semgrep and Trivy results, code from related repositories and an isolated test run.
+description: Feed reviews Jira, Linear and GitHub Projects tickets, gitleaks, Semgrep and Trivy results, code from related repositories and an isolated test run.
 ---
 
 Beyond the diff, `AGENTS.md` and `CLAUDE.md`, a review can read tickets, run scanners, search other repositories and run your tests. Each source is off until you connect or switch it on.
 
-## Jira and Linear tickets
+## Jira, Linear and GitHub Projects tickets
 
 Connect a tracker under **Settings → System → Issue trackers** (admins and owners). The table has one row per tracker with a **Test** button.
 
@@ -13,12 +13,15 @@ Connect a tracker under **Settings → System → Issue trackers** (admins and o
 | --- | --- |
 | **Jira** | **Jira URL**, **Account email**, **API token**, **Project keys** (for example `ABC, OPS`). With Jira Cloud, enter the account email and an API token. With Jira Data Center, leave the email empty and use a personal access token. |
 | **Linear** | **API key**, **Team keys** (for example `ENG, OPS`). `linear.app` issue links count without a team key. |
+| **GitHub Projects** | **Projects** as `owner/number` (for example `acme/4`; organization or user projects), optional **Token**. A classic token needs `read:project`, a fine-grained one Projects read access. Without a token the instance's GitHub connection (`gh`) is used. |
 
-A pull request's title, branch and description are scanned for ticket keys: Jira keys of the configured projects, Linear keys of the configured teams, and `linear.app` issue links. Plain look-alikes such as `UTF-8` or `SHA-256` never match.
+A pull request's title, branch and description are scanned for ticket keys: Jira keys of the configured projects, Linear keys of the configured teams, `linear.app` issue links, and item links of the configured GitHub projects (`https://github.com/orgs/acme/projects/4?pane=issue&itemId=123`). Plain look-alikes such as `UTF-8` or `SHA-256` never match.
 
 Each ticket's title, description and acceptance criteria join the pull request's linked issues. For Jira the criteria come from the field named *Acceptance Criteria*, for Linear from the description's *Acceptance criteria* section. They reach the review prompt, the decision model's `Issue requirements` gate, the PR comment and the badges on the review page, shown by key (`ABC-123`).
 
-Jira Cloud is read through REST v3, Jira Data Center through REST v2 and Linear through its GraphQL API. Tokens go only to the configured Jira address and `api.linear.app`, redirects are not followed and fetched tickets are cached for five minutes.
+With GitHub Projects connected, a linked GitHub issue (`#12`, `acme/api#12`, `Closes #12`) that sits on a configured project also brings that project's fields: Status, single selects such as Priority, Iteration, numbers and dates, and a text field named *Acceptance criteria* as its criteria. A project item link reads the item: an issue as that issue, a draft item by key (`ITEM-123`) with its title, body and fields. Items on other projects are ignored.
+
+Jira Cloud is read through REST v3, Jira Data Center through REST v2, and Linear and GitHub Projects through their GraphQL APIs. Tokens go only to the configured Jira address, `api.linear.app` and `api.github.com`, redirects are not followed and fetched tickets are cached for five minutes.
 
 ## Static analysis
 

@@ -1,4 +1,4 @@
-// Jira and Linear tickets as linked issues.
+// Jira, Linear and GitHub Projects tickets as linked issues.
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -21,7 +21,7 @@ test("issue trackers", async (ctx) => {
   ctx.after(() => { globalThis.fetch = realFetch; rmSync(home, { recursive: true, force: true }); });
   const json = (x: unknown, status = 200) => new Response(JSON.stringify(x), { status, headers: { "content-type": "application/json" } });
 
-  const { ticketRefs, adfToText, fetchJiraTicket, fetchLinearTicket, linkedTickets, clearTicketCache, trackerKeys, jiraBase } = await import("../core/trackers.ts");
+  const { ticketRefs, adfToText, fetchJiraTicket, fetchLinearTicket, fetchGithubProjectItem, githubIssueProjectFields, withProjectFields, githubProjects, linkedTickets, clearTicketCache, trackerKeys, jiraBase } = await import("../core/trackers.ts");
   const { fetchLinkedIssues, issueLabel } = await import("../core/context.ts");
   const { SETTINGS_PAGES } = await import("../core/settings-pages.ts");
   const { store } = await import("../core/store.ts");
@@ -130,6 +130,89 @@ test("issue trackers", async (ctx) => {
   assert.equal(sent.length, before, "tickets come from the cache on the next review");
   ctx.diagnostic("credentials only reach the configured Jira server and api.linear.app; tickets cached");
 
+  const github = { token: "ghp_projects_secret", projects: ["acme/4"] };
+  const itemUrl = "https://github.com/orgs/Acme/projects/4/views/2?pane=issue&itemId=5551";
+  assert.deepEqual(ticketRefs({ body: `Spec: ${itemUrl}` }, { github }), [{ tracker: "github", key: "ITEM-5551", project: "acme/4", item: 5551 }]);
+  assert.deepEqual(ticketRefs({ body: "https://github.com/users/acme/projects/4?itemId=7" }, { github }).map((r) => r.key), ["ITEM-7"]);
+  assert.deepEqual(ticketRefs({ body: "https://github.com/orgs/other/projects/4?pane=issue&itemId=1 https://github.com/orgs/acme/projects/5?itemId=2" }, { github }), [], "only configured projects");
+  assert.deepEqual(ticketRefs({ body: itemUrl }, { github: { token: "x", projects: [] } }), []);
+  assert.deepEqual(ticketRefs({ body: "https://github.com/orgs/acme/projects/4?itemId=12a https://evil.test/orgs/acme/projects/4?itemId=3" }, { github }), []);
+  assert.deepEqual(githubProjects("Acme/4, @octo/12  acme/4"), ["acme/4", "octo/12"]);
+  assert.throws(() => githubProjects("acme/0"), /owner\/number/);
+  assert.throws(() => githubProjects("acme/widgets"), /owner\/number/);
+  assert.throws(() => githubProjects("-acme/4"), /owner\/number/);
+  ctx.diagnostic("GitHub project item links match configured owner/number projects only");
+
+  const fieldValues = (extra: unknown[] = []) => ({ nodes: [
+    { __typename: "ProjectV2ItemFieldTextValue", text: "Ignored title", field: { name: "Title" } },
+    { __typename: "ProjectV2ItemFieldSingleSelectValue", name: "In Progress", field: { name: "Status" } },
+    { __typename: "ProjectV2ItemFieldSingleSelectValue", name: "P1", field: { name: "Priority" } },
+    { __typename: "ProjectV2ItemFieldIterationValue", title: "Sprint 3", field: { name: "Iteration" } },
+    { __typename: "ProjectV2ItemFieldNumberValue", number: 5, field: { name: "Estimate" } },
+    { __typename: "ProjectV2ItemFieldDateValue", date: "2026-12-31", field: { name: "Target date" } },
+    { __typename: "ProjectV2ItemFieldTextValue", text: "- exports CSV\n- under 2 s", field: { name: "Acceptance criteria" } },
+    { __typename: "ProjectV2ItemFieldLabelValue" }, null, ...extra,
+  ] });
+  const roadmap = { number: 4, title: "Roadmap", url: "https://github.com/orgs/acme/projects/4", owner: { login: "Acme" } };
+  const gql = (body: string | undefined) => JSON.parse(String(body)) as { query: string; variables: Record<string, unknown> };
+  sent = [];
+  reply = (url, body) => {
+    assert.equal(url, "https://api.github.com/graphql");
+    const q = gql(body);
+    if (q.query.includes("IssueItems")) {
+      assert.deepEqual(q.variables, { owner: "acme", name: "api", number: 12 });
+      return json({ data: { repository: { issue: { projectItems: { nodes: [{ project: roadmap, fieldValues: fieldValues() }, { project: { number: 9, title: "Other", owner: { login: "acme" } }, fieldValues: fieldValues() }] } } } } });
+    }
+    if (q.query.includes("ItemIds")) {
+      if (!q.variables.after) return json({ data: { repositoryOwner: { projectV2: { items: { nodes: [{ id: "PVTI_a", databaseId: 1 }], pageInfo: { hasNextPage: true, endCursor: "c1" } } } } } });
+      assert.equal(q.variables.after, "c1");
+      return json({ data: { repositoryOwner: { projectV2: { items: { nodes: [{ id: "PVTI_draft", databaseId: 5551 }, { id: "PVTI_issue", databaseId: 5552 }], pageInfo: { hasNextPage: false, endCursor: null } } } } } });
+    }
+    if (q.query.includes("query Item(")) {
+      if (q.variables.id === "PVTI_draft") return json({ data: { node: { databaseId: 5551, project: roadmap, fieldValues: fieldValues(), content: { __typename: "DraftIssue", title: "CSV export", body: "Users export reports." } } } });
+      if (q.variables.id === "PVTI_issue") return json({ data: { node: { databaseId: 5552, project: roadmap, fieldValues: { nodes: [] }, content: { __typename: "Issue", number: 12, title: "Login", body: "Fix login", state: "OPEN", url: "https://github.com/acme/api/issues/12", repository: { nameWithOwner: "acme/api" }, labels: { nodes: [{ name: "auth" }] } } } } });
+    }
+    return json({ errors: [{ message: "unexpected query" }] });
+  };
+  const fields = await githubIssueProjectFields(github, "acme/api", 12);
+  assert.deepEqual(fields.map((f) => f.project), ["acme/4"], "fields of unconfigured projects are dropped");
+  assert.equal(fields[0].line, "Project Roadmap: Status: In Progress · Priority: P1 · Iteration: Sprint 3 · Estimate: 5 · Target date: 2026-12-31");
+  assert.equal(fields[0].criteria, "- exports CSV\n- under 2 s");
+  assert.equal(sent[0].auth, "Bearer ghp_projects_secret");
+  assert.equal(sent[0].redirect, "manual");
+  assert.deepEqual(await githubIssueProjectFields(github, "gitea~acme/api", 12), [], "forge issues are not GitHub issues");
+  const draft = await fetchGithubProjectItem(github, "acme/4", 5551);
+  assert.equal(draft?.key, "ITEM-5551");
+  assert.equal(draft?.repo, "github-project");
+  assert.equal(draft?.title, "CSV export");
+  assert.equal(draft?.state, "IN PROGRESS");
+  assert.equal(draft?.url, "https://github.com/orgs/acme/projects/4?pane=issue&itemId=5551");
+  assert.equal(draft?.body, "Acceptance criteria:\n- exports CSV\n- under 2 s\n\nProject Roadmap: Status: In Progress · Priority: P1 · Iteration: Sprint 3 · Estimate: 5 · Target date: 2026-12-31\n\nUsers export reports.");
+  assert.equal(issueLabel(draft!), "ITEM-5551");
+  const asIssue = await fetchGithubProjectItem(github, "acme/4", 5552);
+  assert.deepEqual([asIssue?.key, asIssue?.repo, asIssue?.number, asIssue?.url, asIssue?.labels], [undefined, "acme/api", 12, "https://github.com/acme/api/issues/12", ["auth"]]);
+  sent = [];
+  assert.equal(await fetchGithubProjectItem(github, "acme/5", 5551), null);
+  assert.equal(await fetchGithubProjectItem(github, "acme/4", 999), null);
+  assert.ok(sent.every((r) => r.url === "https://api.github.com/graphql"));
+  clearTicketCache();
+  const base = { number: 12, repo: "acme/api", title: "Login", body: "Fix login", state: "OPEN", url: "https://github.com/acme/api/issues/12", labels: [] };
+  const enriched = await withProjectFields(base, { github });
+  assert.match(enriched.body, /^Acceptance criteria:\n- exports CSV\n- under 2 s\n\nProject Roadmap: Status: In Progress/);
+  assert.match(enriched.body, /\n\nFix login$/);
+  sent = [];
+  await withProjectFields(base, { github });
+  assert.equal(sent.length, 0, "project fields come from the cache");
+  sent = [];
+  assert.equal(await withProjectFields(base, {}), base);
+  assert.equal(sent.length, 0, "no call without configured projects");
+  reply = () => json({ errors: [{ message: "Resource not accessible by personal access token" }] });
+  clearTicketCache();
+  assert.deepEqual(await withProjectFields(base, { github }), base, "a GitHub error leaves the issue as it was");
+  const noGh = await withProjectFields(base, { github: { projects: ["acme/4"] } });
+  assert.deepEqual(noGh, base, "without a token and without gh the issue is unchanged");
+  ctx.diagnostic("GitHub Projects: issue fields from configured projects, draft and issue items, errors leave the issue unchanged");
+
   const page = SETTINGS_PAGES.trackers;
   assert.equal(page.group, "admin");
   assert.equal(page.access, "admin");
@@ -149,9 +232,42 @@ test("issue trackers", async (ctx) => {
   const http = { setCookie() {} };
   assert.deepEqual(await page.actions?.testjira({}, http), { message: "Connected to Jira as Dev" });
   assert.deepEqual(await page.actions?.testlinear({}, http), { message: "Connected to Linear as Lin" });
+  await page.save({ trackers: { rows: [{ id: "github", edited: true, settings: { values: { projects: "Acme/4", token: "ghp_saved_4321" } } }] } });
+  assert.deepEqual((await store.getSetting("issueTrackers"))?.github, { token: "ghp_saved_4321", projects: ["acme/4"] });
+  const githubPage = await page.load();
+  assert.ok(!JSON.stringify(githubPage).includes("ghp_saved_4321"), "the GitHub token is never sent back to the browser");
+  const rows = (githubPage.values?.trackers as { rows: { id: string; label: string; cells: { server: { text: string } } }[] }).rows;
+  const githubRow = rows.find((r) => r.id === "github");
+  assert.deepEqual([githubRow?.label, githubRow?.cells.server.text], ["GitHub Projects", "api.github.com"]);
+  await page.save({ github: { projects: "acme/4, acme/7", token: "" } });
+  assert.deepEqual((await store.getSetting("issueTrackers"))?.github, { token: "ghp_saved_4321", projects: ["acme/4", "acme/7"] });
+  await assert.rejects(page.save({ github: { projects: "acme" } }), /owner\/number/);
+  await assert.rejects(page.save({ github: { projects: "" } }), /Add a project/);
+  sent = [];
+  reply = (url, body) => {
+    assert.equal(url, "https://api.github.com/graphql");
+    const q = gql(body);
+    if (q.query.includes("viewer")) return json({ data: { viewer: { login: "octo" } } });
+    return q.variables.number === 4 ? json({ data: { repositoryOwner: { projectV2: { title: "Roadmap" } } } }) : json({ data: { repositoryOwner: { projectV2: null } }, errors: [{ message: "Could not resolve to a ProjectV2 with the number 7." }] });
+  };
+  await assert.rejects(page.actions?.testgithub({}, http) ?? Promise.resolve(), /Could not resolve to a ProjectV2/);
+  await page.save({ github: { projects: "acme/4" } });
+  assert.deepEqual(await page.actions?.testgithub({}, http), { message: "Connected to GitHub as octo: Roadmap (acme/4)" });
+  assert.ok(sent.every((r) => r.auth === "Bearer ghp_saved_4321"));
+  clearTicketCache();
+  reply = (_url, body) => {
+    const q = gql(body);
+    if (q.query.includes("ItemIds")) return json({ data: { repositoryOwner: { projectV2: { items: { nodes: [{ id: "PVTI_draft", databaseId: 5551 }], pageInfo: { hasNextPage: false } } } } } });
+    if (q.query.includes("query Item(")) return json({ data: { node: { databaseId: 5551, project: roadmap, fieldValues: fieldValues(), content: { __typename: "DraftIssue", title: "CSV export", body: "" } } } });
+    return new Response("no", { status: 404 });
+  };
+  const fromPr = await fetchLinkedIssues("acme/api", { number: 1, title: "CSV export", body: `Implements ${itemUrl}`, headRefName: "main" });
+  assert.deepEqual(fromPr.map((i) => [i.key, i.title]), [["ITEM-5551", "CSV export"]]);
+  await page.save({ github: { clear: true } });
+  assert.equal((await store.getSetting("issueTrackers"))?.github, undefined);
   await page.save({ linear: { clear: true } });
   assert.equal((await store.getSetting("issueTrackers"))?.linear, undefined);
-  ctx.diagnostic("Issue trackers page: saves through the table row, masks tokens, Test actions, clear");
+  ctx.diagnostic("Issue trackers page: Jira, Linear and GitHub Projects rows save, mask tokens, test and clear; a project item link reaches the linked issues");
 
   reply = (url) => (url.startsWith("https://acme.atlassian.net/rest/api/3/issue/ABC-3?") ? json({ key: "ABC-3", fields: { summary: "Three" } }) : new Response("no", { status: 404 }));
   const linked = await fetchLinkedIssues("acme/api", { number: 1, title: "ABC-3: tidy", body: "", headRefName: "main" });

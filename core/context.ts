@@ -6,7 +6,7 @@ import { defaultRepo, OWNER_RE, REPO_RE, ROOT } from "./config.ts";
 import { store } from "./store.ts";
 import { forgeId, forgeOf, ghAsync, isForgeRepo } from "./git.ts";
 import { capMap } from "./pr-tools.ts";
-import { linkedTickets } from "./trackers.ts";
+import { linkedTickets, trackerSettings, withProjectFields } from "./trackers.ts";
 import { repoOf } from "./views.ts";
 import type { ChangedFile } from "./diff.ts";
 import type { PrCommit as ForgePrCommit, PullRequest as ForgePullRequest } from "./forges.ts";
@@ -396,8 +396,11 @@ export function parseLinkedIssueRefs(baseRepo: string, pr: Partial<Pick<PullRequ
 }
 
 export async function fetchLinkedIssues(baseRepo: string, pr: Partial<Pick<PullRequest, "number" | "title" | "body" | "headRefName">> | null | undefined): Promise<LinkedIssue[]> {
-  const [issues, tickets] = await Promise.all([fetchForgeIssues(baseRepo, pr), linkedTickets(pr).catch(() => [])]);
-  return [...issues, ...tickets];
+  const settings = await trackerSettings().catch(() => ({}));
+  const [issues, tickets] = await Promise.all([fetchForgeIssues(baseRepo, pr), linkedTickets(pr, settings).catch(() => [])]);
+  const enriched = await Promise.all(issues.map((i) => (isForgeRepo(i.repo) ? i : withProjectFields(i, settings))));
+  const seen = new Set<string>();
+  return [...enriched, ...tickets].filter((i) => !i.url || (!seen.has(i.url) && !!seen.add(i.url)));
 }
 async function fetchForgeIssues(baseRepo: string, pr: Partial<Pick<PullRequest, "number" | "title" | "body" | "headRefName">> | null | undefined): Promise<LinkedIssue[]> {
   const refs = parseLinkedIssueRefs(baseRepo, pr);
