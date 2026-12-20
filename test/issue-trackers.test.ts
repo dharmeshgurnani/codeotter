@@ -234,8 +234,11 @@ test("issue trackers", async (ctx) => {
   assert.deepEqual(await page.actions?.testlinear({}, http), { message: "Connected to Linear as Lin" });
   await page.save({ trackers: { rows: [{ id: "github", edited: true, settings: { values: { projects: "Acme/4", token: "ghp_saved_4321" } } }] } });
   assert.deepEqual((await store.getSetting("issueTrackers"))?.github, { token: "ghp_saved_4321", projects: ["acme/4"] });
-  const withGithub = JSON.stringify(await page.load());
-  assert.ok(!withGithub.includes("ghp_saved_4321") && withGithub.includes("GitHub Projects") && withGithub.includes("api.github.com"));
+  const githubPage = await page.load();
+  assert.ok(!JSON.stringify(githubPage).includes("ghp_saved_4321"), "the GitHub token is never sent back to the browser");
+  const rows = (githubPage.values?.trackers as { rows: { id: string; label: string; cells: { server: { text: string } } }[] }).rows;
+  const githubRow = rows.find((r) => r.id === "github");
+  assert.deepEqual([githubRow?.label, githubRow?.cells.server.text], ["GitHub Projects", "api.github.com"]);
   await page.save({ github: { projects: "acme/4, acme/7", token: "" } });
   assert.deepEqual((await store.getSetting("issueTrackers"))?.github, { token: "ghp_saved_4321", projects: ["acme/4", "acme/7"] });
   await assert.rejects(page.save({ github: { projects: "acme" } }), /owner\/number/);
