@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## 0.14.0 (2026-12-21)
+
+### Contributors
+
+- @sapeyasapeya-create: Docker base images pinned by digest (#230).
+- Ayush Dwivedi (@ayushdwivedi-stack): least-privilege tokens in the GitHub workflows (#233).
+
+### Changes
+
 - **GitHub Projects as an issue tracker.** Next to Jira and Linear, **Settings → System → Issue trackers** has a GitHub Projects row. A linked issue on a configured project brings its fields (Status, Priority, Iteration, numbers, dates and *Acceptance criteria*) into the review, and project item links in a pull request count as linked issues, draft items included (#257).
 - **Sarvam Token Factory as a provider.** Pick it for the language model (`sarvam-105b` and the GLM, DeepSeek, Gemma and Qwen models Sarvam serves) or for System One (`sarvam-prism`, `clef`), with one `SARVAM_API_KEY`; the CLI takes `--provider sarvam` (#259).
 - **Docker base images are pinned by digest.** `Dockerfile` and `Dockerfile.mcp` now reference their Node and Docker CLI base images by multi-platform index digest (keeping the readable tags), so builds are reproducible and Dependabot's docker entry can propose digest updates (#230).
