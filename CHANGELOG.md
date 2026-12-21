@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **GitHub Projects as an issue tracker.** Next to Jira and Linear, **Settings → System → Issue trackers** has a GitHub Projects row. A linked issue on a configured project brings its fields (Status, Priority, Iteration, numbers, dates and *Acceptance criteria*) into the review, and project item links in a pull request count as linked issues, draft items included (#257).
 - **Sarvam Token Factory as a provider.** Pick it for the language model (`sarvam-105b` and the GLM, DeepSeek, Gemma and Qwen models Sarvam serves) or for System One (`sarvam-prism`, `clef`), with one `SARVAM_API_KEY`; the CLI takes `--provider sarvam` (#259).
 - **Docker base images are pinned by digest.** `Dockerfile` and `Dockerfile.mcp` now reference their Node and Docker CLI base images by multi-platform index digest (keeping the readable tags), so builds are reproducible and Dependabot's docker entry can propose digest updates (#230).
 - **The Issue link check reads only the pull request title and body.** It no longer fails on branch commits without `#N`, such as commits made in GitHub's web editor; `main` is squash-merged, so the title is the commit that lands (#252).
