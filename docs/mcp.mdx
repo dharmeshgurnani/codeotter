@@ -70,7 +70,7 @@ claude mcp add --transport http codeotter https://codeotter.example.com/mcp --he
 
 Codex can use the stdio proxy [described below](#proxy-a-server-over-stdio); the MCP connections page prints its Codex command for you.
 
-- **Token**: send an access token as `Authorization: Bearer <token>`. The account's session token, the value of the `pr_auth` cookie the web app sets at sign-in, is also accepted. Treat either like a password.
+- **Token**: send an access token (`cot_...`) as `Authorization: Bearer <token>`; any other bearer value gets `401`. Without a bearer header, the web app's `pr_auth` sign-in cookie is accepted. Treat either like a password.
 - **Access**: any role may call `/mcp`. Each call sees only the repositories its account may see, so a developer gets the repositories assigned to them (see [Accounts and roles](/docs/accounts-and-roles)).
 - **Browsers**: a request that carries an `Origin` header must match the request's `Host` (or `X-Forwarded-Host`) or the host of `APP_URL`; other origins get `403`. MCP clients that send no `Origin` are not affected.
 
