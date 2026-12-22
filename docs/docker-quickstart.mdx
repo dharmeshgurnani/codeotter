@@ -7,7 +7,7 @@ A production-ready Docker image packages the whole platform: persistent storage,
 
 <Callout title="TL;DR">
   Copy `.env.example` to `.env`, set a GitHub token, run `docker compose up -d`, and sign in as the first account
-  to claim the owner role. Watchtower pulls new images hourly and restarts only the `codeotter` container.
+  to claim the owner role. Add `bin/deploy/autoupdate.yml` for hourly image updates; `bin/install.sh` adds it for you.
 </Callout>
 
 ## One-click deploy
@@ -23,7 +23,7 @@ curl -fsSL https://raw.githubusercontent.com/dharmeshgurnani/CodeOtter/main/bin/
 curl -fsSL https://raw.githubusercontent.com/dharmeshgurnani/CodeOtter/main/bin/install.sh | CODEOTTER_DOMAIN=review.example.com bash
 ```
 
-The script installs Docker, writes `/opt/codeotter/.env` with a generated PocketBase password, and starts CodeOtter with Watchtower updates. With `CODEOTTER_DOMAIN` it also runs [Caddy](https://caddyserver.com) with a Let's Encrypt certificate and keeps ports `4747` and `8090` on loopback. Re-running it keeps `.env`. The same line works as cloud-init user data when you create the server.
+The script installs Docker, writes `/opt/codeotter/.env` with a generated PocketBase password, and starts CodeOtter with Watchtower updates (`COMPOSE_FILE=docker-compose.yml:autoupdate.yml`). With `CODEOTTER_DOMAIN` it also runs [Caddy](https://caddyserver.com) with a Let's Encrypt certificate and keeps port `4747` on loopback. Re-running it keeps `.env`, and adds `autoupdate.yml` to an `.env` written by an older version so updates keep running. The same line works as cloud-init user data when you create the server.
 
 - **Azure** creates an Ubuntu VM with HTTPS on `https://<label>.<region>.cloudapp.azure.com`. Only an SSH public key is required.
 - **Render** needs a paid instance type, because only paid instances keep a disk. Render does not follow `:latest`, so redeploy to update.
@@ -64,7 +64,7 @@ The install finishes a few minutes after the stack does. Its log on the instance
 <Callout type="warn" title="The instance holds your data">
   Deleting the stack deletes the instance and its disk. Updating the stack can replace the instance with an empty one
   when Canonical has published a newer Ubuntu image; the old instance is kept. CodeOtter updates itself through
-  Watchtower, so no stack update is needed for a new release.
+  Watchtower (`autoupdate.yml`), so no stack update is needed for a new release.
 </Callout>
 
 ### Linode (StackScript)
@@ -84,7 +84,7 @@ The install finishes a few minutes after the stack does. Its log on the instance
 2. Under **Environment**, set `APP_URL` to the address you will use and `PB_ADMIN_PASSWORD` to a random password. `GH_TOKEN` and the model keys are optional.
 3. Under **Domains**, add the domain for service `codeotter`, port `4747`, then deploy.
 
-The Coolify and Dokploy templates pin a release and leave out Watchtower: to update, change the image tag and redeploy. Port `8090` (PocketBase admin) is not published.
+The Coolify and Dokploy templates pin a release and leave out Watchtower: to update, change the image tag and redeploy.
 
 ### DigitalOcean (Packer)
 
@@ -98,7 +98,7 @@ packer build digitalocean.pkr.hcl
 
 ## The Compose file
 
-`docker-compose.yml` ships in the repository root. Two services share the `pb_data` named volume where PocketBase stores auth and persistent state:
+`docker-compose.yml` ships in the repository root. The `pb_data` named volume holds PocketBase's auth and persistent state:
 
 ```yaml title="docker-compose.yml"
 services:
@@ -106,22 +106,9 @@ services:
     image: ghcr.io/dharmeshgurnani/codeotter:latest
     ports:
       - "4747:4747"
-      - "127.0.0.1:8090:8090"
     env_file: .env
     volumes:
       - pb_data:/app/pb_data
-    labels:
-      - com.centurylinklabs.watchtower.enable=true
-    restart: unless-stopped
-
-  watchtower:
-    image: nickfedor/watchtower:latest
-    volumes:
-      - ${CODEOTTER_DOCKER_SOCK:-/var/run/docker.sock}:/var/run/docker.sock
-    environment:
-      WATCHTOWER_LABEL_ENABLE: "true"
-      WATCHTOWER_CLEANUP: "true"
-      WATCHTOWER_POLL_INTERVAL: "3600"
     restart: unless-stopped
 
 volumes:
@@ -131,6 +118,29 @@ volumes:
 ```bash
 cp .env.example .env       # Set GH_TOKEN and optional model keys
 docker compose up -d       # Dashboard on http://localhost:4747
+```
+
+The container starts as root only to hand `pb_data` to the `codeotter` user (uid 10001), then runs PocketBase and the server as that user. With a Docker socket mounted, the user also gets the socket's group.
+
+### PocketBase
+
+PocketBase listens on `127.0.0.1:8090` inside the container and is not published. Its superuser is `PB_ADMIN_EMAIL` (default `admin@codeotter.local`) with `PB_ADMIN_PASSWORD`. Without `PB_ADMIN_PASSWORD`, a random password is generated on first start and kept in `pb_data/.pb_admin_password`; read it with `docker compose exec codeotter cat /app/pb_data/.pb_admin_password`. Existing installs that relied on the old built-in default password get the generated one on their next start.
+
+To reach the admin UI at `/_/`, set `PB_HTTP=0.0.0.0:8090` in `.env` and publish the port on loopback only, then use an SSH tunnel:
+
+```yaml title="docker-compose.override.yml"
+services:
+  codeotter:
+    ports:
+      - "127.0.0.1:8090:8090"
+```
+
+### Automatic updates
+
+`bin/deploy/autoupdate.yml` adds [Watchtower](https://github.com/nicholas-fedor/watchtower), pinned by digest. It mounts the Docker socket, which is root on the host with the system daemon, so it is a separate opt-in file:
+
+```bash
+COMPOSE_FILE=docker-compose.yml:autoupdate.yml    # in .env, before :caddy.yml and :sandbox.yml
 ```
 
 ## Sandbox runs
@@ -151,7 +161,9 @@ A [sandbox run](/docs/review-context#sandbox-run) executes a repository's tests 
 | `AZURE_DEVOPS_TOKEN`, `AZURE_DEVOPS_ORGS` | No | Enable [Azure DevOps](/docs/azure-devops): a personal access token and a comma-separated list of organizations. |
 | `APP_URL` | For a public deploy | The address of this installation that git servers and browsers can reach. See [Webhooks](#webhooks). |
 | `CODEOTTER_AUDIT_MAX`, `CODEOTTER_AUDIT_DAYS` | No | [Audit log](/docs/accounts-and-roles#audit-log) retention: the newest entries kept (default 10000, at least 100) and the days they are kept (default 180). |
-| `CODEOTTER_DOCKER_SOCK` | No | The host path of the Docker socket that Watchtower and `sandbox.yml` mount (default `/var/run/docker.sock`). Set it for a rootless daemon. |
+| `PB_ADMIN_EMAIL`, `PB_ADMIN_PASSWORD` | No | The PocketBase superuser. Without a password one is generated and kept in `pb_data/.pb_admin_password`. See [PocketBase](#pocketbase). |
+| `PB_HTTP` | No | The address PocketBase listens on inside the container (default `127.0.0.1:8090`). |
+| `CODEOTTER_DOCKER_SOCK` | No | The host path of the Docker socket that `autoupdate.yml` and `sandbox.yml` mount (default `/var/run/docker.sock`). Set it for a rootless daemon. |
 | `CODEOTTER_UPDATE_CHECK` | No | Set to `0` to stop checking GitHub Releases for new versions. |
 | `CODEOTTER_HIDE_ATTRIBUTION` | No | Set to `1` to leave out the line "Reviewed by CodeOtter, open-source self-hosted AI code review. ⭐ if it helped." that CodeOtter adds under the footer link of these pull request comments: the scores comment, the review summary, the triage comment, and the Describe, Improve, Ask, Docs and Changelog comments. The line is shown by default, and any other value keeps it. It is plain markdown (italic, no HTML) in the comment, so it renders the same on every git provider, and adds no telemetry. The CLI reads it too: `1` also turns off the line the first review in a terminal prints once ([CLI configuration](/docs/cli#configuration)). Set it in `.env` or the server's environment, or in `$CODEOTTER_HOME/.env` outside Docker ([`CODEOTTER_HOME`](/docs/cli#configuration)). |
 | `PR_SCORER_RECOVERY` | No | If you are locked out, restart with `PR_SCORER_RECOVERY=1`, fix the sign-in, then unset it: while it is set, anyone who reaches the port without signing in is treated as owner. |
@@ -175,18 +187,18 @@ A delivery is only a nudge: CodeOtter reads the pull request again from the git 
 
 ## Updates and rollback
 
-Every release tag publishes `ghcr.io/dharmeshgurnani/codeotter` as `:latest`, `:X.Y.Z` and `:X.Y`, for `amd64` and `arm64`. [Watchtower](https://github.com/nicholas-fedor/watchtower) checks hourly, pulls a newer image and restarts only containers labelled `com.centurylinklabs.watchtower.enable=true`. `pb_data` keeps its contents and PocketBase applies new migrations on start.
+Every release tag publishes `ghcr.io/dharmeshgurnani/codeotter` as `:latest`, `:X.Y.Z` and `:X.Y`, for `amd64` and `arm64`. With [`autoupdate.yml`](#automatic-updates), Watchtower checks hourly, pulls a newer image and restarts only containers labelled `com.centurylinklabs.watchtower.enable=true`. `pb_data` keeps its contents and PocketBase applies new migrations on start.
 
 - **Hold back**: pin `image: ghcr.io/dharmeshgurnani/codeotter:0.6` (patch releases only) or `:0.6.0` (frozen).
 - **Roll back**: set `image:` to the tag you want and run `docker compose up -d`. PocketBase migrates forward only; the volume is untouched.
-- **Update by hand**: delete the `watchtower` service, then run `docker compose pull && docker compose up -d`.
+- **Update by hand**: leave `autoupdate.yml` out of `COMPOSE_FILE`, then run `docker compose pull && docker compose up -d`.
 - Owners see **vX.Y.Z available** in the sidebar when a newer release exists (checked every 6 hours).
 
 ## Build and run standalone
 
 ```bash
 docker build -t codeotter .
-docker run -d -p 4747:4747 -p 8090:8090 --env-file .env -v codeotter-data:/app/pb_data codeotter
+docker run -d -p 4747:4747 --env-file .env -v codeotter-data:/app/pb_data codeotter
 ```
 
 Mount `/app/pb_data` as a volume to keep reviews, settings and downloaded local models across upgrades.

@@ -15,6 +15,11 @@
         "linux-x64": [
           "laya-linux-x86_64-vulkan.tar.gz"
         ]
+      },
+      "sha256": {
+        "laya-windows-x86_64-vulkan.zip": "e879d1e9a37eb9898f66cff7ad9fe4955c6670d28d974bcba74eaa8c54660ae6",
+        "laya-macos-arm64-metal.tar.gz": "4855556cf8c9a395a3bbd17c2996d0f00fdb80ff01983758eb739df12501b849",
+        "laya-linux-x86_64-vulkan.tar.gz": "3a90b89d6bfc3a66c411434e15f59a26307cb9f12abe976eb8470289298e79ba"
       }
     },
     "llama": {
@@ -44,20 +49,39 @@
           "llama-b11388-bin-ubuntu-vulkan-arm64.tar.gz",
           "llama-b11388-bin-ubuntu-arm64.tar.gz"
         ]
+      },
+      "sha256": {
+        "llama-b11388-bin-win-vulkan-x64.zip": "0cc41db2e39901a3361ff8a1354e93a21cb1f4196768c261fbcbba2c33231458",
+        "llama-b11388-bin-win-cpu-x64.zip": "679d167cd9d59d539a721fbc34305a1fea365ced1f4d0f87f4ccde3d4a403a7e",
+        "llama-b11388-bin-win-cpu-arm64.zip": "8ad1a3e6714fb778280d91cda8e7fb159472a45c7be04581c0b45599869c680f",
+        "llama-b11388-bin-macos-arm64.tar.gz": "9581cd5cd751fed5fff3f6fb3ae84bfc8e5fe1ffd6a9ebeb32eb8141eda246e4",
+        "llama-b11388-bin-macos-x64.tar.gz": "926f8a57a722c3b3e91bde9362efc0e05a657cbe96f4620b3a3cc0ed1a6e5496",
+        "llama-b11388-bin-ubuntu-vulkan-x64.tar.gz": "680c7e400a12a1f7b9a1dac5de631045350fbe7108e7debfa38a60ec37265532",
+        "llama-b11388-bin-ubuntu-x64.tar.gz": "43bfc230e612d20efd483be7d1ce98ff5f7a0ec6e82a7ec959586b3313ee239f",
+        "llama-b11388-bin-ubuntu-vulkan-arm64.tar.gz": "6b8ec97b46b412ee0b28a4100104da30a8e1399613f8a57d5f3d0e02c040890c",
+        "llama-b11388-bin-ubuntu-arm64.tar.gz": "9f454c895ab49d4173cfb3995a39e4f8fe21b364787db8e1ca2778ee7f39aa36"
       }
     },
     "codereviewer": {
-      "version": "1",
+      "version": "2",
       "license": "Apache-2.0",
       "kind": "python",
       "script": "runtimes/codereviewer/serve.py",
       "pip": [
-        "torch",
-        "transformers>=4.40",
-        "sentencepiece",
-        "protobuf"
+        {
+          "index": "https://download.pytorch.org/whl/cpu",
+          "packages": [
+            "torch==2.14.1"
+          ]
+        },
+        {
+          "packages": [
+            "transformers==4.57.6",
+            "sentencepiece==0.2.3",
+            "protobuf==6.33.6"
+          ]
+        }
       ],
-      "pipIndex": "https://download.pytorch.org/whl/cpu",
       "notes": "Needs Python 3.10+ on PATH. Installs CPU PyTorch and Transformers into a private virtual environment (about 250 MB)."
     }
   },
@@ -71,6 +95,10 @@
       "repo": "mys/laya-typed-decisions-GGUF",
       "icon": "https://cdn-avatars.huggingface.co/v1/production/uploads/1596903074565-noauth.jpeg",
       "file": "laya_typed_decisions_q8_0.gguf",
+      "revision": "1e9e8ba1f5271316601e0fefd940786660bd6964",
+      "sha256": {
+        "laya_typed_decisions_q8_0.gguf": "6eb6ef58bc4f99bd9db40381604108af782ffc314aa00da6641f429991ca1f18"
+      },
       "sizeMB": 455,
       "modelId": "typed-decisions",
       "contextTokens": 1024,
@@ -88,6 +116,10 @@
       "repo": "mys/kev-0.8b-GGUF",
       "icon": "https://cdn-avatars.huggingface.co/v1/production/uploads/6215ca5692c0ecfba9186921/hrRM50-6XcdWgg2AKpENG.jpeg",
       "file": "kev_0.8b_q8_0.gguf",
+      "revision": "802386c0ea4f0ea3e559978a245c1ceecab2002a",
+      "sha256": {
+        "kev_0.8b_q8_0.gguf": "12f77506dbfaa3c1d12f7e3f8da04feceda276f2d5aa322cd0858a8ce11e6c6c"
+      },
       "sizeMB": 828,
       "modelId": "kev-0.8b",
       "contextTokens": 2048,
@@ -105,6 +137,10 @@
       "repo": "mys/kev-4b-GGUF",
       "icon": "https://cdn-avatars.huggingface.co/v1/production/uploads/6215ca5692c0ecfba9186921/hrRM50-6XcdWgg2AKpENG.jpeg",
       "file": "kev_4b_q8_0.gguf",
+      "revision": "9e37a4eb7def2f73a1bd1301218b063a48ad12c9",
+      "sha256": {
+        "kev_4b_q8_0.gguf": "51c9353a5ff0b8e2f7cd7262359c0b26ea54b327214fe26a5da52b505b2978e8"
+      },
       "sizeMB": 4498,
       "modelId": "kev-4b",
       "contextTokens": 2048,
@@ -122,6 +158,10 @@
       "repo": "Qwen/Qwen2.5-Coder-1.5B-Instruct-GGUF",
       "icon": "https://cdn-avatars.huggingface.co/v1/production/uploads/6215ca5692c0ecfba9186921/hrRM50-6XcdWgg2AKpENG.jpeg",
       "file": "qwen2.5-coder-1.5b-instruct-q4_k_m.gguf",
+      "revision": "f86cb2c1fa58255f8052cc32aeede1b7482d4361",
+      "sha256": {
+        "qwen2.5-coder-1.5b-instruct-q4_k_m.gguf": "cc324af070c2ecbfd324a30884d2f951a7ff756aba85cb811a6ec436933bb046"
+      },
       "sizeMB": 1117,
       "modelId": "qwen2.5-coder-1.5b-instruct",
       "contextTokens": 16384,
@@ -139,6 +179,10 @@
       "repo": "Qwen/Qwen2.5-Coder-7B-Instruct-GGUF",
       "icon": "https://cdn-avatars.huggingface.co/v1/production/uploads/6215ca5692c0ecfba9186921/hrRM50-6XcdWgg2AKpENG.jpeg",
       "file": "qwen2.5-coder-7b-instruct-q4_k_m.gguf",
+      "revision": "13fb94bfda8c8cf22497dc57b78f391a9acb426a",
+      "sha256": {
+        "qwen2.5-coder-7b-instruct-q4_k_m.gguf": "509287f78cb4d4cf6b3843734733b914b2c158e43e22a7f4bf5e963800894d3c"
+      },
       "sizeMB": 4683,
       "modelId": "qwen2.5-coder-7b-instruct",
       "contextTokens": 16384,
@@ -165,6 +209,17 @@
         "vocab.json",
         "pytorch_model.bin"
       ],
+      "revision": "094aaac6bdf47cc1eb5b3ab393dae76e7ba3b423",
+      "sha256": {
+        "config.json": "1c27a022ca1a4efc90406a03f715c134f28a6a21574a5c60ad6ecfd5d2eeb71c",
+        "generation_config.json": "85fb53755e6d8b142bf2ded25c63f260174fcaf06a8f876139367444bf760eab",
+        "added_tokens.json": "55933764276bc295c3159ca40799fe4cddded80a359d39416c521919cbf2ddd2",
+        "merges.txt": "5d346f84939a98df0cde902df7d60154b461cde1b90dc653ab9b81d74e752a4d",
+        "special_tokens_map.json": "895d5afead09ee50ceea3295b2927cee1f94fe42ef4b288c46ad97885c9dca18",
+        "tokenizer_config.json": "e05042c425bd588e2b0b3bc8d3648c8f3c47da5aa40075e18c3e3f38bd1d13e4",
+        "vocab.json": "b7bb6ca7bd3730fda112208bac1a4e2f4cf456955a22fe8c3586486d68385ab8",
+        "pytorch_model.bin": "ea8cbb039a770dd958470e65c4c91e0cedf4687fc7196b6399e3b461ac9d393f"
+      },
       "dir": "microsoft__codereviewer",
       "sizeMB": 895,
       "modelId": "microsoft/codereviewer",

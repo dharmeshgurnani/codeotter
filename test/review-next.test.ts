@@ -10,7 +10,7 @@ const PB = "http://pb.test";
 
 test("review next: ranking, groups, SLA, org scope and developer filtering", async (ctx) => {
   const home = mkdtempSync(join(tmpdir(), "codeotter-next-"));
-  Object.assign(process.env, { CODEOTTER_HOME: home, PR_SCORER_DATA: join(home, ".local"), PATH: dirname(process.execPath), REPO: "acme/api", CODEOTTER_UPDATE_CHECK: "0", PB_URL: PB, GITEA_URL: GITEA, GITEA_TOKEN: "t" });
+  Object.assign(process.env, { CODEOTTER_HOME: home, PR_SCORER_DATA: join(home, ".local"), PATH: dirname(process.execPath), REPO: "acme/api", CODEOTTER_UPDATE_CHECK: "0", PB_URL: PB, PB_ADMIN_PASSWORD: "fixture", GITEA_URL: GITEA, GITEA_TOKEN: "t" });
   delete process.env.PR_SCORER_RECOVERY;
   const now = Date.now();
   const ago = (h: number) => new Date(now - h * 36e5).toISOString();

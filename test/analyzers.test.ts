@@ -1,7 +1,7 @@
 // Static analyzers.
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { PassThrough } from "node:stream";
@@ -136,6 +136,40 @@ test("static analyzers", async (ctx) => {
     A.setAnalyzerSpawn(null);
     assert.equal(A.analysisFailed(["semgrep"], "gh failed").runs[0].status, "failed");
     ctx.diagnostic("spawn failures reported");
+
+    {
+      const planted = [".gitleaksignore", ".gitleaks.toml", ".semgrepignore", "trivy.yaml", ".trivyignore", "src/a.ts"];
+      const pdiff = planted.map((f) => `diff --git a/${f} b/${f}\n--- a/${f}\n+++ b/${f}\n@@ -0,0 +1 @@\n+x`).join("\n");
+      const seen: { cmd: string; args: string[]; cwd: string; env: NodeJS.ProcessEnv; files: string[] }[] = [];
+      process.env.GH_TOKEN = "gh-secret-for-test";
+      A.setAnalyzerSpawn((cmd, args, opts) => {
+        const cwd = String(opts.cwd);
+        seen.push({ cmd, args, cwd, env: opts.env || {}, files: readdirSync(cwd, { recursive: true }).map(String) });
+        const p = new EventEmitter() as EventEmitter & { stdout: PassThrough; stderr: PassThrough; kill: () => boolean };
+        p.stdout = new PassThrough();
+        p.stderr = new PassThrough();
+        p.kill = () => true;
+        const report = args[args.indexOf(/gitleaks/.test(cmd) ? "--report-path" : "--output") + 1];
+        writeFileSync(report, /gitleaks/.test(cmd) ? "[]" : "{}");
+        setImmediate(() => p.emit("close", 0));
+        return p as unknown as ChildProcess;
+      });
+      const pfiles = new Map(planted.map((f) => [f, "x"]));
+      await A.runAnalyzers(pfiles, pdiff, ["gitleaks"]);
+      delete process.env.GH_TOKEN;
+      A.setAnalyzerSpawn(null);
+      const g = seen[0];
+      assert.deepEqual(g.files.map((f) => f.replace(/\\/g, "/")).sort(), ["src", "src/a.ts"], "control files from the pull request are not written");
+      const config = g.args[g.args.indexOf("--config") + 1];
+      assert.ok(!config.startsWith(g.cwd) && g.args.includes("--gitleaks-ignore-path"), "gitleaks runs with CodeOtter's own config and ignore file");
+      assert.ok(!("GH_TOKEN" in g.env), "no credentials in the analyzer environment");
+      const report = join(home, "r.json");
+      assert.ok(A.command("semgrep", report, "/own").includes("--disable-nosem"));
+      const trivy = A.command("trivy", report, "/own");
+      assert.deepEqual([trivy[trivy.indexOf("--config") + 1], trivy[trivy.indexOf("--ignorefile") + 1]], [join("/own", "trivy.yaml"), join("/own", "trivyignore")]);
+      assert.deepEqual(Object.keys(A.toolEnv({ X: "1" }, { PATH: "/bin", GH_TOKEN: "t", PB_ADMIN_PASSWORD: "p", HTTPS_PROXY: "http://proxy" })).sort(), ["HTTPS_PROXY", "PATH", "X"]);
+      ctx.diagnostic("analyzers ignore control files in the pull request and get no credentials");
+    }
 
     const block = A.analyzerPrompt(res.results);
     assert(block.includes("A1 [gitleaks] src/config.ts:11 aws-access-token") && !block.includes(SECRET));

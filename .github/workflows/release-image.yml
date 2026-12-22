@@ -1,5 +1,5 @@
 # Publishes ghcr.io/dharmeshgurnani/codeotter on every v* tag: :latest, :X.Y.Z and :X.Y.
-# Installs running Watchtower (docker-compose.yml) pick up :latest within the hour.
+# Installs running Watchtower (bin/deploy/autoupdate.yml) pick up :latest within the hour.
 name: publish-docker-image
 
 on:

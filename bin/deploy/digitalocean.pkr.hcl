@@ -60,7 +60,7 @@ build {
       then run: cd /opt/codeotter && docker compose up -d
         APP_URL=https://review.example.com
         CODEOTTER_DOMAIN=review.example.com
-        COMPOSE_FILE=docker-compose.yml:caddy.yml
+        COMPOSE_FILE=docker-compose.yml:autoupdate.yml:caddy.yml
 
       Docs: https://docs.codeotter.io/docs/docker-quickstart
       MOTD

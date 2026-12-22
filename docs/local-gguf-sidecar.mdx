@@ -37,13 +37,15 @@ Every model in **Settings → System → Local models** is a Hugging Face reposi
 
 Multi-shard checkpoints are checked together by `modelReady(m)` before any review is dispatched, so a partial download never reaches a review.
 
+Every model in `models.json` names a Hugging Face commit (`revision`, 40 hex characters) and the SHA-256 of each file. Files download from that commit, and a file whose SHA-256 does not match is deleted and the download fails. A catalog entry without a commit or a checksum is refused. Runtime archives carry a SHA-256 per asset and are checked before they are unpacked. The CodeReviewer venv installs exact versions: `torch` from the PyTorch CPU index alone, the rest from PyPI alone. Files and runtimes already on disk are not checked again; delete them under `PR_SCORER_DATA` to download them again.
+
 ## GPU detection and CPU fallback
 
 The local-models manager installs a runtime when you download the first model that needs it. It tries the archives that `models.json` lists for your platform in order, keeps the first one that downloads and unpacks, and moves to the next only if that one fails. For `llama-server`, Windows x64, Linux x64 and Linux arm64 list a Vulkan build before a CPU build, macOS has one build each for Apple Silicon and Intel, and Windows arm64 has a CPU build only. `ggmlc laya` has one build each for Windows x64 (Vulkan), Linux x64 (Vulkan) and Apple Silicon (Metal) and no CPU-only build; on other platforms, pick a hosted decision model.
 
 ## Air-gapped operation
 
-Once a model and its runtime archive are on disk, a review with the default settings calls only the local model, your code host and any issue tracker you linked. If you turn on the Semgrep or Trivy analyzer for a repository, that tool also makes its own network requests, for example to download its rules or vulnerability database. Step 4 handles the two background requests: the update check and the Watchtower image poll in the default Compose file.
+Once a model and its runtime archive are on disk, a review with the default settings calls only the local model, your code host and any issue tracker you linked. If you turn on the Semgrep or Trivy analyzer for a repository, that tool also makes its own network requests, for example to download its rules or vulnerability database. Step 4 handles the two background requests: the update check and, with `autoupdate.yml`, the Watchtower image poll.
 
 <Steps>
 <Step>
@@ -56,7 +58,7 @@ Copy them into `PR_SCORER_DATA/models/<id>/` using the exact filenames declared 
 CodeOtter's `modelReady(m)` reports the model ready once every shard is present and matches the catalog checksum.
 </Step>
 <Step>
-Set `CODEOTTER_UPDATE_CHECK=0` and either remove the Watchtower service from your Compose file or pull images through an internal registry mirror.
+Set `CODEOTTER_UPDATE_CHECK=0` and either leave `autoupdate.yml` out of `COMPOSE_FILE` or pull images through an internal registry mirror.
 </Step>
 <Step>
 Run the review. The diff goes only to the local model, and the review goes back to your code host.

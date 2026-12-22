@@ -9,7 +9,7 @@ type Rec = Record<string, unknown>;
 
 test("audit log access", async (ctx) => {
   const home = mkdtempSync(join(tmpdir(), "codeotter-audit-gate-"));
-  Object.assign(process.env, { CODEOTTER_HOME: home, PATH: dirname(process.execPath), REPO: "acme/api", CODEOTTER_UPDATE_CHECK: "0", PB_URL: "http://pb.test" });
+  Object.assign(process.env, { CODEOTTER_HOME: home, PATH: dirname(process.execPath), REPO: "acme/api", CODEOTTER_UPDATE_CHECK: "0", PB_URL: "http://pb.test", PB_ADMIN_PASSWORD: "fixture" });
   delete process.env.PR_SCORER_RECOVERY;
   const users: Rec[] = [
     { id: "u1", name: "Olive", role: "owner" },

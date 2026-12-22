@@ -11,7 +11,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 test("MCP protocol, Streamable HTTP route, and Claude/Codex plugin manifests", async (ctx) => {
   const home = mkdtempSync(join(tmpdir(), "codeotter-mcp-"));
-  Object.assign(process.env, { CODEOTTER_HOME: home, PATH: dirname(process.execPath), REPO: "acme/api", CODEOTTER_UPDATE_CHECK: "0", PB_URL: "http://pb.test" });
+  Object.assign(process.env, { CODEOTTER_HOME: home, PATH: dirname(process.execPath), REPO: "acme/api", CODEOTTER_UPDATE_CHECK: "0", PB_URL: "http://pb.test", PB_ADMIN_PASSWORD: "fixture" });
   delete process.env.PR_SCORER_RECOVERY;
 
   const users: Rec[] = [

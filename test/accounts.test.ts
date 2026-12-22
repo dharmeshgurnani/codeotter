@@ -162,7 +162,7 @@ const port = await (async () => { const s = http.createServer(); const n = await
 
 const home = mkdtempSync(join(tmpdir(), "codeotter-accounts-"));
 const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(path|pb_.*|gh_.*|github_.*|forgejo_.*|gitea_.*|repo|app_url|pr_scorer.*|codeotter.*|port|typesafe.*|anthropic.*|openai.*|minimax.*)$/i.test(k)));
-Object.assign(env, { PATH: dirname(process.execPath), CODEOTTER_HOME: home, PR_SCORER_DATA: join(home, ".local"), PORT: String(port), PB_URL: `http://127.0.0.1:${pbPort}`, REPO: "acme/api", CODEOTTER_UPDATE_CHECK: "0" });
+Object.assign(env, { PATH: dirname(process.execPath), CODEOTTER_HOME: home, PR_SCORER_DATA: join(home, ".local"), PORT: String(port), PB_URL: `http://127.0.0.1:${pbPort}`, PB_ADMIN_PASSWORD: "fixture", REPO: "acme/api", CODEOTTER_UPDATE_CHECK: "0" });
 const guard = 'const f=globalThis.fetch;globalThis.fetch=(u,i)=>{const h=new URL(typeof u==="string"||u instanceof URL?u:u.url).hostname;return h==="127.0.0.1"||h==="localhost"?f(u,i):Promise.reject(new Error("network blocked in test: "+h));};';
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const child = spawn(process.execPath, ["--import", `data:text/javascript,${encodeURIComponent(guard)}`, join(root, "core", "server.ts")], { env, cwd: home, stdio: ["ignore", "pipe", "pipe"] });

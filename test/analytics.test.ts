@@ -13,7 +13,7 @@ type Report = { period: { value: number; options: { value: number }[] }; section
 test("analytics: metering, cost and the scoped report", async (ctx) => {
   const home = mkdtempSync(join(tmpdir(), "codeotter-analytics-"));
   const PB = "http://pb.test";
-  Object.assign(process.env, { CODEOTTER_HOME: home, PATH: dirname(process.execPath), REPO: "acme/api", CODEOTTER_UPDATE_CHECK: "0", PB_URL: PB });
+  Object.assign(process.env, { CODEOTTER_HOME: home, PATH: dirname(process.execPath), REPO: "acme/api", CODEOTTER_UPDATE_CHECK: "0", PB_URL: PB, PB_ADMIN_PASSWORD: "fixture" });
 
   const users = [{ id: "o1", role: "owner", name: "Owner" }, { id: "a1", role: "admin", name: "Admin" }, { id: "d1", role: "developer", name: "Dev" }];
   const tokens: Record<string, string> = { towner: "o1", tadmin: "a1", tdev: "d1" };
