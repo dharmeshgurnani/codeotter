@@ -78,7 +78,8 @@ The same prompts are available to coding agents through the [MCP server](/docs/m
 
 ## Team learnings and accepted fixes
 
-- **Dismiss & remember rule**: dismissing a finding stores a repository learning that is added to future language model and decision model prompts. A reply with `@codeotter remember <rule>` saves one too.
+- **Dismiss & remember rule**: dismissing a finding stores a repository learning that is added to future language model and decision model prompts, and is recorded in the audit log. Developers add learnings only by dismissing a finding of a stored review; owners and admins can word the rule. A reply with `@codeotter remember <rule>` saves one too.
+- **Post suggestion** on the review page posts the stored finding as an inline suggestion, as the review produced it.
 - **Accepted fixes**: when a re-review finds that the author applied an earlier CodeOtter suggestion, the fix is remembered, and later reviews look for the same kinds of problems. The 10 most recent are included in reviews; the list (up to 30) is editable.
 
 Both are managed in **Repository settings** (**Settings → Manage repositories → ⚙️**): the accepted fixes under Review, and the **Learnings** table below.

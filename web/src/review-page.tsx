@@ -454,6 +454,7 @@ export function ReviewPage({ forgeUrls = {}, org = "", pr, repo: repoHint, force
         body: JSON.stringify({
           prUrl: p.url,
           repo,
+          findingIdx: idx,
           file: f.file,
           title: f.title,
           detail: f.detail,

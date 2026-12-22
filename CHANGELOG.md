@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Tighter access checks.** Link previews of a review show the pull request only to accounts that can open it. Require SSO now also ends existing sessions and MCP tokens of accounts without an SSO identity. Developers add learnings only by dismissing a stored finding, and every added learning is audited. Inline suggestions are posted only from a stored review. The model avatar proxy needs an account, and the server-rendered fallback page lists only the viewer's repositories. Testing a git provider sends the saved token only to the saved server. CodeOtter edits only PR comments it posted itself, with the identity that posted them; Bitbucket Data Center now reports that identity too.
 - **The first terminal review links the GitHub repository, once.** When a review finishes and stdout is a terminal, `codeotter review` prints "CodeOtter is free and open source. Star it to follow releases: https://github.com/dharmeshgurnani/CodeOtter". It prints once per `CODEOTTER_HOME` (an empty `star-line-shown` file records it), never in CI, with `--json`, `--fail-on-gate` or `codeotter ci`, or in `codeotter mcp` output, and not at all with `CODEOTTER_HIDE_ATTRIBUTION=1`. Nothing is sent over the network ([CLI configuration](https://docs.codeotter.io/docs/cli#configuration), #264).
 
 ## 0.14.0 (2026-12-21)

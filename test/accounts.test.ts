@@ -153,7 +153,7 @@ const pbFake = http.createServer(async (req, res) => {
   if (p === "/api/collections/reviews/records") return send({ items: db.reviews.filter((r) => !f || r.pr.url === f[2]).map((r) => ({ id: r.pr.number, data: r })), totalPages: 1 });
   if (p === "/api/collections/settings/records" && req.method === "GET") return send({ items: f && f[2] in db.settings ? [{ id: f[2], key: f[2], value: db.settings[f[2]] }] : [] });
   if (p.startsWith("/api/collections/settings/records")) { db.settings[String(body.key)] = body.value; return send({}); }
-  if (p === "/api/collections/users") return send({ oauth2: { enabled: true, providers: [{ name: "github" }] } });
+  if (p === "/api/collections/users") return send({ oauth2: { enabled: true, providers: [{ name: "github", clientId: "gh-client", clientSecret: "gh-client-secret" }] } });
   send({ message: `fake pb: ${req.method} ${p}` }, 404);
 });
 const listen = (s: http.Server) => new Promise<number>((ok) => s.listen(0, "127.0.0.1", () => ok((s.address() as AddressInfo).port)));
@@ -217,13 +217,23 @@ try {
   assert.equal((await call("/api/tools", { token: "tdev", method: "POST", body: { prUrl: secret, tool: "describe" } })).status, 403);
   assert.equal((await call("/api/review-suggestions", { token: "tdev", method: "POST", body: { prUrl: secret } })).status, 403);
   assert.equal((await call("/api/learnings", { token: "tdev", method: "POST", body: { repo: "acme/secret", title: "x" } })).status, 403);
-  assert.equal((await call("/api/learnings", { token: "tdev", method: "POST", body: { repo: "acme/api", title: "noise" } })).status, 200);
-  assert.equal((await call(`/og.svg?pr=${encodeURIComponent(secret)}`, { token: "tdev" })).status, 403);
-  assert.equal((await call(`/og.svg?pr=${encodeURIComponent(mine)}`, { token: "tdev" })).status, 200);
-  ctx.diagnostic("reviews, re-reviews, triage, PR tools, suggestions, learnings and og image: 403 outside the developer's repositories");
+  assert.equal((await call("/api/learnings", { token: "tdev", method: "POST", body: { repo: "acme/api", title: "noise" } })).status, 403, "free-text rule");
+  assert.equal((await call("/api/learnings", { token: "tdev", method: "POST", body: { prUrl: mine, repo: "acme/api", findingIdx: 0, rule: "anything" } })).status, 403, "no such stored finding");
+  assert.equal((await call("/api/learnings", { token: "towner", method: "POST", body: { repo: "acme/api", title: "noise" } })).status, 200, "owners may word a rule");
+  const og = async (pr: string, token?: string) => { const r = await fetch(`${base}/og.svg?pr=${encodeURIComponent(pr)}`, { headers: token ? { cookie: `pr_auth=${token}` } : {} }); return [r.status, await r.text()] as const; };
+  const [secretStatus, secretSvg] = await og(secret, "tdev");
+  assert.equal(secretStatus, 200);
+  assert.ok(!secretSvg.includes("pr 2") && !secretSvg.includes("acme/secret"), "generic image outside the developer's repositories");
+  assert.ok((await og(mine, "tdev"))[1].includes("pr 1"));
+  assert.ok(!(await og(mine))[1].includes("pr 1"), "anonymous visitors get the generic image");
+  assert.equal((await call("/api/hf-avatar?owner=qwen")).status, 403, "avatar proxy needs an account");
+  ctx.diagnostic("reviews, re-reviews, triage, PR tools, suggestions and learnings: 403 outside the developer's repositories; developers add rules only from stored findings; og image is generic unless the viewer may see the repository");
 
   assert.deepEqual((await call<Board>("/api/reviews?org=", { token: "tadmin" })).json.repos, ["acme/api", "acme/secret", "other/tool"]);
   assert.equal((await call(`/api/triage?pr=${encodeURIComponent(secret)}`, { token: "tadmin" })).status, 200);
+  const onboardingStatus = await call<{ oauth: unknown }>("/api/onboarding", { token: "towner" });
+  assert.equal(onboardingStatus.status, 200);
+  assert.deepEqual(onboardingStatus.json.oauth, { enabled: true, providers: [{ name: "github", clientId: "gh-client" }] }, "no client secret in the onboarding status");
   assert.equal((await call("/api/settings/accounts", { token: "tadmin" })).status, 403);
   assert.equal((await call("/api/settings/accounts", { token: "tadmin", method: "POST", body: { invite: { login: "eve", provider: "github", role: "admin" } } })).status, 403);
   assert.deepEqual((await call("/api/reviews")).json, { error: "Sign in to continue", login: true });

@@ -94,7 +94,7 @@ test("http routes", async (ctx) => {
     const res = await app.request("/api/hf-avatar?owner=qwen");
     assert.equal(res.status, 302);
     assert.match(res.headers.get("location") ?? "", /cdn-avatars\.huggingface\.co/);
-    assert.equal(res.headers.get("cache-control"), "public, max-age=86400");
+    assert.equal(res.headers.get("cache-control"), "private, max-age=86400");
     const fav = await app.request("/favicon.svg");
     assert.equal(fav.status, 200);
     assert.equal(fav.headers.get("content-type"), "image/svg+xml; charset=utf-8");

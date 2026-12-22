@@ -1,7 +1,7 @@
 // Personal access tokens for MCP clients.
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { PB_URL, store } from "./store.ts";
-import { userView } from "./access.ts";
+import { ssoAllows, userView } from "./access.ts";
 import type { SessionUser } from "./access.ts";
 
 export interface McpToken { id: string; user: string; name: string; hash: string; hint: string; created: string; lastUsed?: string }
@@ -46,7 +46,7 @@ export async function mcpTokenUser(token: string): Promise<SessionUser | null> {
   let user: SessionUser;
   if (PB_URL) {
     const rec = (await store.users()).find((u) => u.id === hit.user);
-    if (!rec?.role) return null;
+    if (!rec?.role || !(await ssoAllows(rec.id))) return null;
     user = { ...userView(rec), token: "" };
   } else {
     user = { id: "", name: "Owner", email: "", role: "owner", avatar: "", token: "" };

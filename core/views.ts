@@ -1,7 +1,7 @@
 // Server-rendered pages and the home dashboard data.
 import { defaultRepo } from "./config.ts";
 import { store } from "./store.ts";
-import { openPrs, parsePrUrl, repoLabel, repos } from "./git.ts";
+import { openPrs, parsePrUrl, repoLabel } from "./git.ts";
 import { llmConfig } from "./models.ts";
 import { deriveSuggestionFromDetail } from "./engines.ts";
 import { seesAll, visibleRepos } from "./access.ts";
@@ -92,8 +92,9 @@ const page = (title: string, actions: string, body: string) =>
   `<!doctype html><html><head><meta charset=utf-8><meta name=viewport content="width=device-width"><title>${esc(title)}</title><style>${CSS}</style></head><body>${sidebar()}
 <section><div class="top"><span>${esc(title)}</span><span style="display:flex;gap:10px">${actions}</span></div><div class="wrap">${body}</div></section></body></html>`;
 
-export async function renderHome() {
-  const reviewed = await store.all();
+export async function renderHome(g: Viewer) {
+  const visible = await visibleRepos(g);
+  const reviewed = (await store.all()).filter((r) => visible.includes(repoOf(r.pr)));
   const done = new Set(reviewed.map((r) => r.pr.url));
   const rows = reviewed
     .map((r) => {
@@ -104,7 +105,7 @@ export async function renderHome() {
       <td><span class="pill ${vt}">${vl}</span><a class="act" href="/score?pr=${encodeURIComponent(r.pr.url)}">Review details</a></td></tr>`;
     })
     .join("");
-  const open = (await Promise.all((await repos()).map((r) => openPrs(r)))).flat()
+  const open = (await Promise.all(visible.map((r) => openPrs(r)))).flat()
     .filter((p) => !done.has(p.url))
     .map((p) => `<tr><td><a href="${p.url}">#${p.number}</a> ${esc(p.title)}</td><td>${esc(p.author.login)}</td><td>${p.changedFiles} files <span style="color:var(--ok)">+${p.additions}</span> <span style="color:var(--bad)">-${p.deletions}</span></td>
       <td><a class="act" href="/score?pr=${encodeURIComponent(p.url)}">Review</a></td></tr>`)

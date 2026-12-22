@@ -11,6 +11,7 @@ import { llmConfig, s1Config } from "../models.ts";
 import { reposChanged } from "../queue.ts";
 import { AZURE_ORG_RE, entraTenant, FORGE_CONNECTIONS, LOGIN_PROVIDERS, oauthProvider } from "../settings-pages.ts";
 import { audit, auditRepos, settingsChanges } from "../audit.ts";
+import { guardedFetch } from "../outbound.ts";
 import { errorMessage, gate, isRecord, jsonBody, own } from "./middleware.ts";
 import type { Env } from "./middleware.ts";
 
@@ -29,7 +30,7 @@ async function status(c: Context<Env>) {
     hasPb: !!PB_URL,
     primaryProvider: (await store.getSetting("primaryProvider")) || FORGE_IDS.find(forgeActive) || "github",
     forges: Object.fromEntries(Object.entries(FORGES).map(([id, f]) => [id, { url: f.url, configured: !!f.url && !!f.token }])),
-    oauth: o,
+    oauth: o ? { enabled: o.enabled, providers: o.providers.map((p) => ({ name: p.name, clientId: p.clientId || "" })) } : null,
     repos: rs,
     s1: { provider: s1.provider, model: s1.model, baseUrl: s1.baseUrl, hasKey: !!s1.apiKey },
     llm: { provider: llm.provider, model: llm.model, baseUrl: llm.baseUrl, hasKey: !!llm.apiKey },
@@ -54,7 +55,7 @@ onboarding.post("/test-provider", async (c) => {
   if (provider === "github") {
     try {
       if (body.token) {
-        const r = await fetch("https://api.github.com/user", { headers: { authorization: `token ${body.token}`, "user-agent": "CodeOtter" } });
+        const r = await guardedFetch("github", "GitHub", "https://api.github.com/user", { headers: { authorization: `token ${body.token}`, "user-agent": "CodeOtter" }, redirect: "error", signal: AbortSignal.timeout(10000) });
         if (!r.ok) throw new Error(`GitHub token verification failed (${r.status})`);
         const user: unknown = await r.json();
         return c.json({ ok: true, message: `Connected as @${isRecord(user) ? user.login : undefined}` });
@@ -69,7 +70,10 @@ onboarding.post("/test-provider", async (c) => {
   if (forge) {
     try {
       const f = forge;
-      const draft = { ...f, url: f.fixed ? f.url : forgeOrigin(body.url || f.url), token: String(body.token || f.token || ""),
+      const url = f.fixed ? f.url : forgeOrigin(body.url || f.url);
+      const token = String(body.token || "").trim() || (url === f.url ? f.token : "");
+      if (!token) throw new Error(`Enter a ${f.label} access token for this server`);
+      const draft = { ...f, url, token,
         ...(f.kind === "bitbucket" ? { user: String(body.user ?? f.user ?? "").trim() } : {}),
         ...(f.kind === "azure" ? { orgs: body.orgs !== undefined ? String(body.orgs).split(/[\s,]+/).filter(Boolean) : f.orgs } : {}) };
       if (!draft.url) throw new Error(`Please provide a ${f.label} server URL`);

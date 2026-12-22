@@ -6,7 +6,9 @@ export interface Limit {
   maxWaitMs: number;
 }
 export const DEFAULT_LIMIT: Limit = { minGapMs: 0, failures: 5, coolMs: 30_000, maxWaitMs: 60_000 };
-const LIMITS: Record<string, Partial<Limit>> = {};
+const LIMITS: Record<string, Partial<Limit>> = {
+  hf: { minGapMs: 250, failures: 3, maxWaitMs: 5_000 },
+};
 
 export type Outcome = "ok" | "fail" | "none" | number;
 

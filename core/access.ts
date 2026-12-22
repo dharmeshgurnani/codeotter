@@ -74,7 +74,7 @@ export async function currentUser(token: string | undefined): Promise<SessionUse
   if (!token || !PB_URL) return null;
   const r = await store.authRefresh(token);
   if (!r) return null;
-  if (!r.record.role) return null;
+  if (!r.record.role || !(await ssoAllows(r.record.id))) return null;
   return { ...userView(r.record), token: r.token };
 }
 const hasUsers = async () => (PB_URL ? (await store.users()).length > 0 : false);
@@ -92,6 +92,10 @@ export async function ssoRequired(): Promise<boolean> {
   const m = await store.authMethods();
   return !!m.oauth2?.enabled && m.oauth2.providers.some((p) => p.name === SSO_PB);
 }
+/** Under Require SSO, only accounts with an SSO identity keep access. */
+export async function ssoAllows(id: string): Promise<boolean> {
+  return !(await ssoRequired()) || (await store.identities(id)).includes(SSO_PB);
+}
 // </roles>
 // <visibility>
 export const seesAll = (g: Viewer) => g.role === "owner" || g.role === "admin";
@@ -107,8 +111,9 @@ const canSeeRepo = async (g: Viewer, repo: string) => seesAll(g) || (await visib
 export async function assertRepo(g: Viewer, repo: string) {
   if (!(await canSeeRepo(g, repo))) throw forbidden("Repository is not assigned to your account");
 }
-export async function developerBlocked(token: string | undefined, repo: string) {
-  const user = await currentUser(token);
-  return user?.role === "developer" && !(await canSeeRepo({ user, role: user.role }, repo));
+/** Whether the session may read stored review data for `repo`. */
+export async function canView(token: string | undefined, repo: string) {
+  const g = await gate(token, "review");
+  return g.ok && (await canSeeRepo(g, repo));
 }
 // </visibility>

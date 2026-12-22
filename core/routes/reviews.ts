@@ -7,8 +7,6 @@ import { PB_URL, store } from "../store.ts";
 import { openPrs, parsePrUrl, validPrUrl } from "../git.ts";
 import { llmConfig } from "../models.ts";
 import { getRepoLearnings, setRepoLearnings } from "../context.ts";
-import { deriveSuggestionFromDetail } from "../engines.ts";
-import type { Severity } from "../engines.ts";
 import type { InlineTarget } from "../review.ts";
 import { activeReviews, withoutTranscript, postInlineSuggestionsOnPr, resolvePr, score, startOrPollReview, triagePr } from "../review.ts";
 import { PR_TOOLS, runPrTool } from "../pr-tools.ts";
@@ -34,8 +32,6 @@ const parsed = (url: string | null) => {
   if (!p?.repo) throw new Error("Invalid pull request URL");
   return { repo: p.repo, number: p.number };
 };
-const SEVERITIES: readonly Severity[] = ["high", "medium", "low", "nit"];
-const severityOf = (v: unknown): Severity => SEVERITIES.find((x) => x === v) || "low";
 const shownTo = async <R extends Parameters<typeof forViewer>[0]>(g: Viewer, r: R): Promise<R> => (r ? forViewer(r, seesAll(g) ? null : await visibleRepos(g)) : r);
 type Dismissable = { review?: { findings?: { file?: string; title?: string; dismissed?: boolean }[] } };
 
@@ -71,51 +67,39 @@ reviews.post("/learnings", review, async (c) => {
   checkRepoScope(repo, requestOrg(c.req.query("org")));
   if (prUrl && repoOf({ url: prUrl }) !== repo) throw new Error("PR and repository mismatch");
   await assertRepo(g, repo);
+  const stored = prUrl && validPrUrl(prUrl) ? await store.get(prUrl).catch(() => null) : null;
+  const active = prUrl && validPrUrl(prUrl) ? activeReviews.get(prUrl)?.state || null : null;
+  const target = stored || active;
   const fileBit = String(body.file || "").trim();
   const titleBit = String(body.title || "").trim();
-  const detailBit = String(body.detail || "").trim().split("\n")[0].slice(0, 140);
-  const ruleText = String(
-    body.rule ||
-    (fileBit && titleBit
-      ? `[${fileBit}] Ignore pattern: ${titleBit}`
-      : titleBit
-        ? `Ignore pattern: ${titleBit}`
-        : fileBit && detailBit
-          ? `[${fileBit}] Ignore pattern: ${detailBit}`
-          : detailBit || "Ignore dismissed finding pattern"),
-  )
-    .trim()
-    .slice(0, 300);
+  const findings = target?.review?.findings || [];
+  const idx = body.findingIdx === undefined || body.findingIdx === null || body.findingIdx === "" ? -1 : Number(body.findingIdx);
+  const pickedIdx = Number.isInteger(idx) && findings[idx]
+    ? idx
+    : findings.findIndex((f) => !f.dismissed && (fileBit || titleBit) && (!fileBit || String(f.file || "") === fileBit) && (!titleBit || String(f.title || "") === titleBit));
+  const finding = pickedIdx >= 0 ? findings[pickedIdx] : null;
+  if (!seesAll(g) && !finding) throw Object.assign(new Error("Dismiss a finding from a stored review to add a rule"), { status: 403 });
+  const fromFinding = (f: { file?: string; title?: string; detail?: string }) => {
+    const detail = String(f.detail || "").trim().split("\n")[0].slice(0, 140);
+    const label = String(f.title || "").trim() || detail;
+    return f.file ? `[${f.file}] Ignore pattern: ${label}` : label ? `Ignore pattern: ${label}` : "Ignore dismissed finding pattern";
+  };
+  const ruleText = String((seesAll(g) && body.rule) || fromFinding(finding || { file: fileBit, title: titleBit, detail: String(body.detail || "") })).trim().slice(0, 300);
   const prev = await getRepoLearnings(repo);
   const learnings = await setRepoLearnings(repo, [...prev, ruleText]);
+  await audit(null, "rule.update", repo, { action: "add", rule: ruleText, source: finding ? "finding" : "text", ...(prUrl ? { pr: prUrl } : {}) }, orgOfRepo(repo));
   if (prUrl && validPrUrl(prUrl)) await recordOutcome("dismissed", prUrl, repo);
   let updatedReview = null;
-  if (prUrl && validPrUrl(prUrl)) {
-    const stored = await store.get(prUrl).catch(() => null);
-    const active = activeReviews.get(prUrl)?.state || null;
-    const target = stored || active;
-    if (target) {
-      const markDismissed = <R extends Dismissable>(rObj: R): R => {
-        if (!rObj?.review?.findings) return rObj;
-        let matched = false;
-        const nextFindings = rObj.review.findings.map((f) => {
-          if (!matched && !f.dismissed) {
-            const sameFile = !fileBit || String(f.file || "") === fileBit;
-            const sameTitle = !titleBit || String(f.title || "") === titleBit;
-            if (sameFile && sameTitle) {
-              matched = true;
-              return { ...f, dismissed: true };
-            }
-          }
-          return f;
-        });
-        return { ...rObj, learnings, review: { ...rObj.review, findings: nextFindings } };
-      };
-      updatedReview = markDismissed(target);
-      if (stored) await store.put(updatedReview);
-      const live = activeReviews.get(prUrl);
-      if (live) live.state = markDismissed(live.state);
-    }
+  if (target && pickedIdx >= 0) {
+    const markDismissed = <R extends Dismissable>(rObj: R): R => {
+      if (!rObj?.review?.findings) return rObj;
+      const nextFindings = rObj.review.findings.map((f, i) => (i === pickedIdx ? { ...f, dismissed: true } : f));
+      return { ...rObj, learnings, review: { ...rObj.review, findings: nextFindings } };
+    };
+    updatedReview = markDismissed(target);
+    if (stored) await store.put(updatedReview);
+    const live = activeReviews.get(prUrl);
+    if (live) live.state = markDismissed(live.state);
   }
   return c.json({ ok: true, learnings, review: updatedReview && (await shownTo(g, updatedReview)) });
 });
@@ -141,46 +125,12 @@ reviews.post("/review-suggestions", review, async (c) => {
   checkRepoScope(repo, requestOrg(c.req.query("org")));
   if (repoOf({ url: prUrl }) !== repo) throw new Error("PR and repository mismatch");
   await assertRepo(c.get("viewer"), repo);
-  const prNum = parsed(prUrl).number;
   const stored = await store.get(prUrl).catch(() => null);
-  const active = activeReviews.get(prUrl)?.state || null;
-  let target: InlineTarget | null = stored || active;
-  if (!target) {
-    target = {
-      pr: { url: prUrl, number: prNum },
-      headSha: String(body.headSha || ""),
-      review: {
-        findings: body.file
-          ? [
-              {
-                file: String(body.file || ""),
-                line: Number(body.line) || 0,
-                severity: severityOf(body.severity),
-                title: String(body.title || ""),
-                detail: String(body.detail || ""),
-                suggestion: String(body.suggestion || ""),
-              },
-            ]
-          : [],
-      },
-    };
-  } else if (body.findingIdx !== undefined && body.findingIdx !== null) {
-    const idx = Number(body.findingIdx);
-    if (Array.isArray(target.review?.findings) && target.review.findings[idx]) {
-      const existingF = target.review.findings[idx];
-      target.review.findings[idx] = deriveSuggestionFromDetail(
-        {
-          ...existingF,
-          ...(body.line ? { line: Number(body.line) } : {}),
-          ...(body.suggestion !== undefined ? { suggestion: String(body.suggestion) } : {}),
-        },
-        "",
-      );
-    }
-  }
-  const resInfo = await postInlineSuggestionsOnPr(target, repo, {
-    findingIdx: body.findingIdx !== undefined && body.findingIdx !== null ? Number(body.findingIdx) : null,
-  });
+  const target: InlineTarget | null = stored || activeReviews.get(prUrl)?.state || null;
+  if (!target) throw new Error("No review stored for this pull request");
+  const findingIdx = body.findingIdx === undefined || body.findingIdx === null || body.findingIdx === "" ? NaN : Number(body.findingIdx);
+  if (!Number.isInteger(findingIdx) || !target.review?.findings?.[findingIdx]) throw new Error("Unknown finding");
+  const resInfo = await postInlineSuggestionsOnPr(target, repo, { findingIdx });
   if (resInfo.posted > 0) await recordOutcome("posted", prUrl, repo, resInfo.posted);
   if (resInfo.posted > 0) await audit(null, "review.post", prUrl, { posted: [`inline suggestions (${resInfo.posted})`] }, orgOfRepo(repo));
   if (stored && resInfo.posted > 0) {
