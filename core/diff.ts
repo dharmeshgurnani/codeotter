@@ -295,10 +295,13 @@ export function splitHunks(diff: string, maxHunks = 40, maxChars = 2000): Hunk[]
   const push = () => { if (cur && cur.diff.trim()) out.push(cur); cur = null; };
   for (const line of diff.split("\n")) {
     if (line.startsWith("diff --git")) { push(); file = (line.match(/ b\/(.+)$/) || [])[1] || file; continue; }
-    if (line.startsWith("+++ ")) { const target = line.slice(4).replace(/^b\//, ""); if (target !== "/dev/null") file = target || file; continue; }
-    if (line.startsWith("--- ") || line.startsWith("index ") || line.startsWith("new file") || line.startsWith("deleted file") || line.startsWith("similarity") || line.startsWith("rename ")) continue;
     if (line.startsWith("@@")) { push(); cur = { file, header: line, diff: "" }; continue; }
-    if (cur && cur.diff.length < maxChars) cur.diff += line + "\n";
+    if (!cur) {
+      if (line.startsWith("+++ ")) { const target = line.slice(4).replace(/^b\//, ""); if (target !== "/dev/null") file = target || file; continue; }
+      if (line.startsWith("--- ") || line.startsWith("index ") || line.startsWith("new file") || line.startsWith("deleted file") || line.startsWith("similarity") || line.startsWith("rename ")) continue;
+      continue;
+    }
+    if (cur.diff.length < maxChars) cur.diff += line + "\n";
   }
   push();
   return out.filter((h) => !/\.(lock|min\.js|map|snap)$/.test(h.file)).sort((a, b) => b.diff.length - a.diff.length).slice(0, maxHunks);
