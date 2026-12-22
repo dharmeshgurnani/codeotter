@@ -73,22 +73,32 @@ async function diskUse(dir: string): Promise<number> {
   return sizes.reduce((a, b) => a + b, 0);
 }
 const using = new Map<string, number>();
+const reserved = new Map<string, number>();
+const reservedBytes = () => [...reserved.values()].reduce((a, b) => a + b, 0);
 async function drop(name: string): Promise<void> {
   ready.delete(name);
   await rm(join(CLONES_DIR, name), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
 }
-export async function pruneClones(): Promise<void> {
-  const names = (await readdir(CLONES_DIR).catch((): string[] => [])).filter((n) => CLONE_NAME.test(n));
+export async function pruneClones(): Promise<number> {
+  const names = (await readdir(CLONES_DIR).catch((): string[] => [])).filter((n) => CLONE_NAME.test(n) && !reserved.has(n));
   const clones = await Promise.all(names.map(async (name) => {
     const dir = join(CLONES_DIR, name);
     return { name, used: await stat(dir).then((s) => s.mtimeMs, () => 0), bytes: await diskUse(dir) };
   }));
   let total = clones.reduce((n, c) => n + c.bytes, 0);
   for (const c of clones.sort((a, b) => a.used - b.used)) {
-    if (using.has(c.name) || (Date.now() - c.used <= CLONE_LIMITS.idleMs && total <= CLONE_LIMITS.totalBytes)) continue;
+    if (using.has(c.name) || (Date.now() - c.used <= CLONE_LIMITS.idleMs && total + reservedBytes() <= CLONE_LIMITS.totalBytes)) continue;
     await drop(c.name);
     total -= c.bytes;
   }
+  return total;
+}
+async function reserve(name: string): Promise<void> {
+  reserved.set(name, CLONE_LIMITS.repoBytes);
+  const used = await pruneClones().catch((e: unknown) => { reserved.delete(name); throw e; });
+  if (used + reservedBytes() <= CLONE_LIMITS.totalBytes) return;
+  reserved.delete(name);
+  throw new Error(`No room for another clone within the ${Math.round(CLONE_LIMITS.totalBytes / 1e6)} MB total`);
 }
 if (IS_SERVER) {
   void pruneClones();
@@ -148,7 +158,7 @@ function openClone(src: GitFetch, service: CloneService, name: string): Promise<
   if (no && Date.now() < no.until) return Promise.reject(new Error(no.error));
   let p = fetching.get(name);
   if (!p) {
-    p = refresh(src, service, name).then(async (sha) => {
+    p = reserve(name).then(() => refresh(src, service, name).finally(() => reserved.delete(name))).then(async (sha) => {
       refused.delete(name);
       ready.set(name, { sha, at: Date.now() });
       await pruneClones();
