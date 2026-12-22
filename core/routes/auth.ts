@@ -86,6 +86,12 @@ auth.get("/auth/callback", async (c) => {
   const who = () => signedIn?.meta?.username || signedIn?.record.email || "";
   try {
     signedIn = await store.authWithOAuth2({ provider: flow.provider, code, codeVerifier: flow.codeVerifier, redirectURL: `${APP_URL}/auth/callback` });
+    if (flow.provider !== SSO_PB && (await ssoRequired())) {
+      const refused = signedIn.record;
+      if (!refused.role) await store.deleteUser(refused.id).catch((e) => console.error(`Could not delete account ${refused.id}: ${e.message}`));
+      await audit({ id: "anonymous", name: who() || "anonymous" }, "signin.refused", who(), { provider: flow.provider, reason: "SSO required" });
+      return fail("Sign in with SSO");
+    }
     let entraEmail = "";
     if (flow.provider === "microsoft") {
       const p = (await store.getOAuth()).providers.find((x) => x.name === "microsoft");

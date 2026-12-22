@@ -20,7 +20,7 @@ The first sign-in becomes the owner. Every later account needs an invite: **Sett
 - A sign-in that matches no invite is refused ("Not invited: ask an owner for an invite") and its account is deleted.
 - Pending invites are rows marked **Pending** with a Remove button. A developer row's gear sets its repositories; owners and admins see all.
 
-Access is enforced server-side: a developer's board, home, organization switcher and triage list hold only assigned repositories, and any request naming another repository or pull request returns `403`. Background jobs (auto-review, triage, comment commands) are not affected.
+Access is enforced server-side: a developer's board, home, organization switcher and triage list hold only assigned repositories, and any request naming another repository or pull request returns `403`. Link previews (the page title and `/og.svg` image of a review) show the pull request only to accounts that can open it; anyone else gets the generic CodeOtter preview. Background jobs (auto-review, triage, comment commands) are not affected.
 
 <Callout type="warn" title="Recovery and file-storage mode">
   If you are locked out, restart with `PR_SCORER_RECOVERY=1`, fix the sign-in, then unset it: while it is set, anyone
@@ -35,7 +35,7 @@ Access is enforced server-side: a developer's board, home, organization switcher
 SSO invites match a verified email (both PocketBase's and the identity provider's `email_verified`) in an allowed domain. With no allowed domains, no SSO email matches. Two switches control who gets in:
 
 - **Auto-admit** (off by default) lets users of the allowed domains in as developers with no repositories, without an invite.
-- **Require SSO** hides and refuses the other sign-in providers. An owner signs in another way with `PR_SCORER_RECOVERY=1`.
+- **Require SSO** hides and refuses the other sign-in providers. Sessions and [MCP access tokens](/docs/mcp#create-an-access-token) of accounts with no SSO identity stop working while it is on. An owner signs in another way with `PR_SCORER_RECOVERY=1`.
 
 The issuer cannot change while accounts are linked to it, and an account that also signs in another way is reached through SSO only with an allowed-domain email. SSO uses PocketBase's `oidc2` provider, so Forgejo keeps `oidc`.
 
@@ -46,6 +46,7 @@ Owners read an append-only record under **Settings → Workspace → Audit log**
 - sign-ins and refusals, account role and repository-access changes, and invites;
 - settings saves (the page and the fields sent; passwords, tokens, keys and secrets are stored as `••••`), model, git and auth provider changes, webhook secrets, and repositories onboarded or removed;
 - reviews posted to pull requests (by account, comment author or `auto`), and comment commands, including `/fix` and replies under inline comments;
+- team learnings added by dismissing a finding (`rule.update`);
 - Issue trackers saves, analyzer downloads and deletes, and local model downloads, switches and deletes;
 - [MCP access tokens](/docs/mcp#create-an-access-token) created and revoked (never the token itself).
 

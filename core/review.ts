@@ -2,7 +2,7 @@
 import { APP_URL, attribution, REPO_RE } from "./config.ts";
 import { PROVIDERS } from "./providers.ts";
 import { store } from "./store.ts";
-import { createPrComment, forgeOf, ghAsApp, ghAsync, isForgeRepo, parsePrUrl, prFetchSource, prUrlFor, readPr, repos, validPrUrl } from "./git.ts";
+import { createPrComment, forgeOf, ghAsApp, ghAsync, githubCommenter, isForgeRepo, parsePrUrl, prFetchSource, prUrlFor, readPr, repos, validPrUrl } from "./git.ts";
 import { CHECKS_CONTEXT, checksFailed, checksFinished, checksStarted, keptOverrides, postCommitStatus, SHA_RE } from "./merge-checks.ts";
 import type { CheckOverride, StatusState } from "./merge-checks.ts";
 import { llmConfig, metered, newUsage, s1Config } from "./models.ts";
@@ -760,8 +760,9 @@ export async function postInlineSuggestionsOnPr(r: InlineTarget, repo = repoOf(r
 
 export async function syncPrComments(r: CommentTarget, repo = repoOf(r.pr), { postScores = false, postReview = false, postInlineSuggestions = false, resolveFixed = [], triage = null, extra = [] }: { postScores?: boolean; postReview?: boolean; postInlineSuggestions?: boolean; resolveFixed?: Finding[]; triage?: TriageResult | null; extra?: [string, string, string][] } = {}): Promise<string[]> {
   if (!postScores && !postReview && !postInlineSuggestions && !resolveFixed.length && !triage && !extra.length) return [];
-  const commentAuthor = isForgeRepo(repo) ? await forgeOf(repo).me(repo) : null;
-  let existingComments: { id?: number | string; body?: unknown; user?: { id?: unknown } | null }[] = [];
+  const forgeAuthor = isForgeRepo(repo) ? await forgeOf(repo).me(repo) : null;
+  const github = isForgeRepo(repo) ? null : await githubCommenter(repo).catch(() => null);
+  let existingComments: { id?: number | string; body?: unknown; user?: { id?: unknown; login?: unknown } | null }[] = [];
   try {
     const raw = isForgeRepo(repo) ? JSON.stringify(await forgeOf(repo).comments(repo, r.pr.number)) : await ghAsync(["api", "--paginate", "--slurp", `repos/${repo}/issues/${r.pr.number}/comments?per_page=100`]).then((s) => JSON.stringify(JSON.parse(s).flat()));
     const parsed: unknown = JSON.parse(raw);
@@ -769,15 +770,19 @@ export async function syncPrComments(r: CommentTarget, repo = repoOf(r.pr), { po
   } catch (e) { if (isForgeRepo(repo)) throw e; }
 
   const upsert = async (marker: string, body: string, label: string): Promise<string> => {
-    const existing = existingComments.find((c) => typeof c?.body === "string" && c.body.includes(marker) && (!commentAuthor || c.user?.id === commentAuthor.id));
+    const mine = (c: (typeof existingComments)[number]) => isForgeRepo(repo)
+      ? !!forgeAuthor && forgeAuthor.id !== undefined && forgeAuthor.id !== "" && String(c.user?.id ?? "") === String(forgeAuthor.id)
+      : !!github && typeof c.user?.login === "string" && c.user.login.toLowerCase() === github.login.toLowerCase();
+    const existing = existingComments.find((c) => typeof c?.body === "string" && c.body.includes(marker) && mine(c));
     if (existing?.id) {
       if (isForgeRepo(repo)) {
         await forgeOf(repo).editComment(repo, r.pr.number, existing.id, body);
         return `${label} (updated)`;
       }
-      const patch = ["api", "--method", "PATCH", `repos/${repo}/issues/comments/${existing.id}`, "-f", `body=${body}`];
-      await ghAsApp(repo, patch).catch(() => ghAsync(patch));
-      return `${label} (updated)`;
+      if (github) {
+        await github.gh(["api", "--method", "PATCH", `repos/${repo}/issues/comments/${Number(existing.id)}`, "-f", `body=${body}`]);
+        return `${label} (updated)`;
+      }
     }
     await createPrComment(r.pr.url, repo, r.pr.number, body);
     return label;

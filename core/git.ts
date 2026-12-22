@@ -188,6 +188,27 @@ export async function appInstallationToken(target: string): Promise<string> {
   return token;
 }
 
+const appLogins = new Map<string, string>();
+/** The GitHub login that posts CodeOtter's comments on `repo`, and a gh runner bound to that same identity. */
+export async function githubCommenter(repo: string): Promise<{ login: string; gh: (args: string[]) => Promise<string> } | null> {
+  const token = await appInstallationToken(repo).catch(() => "");
+  if (token) {
+    const app = (await store.getSetting("githubApp")) as (GitHubAppConfig & { slug?: string }) | null | undefined;
+    if (!app?.id || !app.pem) return null;
+    let slug = app.slug || appLogins.get(String(app.id)) || "";
+    if (!slug) {
+      const res = await guardedFetch("github", "GitHub", "https://api.github.com/app", { headers: appHeaders(createGitHubAppJwt(app.id, app.pem)), redirect: "error", signal: AbortSignal.timeout(10000) });
+      const body: unknown = res.ok ? await res.json() : null;
+      slug = body && typeof body === "object" && "slug" in body && typeof body.slug === "string" ? body.slug : "";
+      if (!slug) return null;
+      appLogins.set(String(app.id), slug);
+    }
+    return { login: `${slug}[bot]`, gh: (args) => runGh(args, { ...process.env, GH_TOKEN: token, GITHUB_TOKEN: token }) };
+  }
+  const user: unknown = JSON.parse(await ghAsync("api", "user"));
+  const login = user && typeof user === "object" && "login" in user && typeof user.login === "string" ? user.login : "";
+  return login ? { login, gh: (args) => ghAsync(args) } : null;
+}
 export async function appApi(repo: string, method: "GET" | "POST" | "PATCH", path: string, body?: unknown): Promise<unknown> {
   if (isForgeRepo(repo) || !REPO_RE.test(repo)) throw new Error(`Not a GitHub repository: ${repo}`);
   const token = await appInstallationToken(repo);

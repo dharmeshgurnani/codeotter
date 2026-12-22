@@ -184,6 +184,14 @@ test("git server adapters", async (ctx) => {
       assert.equal(await dc.issue("bitbucketdc~PROJ/app", 3), null, "issues live in Jira");
       ctx.diagnostic("Bitbucket Data Center: anchored comments, versioned edits, build status, direct grants for commands");
 
+      reset([
+        ["GET", "https://bb.corp/plugins/servlet/applinks/whoami", () => new Response("ci-bot\n", { headers: { "content-type": "text/plain" } })],
+        ["GET", "https://bb.corp/rest/api/latest/users/ci-bot", () => ({ id: 77, slug: "ci-bot", name: "ci-bot" })],
+      ]);
+      assert.deepEqual(await dc.me("bitbucketdc~PROJ/app"), { id: 77, login: "ci-bot" });
+      assert.ok(sent.every((s) => s.auth === "Bearer dc" && s.redirect === "manual"));
+      ctx.diagnostic("Bitbucket Data Center: me() names the token's account");
+
       const hooks: Body[] = [];
       reset([
         ["GET", `${API}/webhooks`, () => ({ values: hooks, isLastPage: true })],

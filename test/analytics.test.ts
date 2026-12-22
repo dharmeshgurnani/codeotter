@@ -150,7 +150,7 @@ test("analytics: metering, cost and the scoped report", async (ctx) => {
   ctx.diagnostic("a developer sees only assigned repositories; signed-out requests are refused");
 
   {
-    const res = await app.request("/api/learnings?org=acme", { method: "POST", headers: { cookie: "pr_auth=tdev", "content-type": "application/json" }, body: JSON.stringify({ prUrl: "https://github.com/acme/api/pull/1", file: "a.ts", title: "noise" }) });
+    const res = await app.request("/api/learnings?org=acme", { method: "POST", headers: { cookie: "pr_auth=towner", "content-type": "application/json" }, body: JSON.stringify({ prUrl: "https://github.com/acme/api/pull/1", file: "a.ts", title: "noise" }) });
     assert.equal(res.status, 200);
     const last = events.at(-1) as Json;
     assert.equal(last.kind, "dismissed");

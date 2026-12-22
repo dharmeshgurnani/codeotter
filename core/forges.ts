@@ -916,7 +916,13 @@ function bitbucketdc(id: string, f: AuthedConfig): Forge {
     },
     parseRepo(rest) { const m = rest.match(/^projects\/([\w][\w.-]*)\/repos\/([\w][\w.-]*)(?:\/.*)?$/); return m ? `${m[1]}/${m[2]}` : /^[\w][\w.-]*\/[\w][\w.-]*$/.test(rest) ? rest : null; },
     async test() { await api("repos?limit=1"); return `Connected to ${f.label}`; },
-    me: async () => null,
+    async me() {
+      if (!f.url || !f.token) return null;
+      const name = String(await http(f, `${f.url}/plugins/servlet/applinks/whoami`, { as: "text", what: "whoami" }) || "").trim();
+      if (!name) return null;
+      const u = await api<DcUser | null>(`users/${enc(name)}`);
+      return u?.id !== undefined ? { id: u.id, login: login(u) } : null;
+    },
     listRepos: async () => (await list<DcRepoRef>("repos")).filter((x) => x.project?.type !== "PERSONAL").map((x) => `${id}~${nativeOf(x)}`),
     repoExists: (repo) => api(r(repo)).then(() => true),
     async pr(repo, n) {

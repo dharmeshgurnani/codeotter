@@ -107,6 +107,7 @@ globalThis.fetch = async (input, init) => {
   if (path === "collections/users" && method === "GET") return send({ oauth2: db.oauth });
   if (path === "collections/users" && method === "PATCH") { db.oauth = body.oauth2; return send({}); }
   if (path === "collections/users/auth-methods") return send({ oauth2: { enabled: db.oauth.enabled, providers: db.oauth.providers.map((p) => ({ name: p.name, displayName: p.displayName, state: "st", codeVerifier: "cv", authURL: `${p.authURL}?redirect_uri=` })) } });
+  if (path === "collections/users/auth-refresh") return send({ token: "towner", record: { id: "o", role: "owner", name: "olive" } });
   if (path === "collections/users/records") return send({ items: [{ id: "o", role: "owner" }], totalPages: 1 });
   if (path === "collections/_externalAuths/records") return send({ items: db.identities.filter((i) => !filter || i[filter[1] as "provider"] === filter[2]), totalPages: 1 });
   if (path === "collections/settings/records" && method === "GET") return send({ items: filter && filter[2] in db.settings ? [{ id: filter[2], key: filter[2], value: db.settings[filter[2]] }] : [] });
@@ -188,10 +189,19 @@ ctx.diagnostic("SSO invites are emails in an allowed domain");
   const start = await app.request("/api/auth/start?provider=sso");
   assert.equal(start.status, 200);
   assert.match(((await start.json()) as { url: string }).url, /^https:\/\/idp\.acme\.test\/oauth2\/v1\/authorize\?redirect_uri=/);
+  const me = async () => ((await (await app.request("/api/me", { headers: { cookie: "pr_auth=towner" } })).json()) as { user: { id: string } | null }).user;
+  const { createMcpToken, mcpTokenUser } = await import("../core/mcp-tokens.ts");
+  const { token } = await createMcpToken({ id: "o", name: "olive", email: "", role: "owner", avatar: "", token: "" }, "laptop");
+  assert.equal(await me(), null, "a session without an SSO identity stops working");
+  assert.equal(await mcpTokenUser(token), null, "and so does its MCP token");
+  db.identities.push({ provider: "oidc2", recordRef: "o" });
+  assert.equal((await me())?.id, "o");
+  assert.equal((await mcpTokenUser(token))?.id, "o");
+  db.identities.pop();
   await save({}, false);
   assert.equal(db.oauth.providers.some((p) => p.name === "oidc2"), false, "turning SSO off removes its client");
   assert.deepEqual(db.settings.sso, { issuer: ISSUER, domains: ["acme.com", "acme.io"], autoAdmit: false, require: false }, "and Require SSO with it");
   assert.deepEqual((await login()).providers.map((p) => p.id), ["github", "forgejo"]);
 }
-ctx.diagnostic("the login page shows the SSO button; Require SSO hides and refuses the other providers");
+ctx.diagnostic("the login page shows the SSO button; Require SSO hides and refuses the other providers, and ends sessions and MCP tokens of accounts without an SSO identity");
 });
