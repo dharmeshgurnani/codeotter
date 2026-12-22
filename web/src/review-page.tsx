@@ -417,7 +417,7 @@ export function ReviewPage({ forgeUrls = {}, org = "", pr, repo: repoHint, force
       {entries.length ? <div className="rounded-[10px] border border-border bg-[#0d1117] p-5"><AgentTranscript entries={entries} running={false} /></div> : null}
     </div>
   );
-  if (!r) return <ReviewSkeleton note="Loading pull request metadata…" />;
+  if (!r) return <ReviewSkeleton />;
 
   const { pr: p, blast: b, review: v0, pending } = r;
   const v = { ...v0, findings: Array.isArray(v0.findings) ? v0.findings : [], walkthrough: Array.isArray(v0.walkthrough) ? v0.walkthrough.filter((w) => w && typeof w.file === "string") : [], scores: Object.assign({ quality: 0, correctness_risk: 0, test_coverage: 0, readability: 0, pr_hygiene: 0 }, v0.scores ?? {}) };
