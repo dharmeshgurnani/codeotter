@@ -508,6 +508,7 @@ export async function judge(pr: PullRequest, diff: string, c: LlmConfig, r: Revi
     let findings: Finding[] = listOf(out.findings).slice(0, 20).map((f) => { const d = deriveSuggestionFromDetail(f, reviewed); delete d.rule; const rule = ruleOf(f); return rule ? { ...d, rule } : d; });
     if (r.profile === "chill" && !perHunk) findings = findings.filter((f) => f.severity === "high" || f.severity === "medium");
     findings = findings.map(({ analyzer, ...f }) => (analyzer && analyzers.some((a) => a.analyzer === analyzer && a.file === f.file) ? { ...f, analyzer } : f));
+    if (!perHunk) findings = findings.slice(0, r.maxFindings);
     return {
       summary: str(out.summary, 2500),
       verdict: isVerdict(out.verdict) ? out.verdict : "comment",
