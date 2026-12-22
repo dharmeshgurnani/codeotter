@@ -767,7 +767,11 @@ export async function syncPrComments(r: CommentTarget, repo = repoOf(r.pr), { po
     const raw = isForgeRepo(repo) ? JSON.stringify(await forgeOf(repo).comments(repo, r.pr.number)) : await ghAsync(["api", "--paginate", "--slurp", `repos/${repo}/issues/${r.pr.number}/comments?per_page=100`]).then((s) => JSON.stringify(JSON.parse(s).flat()));
     const parsed: unknown = JSON.parse(raw);
     if (Array.isArray(parsed)) existingComments = parsed as typeof existingComments;
-  } catch (e) { if (isForgeRepo(repo)) throw e; }
+  } catch (e) {
+    if (isForgeRepo(repo)) throw e;
+    r.commentError = [r.commentError, `Listing PR comments: ${(e as Error).message}`].filter(Boolean).join("; ");
+    return [];
+  }
 
   const upsert = async (marker: string, body: string, label: string): Promise<string> => {
     const mine = (c: (typeof existingComments)[number]) => isForgeRepo(repo)
