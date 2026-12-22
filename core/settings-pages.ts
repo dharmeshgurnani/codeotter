@@ -12,7 +12,6 @@ import { repoRules, ruleAction } from "./learned.ts";
 import type { RuleAction, RuleRow } from "./learned.ts";
 import { TRIAGE_STOP, triageConfig } from "./review.ts";
 import { actionSecret, describeDelivery, forwarderStatus, LOCAL_APP_URL, reposChanged, syncForwarders, webhookUrl } from "./queue.ts";
-import { repoOf } from "./views.ts";
 import { clearTicketCache, GITHUB_GRAPHQL, githubProjects, jiraBase, LINEAR_API, testGithubProjects, testJira, testLinear, trackerKeys, trackerSettings } from "./trackers.ts";
 import { accessQueue, allowed, effectiveRole, emailDomainAllowed, isEmailDomain, isRole, onboardedRepo, ROLES, SSO_PB, userView } from "./access.ts";
 import { auditPage, auditRepos } from "./audit.ts";
@@ -189,7 +188,7 @@ export const FORGE_CONNECTIONS: Record<string, ForgeConnection> = Object.fromEnt
       const nextUrl = forgeOrigin(v.url);
       if (nextUrl && Object.entries(FORGES).some(([other, value]) => other !== id && value.url === nextUrl)) throw new Error("Each provider must use a separate server origin");
       if (nextUrl !== f.url) {
-        const linked = (await repos()).some((r) => forgeId(r) === id) || (await store.all()).some((r) => forgeId(repoOf(r.pr)) === id);
+        const linked = (await repos()).some((r) => forgeId(r) === id) || await store.hasReviewUnder("repo", `${id}~`) || (!!f.url && await store.hasReviewUnder("url", `${f.url}/`));
         const oauth = PB_URL && !!f.pb && ((await store.getOAuth()).providers.some((p) => p.name === f.pb) || await store.hasForgeIdentities(f.pb));
         if (linked || oauth) throw new Error(`Cannot change the ${f.label} server while repositories, reviews, or OAuth identities are linked`);
       }

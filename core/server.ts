@@ -65,7 +65,7 @@ for (const [id, f] of Object.entries(FORGES)) {
   if (f.fixed) continue;
   const previous = await store.getSetting(`${id}Origin`);
   if (previous && previous !== f.url) {
-    const linked = (await repos()).some((r) => forgeId(r) === id) || (await store.all()).some((r) => r.pr?.url?.startsWith(`${previous}/`));
+    const linked = (await repos()).some((r) => forgeId(r) === id) || await store.hasReviewUnder("url", `${previous}/`);
     if (linked || (PB_URL && !!f.pb && ((await store.getOAuth()).providers.some((p) => p.name === f.pb) || await store.hasForgeIdentities(f.pb)))) throw new Error(`${f.label} origin changed while repositories or OAuth identities are linked`);
   }
   if (f.url && previous !== f.url) await store.setSetting(`${id}Origin`, f.url);
