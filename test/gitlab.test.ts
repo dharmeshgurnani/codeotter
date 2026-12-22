@@ -104,24 +104,34 @@ test("GitLab adapter and webhooks", async (ctx) => {
 
     {
       const refs = { base_sha: "1".repeat(40), start_sha: "2".repeat(40), head_sha: head };
+      const diffs = ["GET", `${P}/merge_requests/7/diffs`, () => [
+        { old_path: "src/a.ts", new_path: "src/a.ts", diff: "@@ -10,4 +10,5 @@ fn\n ten\n-old\n+eleven\n+twelve\n thirteen\n" },
+        { old_path: "src/old.ts", new_path: "src/b.ts", renamed_file: true, diff: "@@ -1,2 +1,2 @@\n-a\n+b\n c\n" },
+      ]] satisfies Route;
       reset([
+        diffs,
         ["GET", `${P}/merge_requests/7`, () => ({ iid: 7, diff_refs: refs })],
         ["POST", `${P}/merge_requests/7/discussions`, (_u, b) => (b.position?.new_line === 99 ? new Response("{\"message\":\"line_code can't be blank\"}", { status: 400 }) : { id: "d1" })],
       ]);
       const one = { path: "src/a.ts", line: 12, startLine: 10, body: "<!-- codeotter:suggestion:src/a.ts:12 -->\nfix\n```suggestion\nx\ny\nz\n```" };
       const two = { path: "src/a.ts", line: 99, body: "outside\n```suggestion\nq\n```" };
-      const failed = await gl.inline(REPO, 7, [one, two], head);
+      const context = { path: "src/a.ts", line: 13, body: "unchanged line" };
+      const renamed = { path: "src/b.ts", line: 2, body: "renamed file" };
+      const failed = await gl.inline(REPO, 7, [one, two, context, renamed], head);
       assert.deepEqual(failed, [two], "a line GitLab cannot anchor goes to the fallback comment");
       const posts = sent.filter((s) => s.method === "POST");
-      assert.equal(posts.length, 2);
-      assert.deepEqual(posts[0].body?.position, { position_type: "text", base_sha: refs.base_sha, start_sha: refs.start_sha, head_sha: head, old_path: "src/a.ts", new_path: "src/a.ts", new_line: 12 });
+      assert.equal(posts.length, 4);
+      const at = { position_type: "text", base_sha: refs.base_sha, start_sha: refs.start_sha, head_sha: head };
+      assert.deepEqual(posts[0].body?.position, { ...at, old_path: "src/a.ts", new_path: "src/a.ts", new_line: 12 }, "an added line sends new_line only");
+      assert.deepEqual(posts[2].body?.position, { ...at, old_path: "src/a.ts", new_path: "src/a.ts", new_line: 13, old_line: 12 }, "an unchanged line sends its old_line too");
+      assert.deepEqual(posts[3].body?.position, { ...at, old_path: "src/old.ts", new_path: "src/b.ts", new_line: 2, old_line: 2 }, "a renamed file keeps its old path");
       assert.match(String(posts[0].body?.body), /```suggestion:-2\+0\nx\ny\nz\n```/);
       assert.match(String(posts[1].body?.body), /```suggestion:-0\+0\nq/);
       assert.ok(gl.multiLineSuggestions);
-      reset([["GET", `${P}/merge_requests/7`, () => ({ iid: 7, diff_refs: refs })], ["POST", `${P}/merge_requests/7/discussions`, () => new Response("", { status: 401 })]]);
+      reset([diffs, ["GET", `${P}/merge_requests/7`, () => ({ iid: 7, diff_refs: refs })], ["POST", `${P}/merge_requests/7/discussions`, () => new Response("", { status: 401 })]]);
       await assert.rejects(gl.inline(REPO, 7, [one, two]), /401/);
       assert.equal(sent.filter((s) => s.method === "POST").length, 1);
-      ctx.diagnostic("inline discussions with base/start/head SHAs, suggestion:-N+0, 400 falls back, 401 throws");
+      ctx.diagnostic("inline discussions with base/start/head SHAs, old_line on unchanged lines, suggestion:-N+0, 400 falls back, 401 throws");
     }
 
     {
