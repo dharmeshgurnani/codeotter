@@ -101,6 +101,17 @@ export async function readPr(url: string, spec: string[], diff = false): Promise
   return diff ? forge.diff(repo, number) : JSON.stringify(await forge.pr(repo, number));
 }
 
+/** Reads the diff and re-reads the PR until both describe the same head commit. */
+export async function readPrDiffAtHead<T extends { headRefOid?: string }>(url: string, spec: string[], pr: T): Promise<{ pr: T; diff: string }> {
+  for (let tries = 0; tries < 3; tries++) {
+    const diff = await readPr(url, spec, true);
+    const now = JSON.parse(await readPr(url, spec)) as T;
+    if (now.headRefOid === pr.headRefOid) return { pr, diff };
+    pr = now;
+  }
+  throw new Error("The pull request head kept moving while its diff was read: review again");
+}
+
 export const createPrComment = (url: string, repo: string, number: number, body: string): Promise<unknown> => isForgeRepo(repo)
   ? forgeOf(repo).comment(repo, number, body)
   : ghAsApp(repo, "pr", "comment", url, "--body", body);
