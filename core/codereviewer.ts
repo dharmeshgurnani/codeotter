@@ -2,6 +2,7 @@
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
 import type { AssistantMessage, AssistantMessageEventStream, ToolCall } from "@earendil-works/pi-ai";
 import { ensureSidecar } from "./local-models.ts";
+import { guardedFetch } from "./outbound.ts";
 import type { LocalModel } from "./local-models.ts";
 import type { LlmConfig } from "./models.ts";
 
@@ -9,8 +10,9 @@ interface Hunk { file: string; diff: string; header?: string }
 const BATCH = 4;
 export async function hunkComments(hunks: Hunk[], c: LlmConfig, signal?: AbortSignal): Promise<string[]> {
   const timeout = AbortSignal.timeout(900000);
-  const res = await fetch(`http://127.0.0.1:${await ensureSidecar(c.local as LocalModel)}/v1/review`, {
+  const res = await guardedFetch(`llm:${c.provider}`, "CodeReviewer", `http://127.0.0.1:${await ensureSidecar(c.local as LocalModel)}/v1/review`, {
     method: "POST",
+    redirect: "error",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ hunks: hunks.map((h) => ({ file: h.file, diff: h.diff })) }),
     signal: signal ? AbortSignal.any([signal, timeout]) : timeout,

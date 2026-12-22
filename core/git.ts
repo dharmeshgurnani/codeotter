@@ -242,6 +242,7 @@ async function getGitHubAppRepos(appConfig: GitHubAppConfig | null | undefined):
         accept: "application/vnd.github+json",
         "user-agent": "CodeOtter",
       },
+      redirect: "error",
       signal: AbortSignal.timeout(10000),
     });
     if (!instRes.ok) return [];
@@ -257,6 +258,7 @@ async function getGitHubAppRepos(appConfig: GitHubAppConfig | null | undefined):
           accept: "application/vnd.github+json",
           "user-agent": "CodeOtter",
         },
+        redirect: "error",
         signal: AbortSignal.timeout(10000),
       });
       if (!tokenRes.ok) continue;
@@ -272,6 +274,7 @@ async function getGitHubAppRepos(appConfig: GitHubAppConfig | null | undefined):
             accept: "application/vnd.github+json",
             "user-agent": "CodeOtter",
           },
+          redirect: "error",
           signal: AbortSignal.timeout(10000),
         });
         if (!reposRes.ok) break;
@@ -369,6 +372,7 @@ export async function repositoryChoices(owner = ""): Promise<string[]> {
               accept: "application/vnd.github+json",
               "user-agent": "CodeOtter",
             },
+            redirect: "error",
             signal: AbortSignal.timeout(10000),
           });
           if (!res.ok) break;
@@ -391,6 +395,7 @@ export async function repositoryChoices(owner = ""): Promise<string[]> {
             accept: "application/vnd.github+json",
             "user-agent": "CodeOtter",
           },
+          redirect: "error",
           signal: AbortSignal.timeout(8000),
         });
         if (orgsRes.ok) {
@@ -406,6 +411,7 @@ export async function repositoryChoices(owner = ""): Promise<string[]> {
                       accept: "application/vnd.github+json",
                       "user-agent": "CodeOtter",
                     },
+                    redirect: "error",
                     signal: AbortSignal.timeout(8000),
                   });
                   if (!res.ok) break;
@@ -453,6 +459,7 @@ export async function repositoryChoices(owner = ""): Promise<string[]> {
               accept: "application/vnd.github+json",
               "user-agent": "CodeOtter",
             },
+            redirect: "error",
             signal: AbortSignal.timeout(6000),
           });
           if (res.ok) {

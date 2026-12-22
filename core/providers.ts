@@ -2,6 +2,7 @@
 import { readFileSync, existsSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { CODEOTTER_HOME } from "./config.ts";
+import { guardedFetch } from "./outbound.ts";
 import type { BinaryRuntime, LocalModel, ModelCatalog, Runtime } from "./local-models.ts";
 
 export interface ProviderDef {
@@ -111,13 +112,14 @@ export async function listModels(kind: string, c: ModelListConfig): Promise<Mode
   if (hit && Date.now() - hit.at < 600e3) return hit.list;
   let list: ModelChoice[] = [];
   const base = (c.baseUrl || "").replace(/\/+$/, "");
-  const opt = (headers: Record<string, string>) => ({ headers, signal: AbortSignal.timeout(10000) });
+  const limitKey = `${kind.startsWith("s1") ? "s1" : "llm"}:${c.provider || "custom"}`;
+  const get = (url: string, headers: Record<string, string>) => guardedFetch(limitKey, PROVIDERS[String(c.provider)]?.label || S1_PROVIDERS[String(c.provider)]?.label || "Model provider", url, { headers, redirect: "error", signal: AbortSignal.timeout(10000) });
   try {
     if (kind === "anthropic") {
-      const r = await fetch(`${base}/v1/models?limit=1000`, opt({ "x-api-key": c.apiKey as string, "anthropic-version": "2023-06-01" }));
+      const r = await get(`${base}/v1/models?limit=1000`, { "x-api-key": c.apiKey as string, "anthropic-version": "2023-06-01" });
       if (r.ok) list = (((await r.json()) as { data?: { id: string; display_name?: string }[] }).data || []).map((m) => ({ value: m.id, label: m.display_name ? `${m.display_name} (${m.id})` : m.id, icon: modelIcon(m.id, c.provider) }));
     } else if (kind === "openai") {
-      const r = await fetch(`${base}/models`, opt(c.apiKey ? { authorization: `Bearer ${c.apiKey}` } : {}));
+      const r = await get(`${base}/models`, c.apiKey ? { authorization: `Bearer ${c.apiKey}` } : {});
       if (r.ok) {
         const d = ((await r.json()) as { data?: { id: string; type?: string; architecture?: { modality?: string } }[] }).data || [];
         list = d
@@ -126,7 +128,7 @@ export async function listModels(kind: string, c: ModelListConfig): Promise<Mode
           .sort((a, b) => a.value.localeCompare(b.value));
       }
     } else if (kind === "s1-typesafe") {
-      const r = await fetch(`${base}/v1/models`, opt({ authorization: `Bearer ${c.apiKey}`, accept: "application/json" }));
+      const r = await get(`${base}/v1/models`, { authorization: `Bearer ${c.apiKey}`, accept: "application/json" });
       if (r.ok) {
         const models = ((await r.json()) as { models?: unknown }).models;
         list = (Array.isArray(models) ? models : [])
@@ -136,7 +138,7 @@ export async function listModels(kind: string, c: ModelListConfig): Promise<Mode
       }
     } else if (kind === "s1-openrouter") {
       const prefix = S1_PROVIDERS[String(c.provider)]?.listPrefix || "";
-      const r = await fetch(`${base}/v1/models?output_modalities=all`, opt({}));
+      const r = await get(`${base}/v1/models?output_modalities=all`, {});
       if (r.ok) list = (((await r.json()) as { data?: { id: string; architecture?: { output_modalities?: string[] } }[] }).data || []).filter((m) => m.architecture?.output_modalities?.includes("decisions") && m.id.startsWith(prefix)).map((m) => ({ value: m.id, label: m.id, icon: modelIcon(m.id, c.provider) }));
     }
   } catch {}
