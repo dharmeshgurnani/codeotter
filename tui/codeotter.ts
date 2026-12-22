@@ -9,6 +9,7 @@ import { refusesTemperature } from "../core/sampling.ts";
 import { text, isSeverity } from "./review-output.ts";
 import { clearConnection, clientCommands, connectionFile, maskToken, probeConnection, readConnection, remoteTarget, saveConnection } from "./mcp-connection.ts";
 import { isTestFile } from "../core/test-files.ts";
+import { starLineOnce } from "./star-line.ts";
 
 export type DiffFile = { path: string; additions: number; deletions: number };
 export type DiffOptions = { staged?: boolean; base?: string | null; files?: readonly string[] | null };
@@ -1124,6 +1125,7 @@ async function main() {
       if (flags.provider === "ollama" && message.startsWith("Cannot connect to ")) console.error("If Ollama runs on another address, set OLLAMA_HOST=<host>:<port> or pass --base-url http://<host>:<port>/v1.");
       process.exit(1);
     }
+    if (command !== "ci" && !flags.json && !flags.failOnGate) await starLineOnce((line) => console.log(`${c.dim}${line}${c.reset}`));
     return;
   }
 

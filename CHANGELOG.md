@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **The first terminal review links the GitHub repository, once.** When a review finishes and stdout is a terminal, `codeotter review` prints "CodeOtter is free and open source. Star it to follow releases: https://github.com/dharmeshgurnani/CodeOtter". It prints once per `CODEOTTER_HOME` (an empty `star-line-shown` file records it), never in CI, with `--json`, `--fail-on-gate` or `codeotter ci`, or in `codeotter mcp` output, and not at all with `CODEOTTER_HIDE_ATTRIBUTION=1`. Nothing is sent over the network ([CLI configuration](https://docs.codeotter.io/docs/cli#configuration), #264).
+
 ## 0.14.0 (2026-12-21)
 
 ### Contributors

@@ -109,5 +109,6 @@ Use `codeotter tui --local` for staged, unstaged, base or patch review, Ask, des
 | `CODEOTTER_CONNECTION_FILE` | Where `codeotter connect` saves the connection. Defaults to `~/.codeotter/connection.json`. |
 | `CODEOTTER_DELTA` | Path to [Delta](https://github.com/dandavison/delta) for the **Changes** tab (syntax highlighting, line numbers, wrapping). Install it with `winget install dandavison.delta` or `brew install git-delta`. Nothing downloads automatically. |
 | `CODEOTTER_IMAGE=off` | Disable the SIXEL logo in the header. |
+| `CODEOTTER_HIDE_ATTRIBUTION=1` | Leave out the line the first review in a terminal prints once: "CodeOtter is free and open source. Star it to follow releases: https://github.com/dharmeshgurnani/CodeOtter". It is never printed in CI (`CI` and the other usual CI variables), with `--json`, `--fail-on-gate` or `codeotter ci`, or in `codeotter mcp` output. An empty `star-line-shown` file in `CODEOTTER_HOME` records that it was shown, and nothing is sent. The same setting leaves the [attribution line](/docs/docker-quickstart#environment-variables) out of pull request comments. |
 
 Scores use the web app's green, amber and red thresholds, inverted for risk and blast radius. **Copy as prompt** copies plain text; clipboard copying uses OS tools, with OSC 52 as a fallback. Use a terminal at least 60 columns wide and 20 rows tall.

@@ -57,8 +57,9 @@ export function availableUpdate(): { version: string; url: string } | null {
   }
   return release.version && newer(release.version, VERSION) ? { version: release.version, url: release.url } : null;
 }
+export const attributionHidden = (): boolean => process.env.CODEOTTER_HIDE_ATTRIBUTION === "1";
 export function attribution(): string {
-  if (process.env.CODEOTTER_HIDE_ATTRIBUTION === "1") return "";
+  if (attributionHidden()) return "";
   return "\n\n_Reviewed by [CodeOtter](https://github.com/dharmeshgurnani/CodeOtter?utm_source=pr-comment&utm_medium=bot&utm_campaign=attribution), open-source self-hosted AI code review. ⭐ if it helped._";
 }
 // <repo-id>
