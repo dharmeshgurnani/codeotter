@@ -1,13 +1,12 @@
 // Static analyzers (gitleaks, Semgrep, Trivy) run as review evidence.
 import { execFileSync, spawn } from "node:child_process";
 import type { ChildProcess, SpawnOptions } from "node:child_process";
-import { createHash } from "node:crypto";
-import { createReadStream, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { parseDiff } from "./diff.ts";
 import { runtimeDir } from "./providers.ts";
-import { downloadFile, downloads, findPython, TAR } from "./local-models.ts";
+import { downloadFile, downloads, findPython, sha256File, TAR } from "./local-models.ts";
 import type { DiffHunk } from "./diff.ts";
 
 export const ANALYZER_IDS = ["gitleaks", "semgrep", "trivy"] as const;
@@ -102,10 +101,10 @@ export function analyzerBin(id: AnalyzerId): { bin: string; source: "download" |
 export const analyzerAsset = (id: AnalyzerId) => { const i = ANALYZERS[id].install; return i.kind === "archive" ? i.assets[platform] || null : null; };
 export const canInstall = (id: AnalyzerId): boolean => (ANALYZERS[id].install.kind === "pip" ? !!findPython() : !!analyzerAsset(id));
 
-const sha256File = (path: string): Promise<string> => new Promise((res, rej) => {
-  const h = createHash("sha256");
-  createReadStream(path).on("data", (d) => h.update(d)).on("error", rej).on("end", () => res(h.digest("hex")));
-});
+const ENV_KEEP = /^(PATH|Path|PATHEXT|HOME|USERPROFILE|APPDATA|LOCALAPPDATA|TMPDIR|TEMP|TMP|SystemRoot|SYSTEMROOT|windir|ComSpec|LANG|LC_ALL|LC_CTYPE|TZ|HTTPS?_PROXY|https?_proxy|NO_PROXY|no_proxy|SSL_CERT_FILE|SSL_CERT_DIR|REQUESTS_CA_BUNDLE|PIP_INDEX_URL|PIP_CERT|TRIVY_CACHE_DIR|TRIVY_DB_REPOSITORY|TRIVY_JAVA_DB_REPOSITORY)$/;
+/** The environment analyzers and their installs get: system paths, proxy and CA settings, never CodeOtter's credentials. */
+export const toolEnv = (extra: Record<string, string> = {}, src: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv => ({ ...Object.fromEntries(Object.entries(src).filter(([k, v]) => ENV_KEEP.test(k) && v !== undefined)), ...extra });
+const CONTROL_FILE = /^(\.gitleaks\.toml|\.gitleaksignore|\.semgrepignore|\.semgrep\.ya?ml|trivy\.ya?ml|\.trivyignore(\.yaml)?|trivy-secret\.yaml)$/i;
 const errMessage = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 export async function installAnalyzer(id: AnalyzerId): Promise<void> {
@@ -122,8 +121,8 @@ export async function installAnalyzer(id: AnalyzerId): Promise<void> {
       if (!sys) throw new Error("Python 3.10+ is needed and was not found on PATH (set PR_SCORER_PYTHON)");
       const venv = join(dir, "venv");
       const py = join(venv, process.platform === "win32" ? "Scripts/python.exe" : "bin/python");
-      if (!existsSync(py)) await exec(sys, [...(sys === "py" ? ["-3"] : []), "-m", "venv", venv], { timeoutMs: 600000 }).then(must);
-      await exec(py, ["-m", "pip", "install", "--quiet", a.install.pkg], { timeoutMs: 1800000 }).then(must);
+      if (!existsSync(py)) await exec(sys, [...(sys === "py" ? ["-3"] : []), "-m", "venv", venv], { timeoutMs: 600000, env: toolEnv() }).then(must);
+      await exec(py, ["-m", "pip", "install", "--quiet", a.install.pkg], { timeoutMs: 1800000, env: toolEnv() }).then(must);
       if (!existsSync(installedBin(id))) throw new Error(`${a.install.pkg} installed no ${a.bin} executable`);
     } catch (e) {
       st.error = errMessage(e);
@@ -273,10 +272,19 @@ export function parseTrivy(json: string, root = ""): AnalyzerResult[] {
   });
 }
 
-function command(id: AnalyzerId, report: string): string[] {
-  if (id === "gitleaks") return ["dir", ".", "--report-format", "json", "--report-path", report, "--no-banner", "--exit-code", "0", "--log-level", "error"];
-  if (id === "semgrep") return ["scan", "--config", "p/ci", "--json", "--output", report, "--metrics", "off", "--quiet", "--disable-version-check", "."];
-  return ["fs", "--scanners", "vuln", "--format", "json", "--output", report, "--quiet", "--exit-code", "0", "."];
+export function command(id: AnalyzerId, report: string, own: string): string[] {
+  if (id === "gitleaks") return ["dir", ".", "--config", join(own, "gitleaks.toml"), "--gitleaks-ignore-path", join(own, "gitleaksignore"), "--report-format", "json", "--report-path", report, "--no-banner", "--exit-code", "0", "--log-level", "error"];
+  if (id === "semgrep") return ["scan", "--config", "p/ci", "--json", "--output", report, "--metrics", "off", "--quiet", "--disable-version-check", "--disable-nosem", "."];
+  return ["fs", "--config", join(own, "trivy.yaml"), "--ignorefile", join(own, "trivyignore"), "--scanners", "vuln", "--format", "json", "--output", report, "--quiet", "--exit-code", "0", "."];
+}
+/** CodeOtter's own analyzer settings, so files in the pull request cannot change what is scanned or reported. */
+function ownConfig(dir: string): string {
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "gitleaks.toml"), "[extend]\nuseDefault = true\n");
+  writeFileSync(join(dir, "gitleaksignore"), "");
+  writeFileSync(join(dir, "trivy.yaml"), "scan:\n  scanners:\n    - vuln\n");
+  writeFileSync(join(dir, "trivyignore"), "");
+  return dir;
 }
 
 /** Never throws: a failure is returned as a run status. */
@@ -285,13 +293,14 @@ export async function runAnalyzers(files: Map<string, string>, diff: string, ids
   const base = mkdtempSync(join(tmpdir(), "codeotter-analyze-"));
   const src = join(base, "src");
   const out = join(base, "out");
+  const own = ownConfig(join(base, "config"));
   mkdirSync(src, { recursive: true });
   mkdirSync(out, { recursive: true });
   const secrets: string[] = [];
   try {
     let written = 0;
     for (const [path, text] of files) {
-      if (!changed.has(path)) continue;
+      if (!changed.has(path) || CONTROL_FILE.test(path.split("/").pop() || "")) continue;
       const dest = resolve(src, path);
       if (!dest.startsWith(src + sep)) continue;
       mkdirSync(dirname(dest), { recursive: true });
@@ -307,7 +316,7 @@ export async function runAnalyzers(files: Map<string, string>, diff: string, ids
       if (!bin) return { run: run("unavailable", 0, 0, "Not installed: Settings / Analyzers"), results: [] };
       const report = join(out, `${id}.json`);
       try {
-        const r = await exec(bin, command(id, report), { cwd: src, timeoutMs: a.timeoutMs, env: { ...process.env, SEMGREP_SEND_METRICS: "off", SEMGREP_ENABLE_VERSION_CHECK: "0" } });
+        const r = await exec(bin, command(id, report, own), { cwd: src, timeoutMs: a.timeoutMs, env: toolEnv({ SEMGREP_SEND_METRICS: "off", SEMGREP_ENABLE_VERSION_CHECK: "0" }) });
         if (r.timedOut) return { run: run("timeout", 0, 0, `No result within ${Math.round(a.timeoutMs / 1000)} s`), results: [] };
         if (!existsSync(report)) throw new Error(r.stderr.trim().split("\n").pop() || `exit ${r.code}, no report`);
         const raw = readFileSync(report, "utf8");

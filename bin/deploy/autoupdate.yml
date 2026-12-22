@@ -1,0 +1,20 @@
+# Opt-in: Watchtower pulls a newer CodeOtter image hourly and restarts the codeotter container on it.
+#
+# WARNING: Watchtower gets the Docker socket, which is root on this host with the system daemon.
+# Use: COMPOSE_FILE=docker-compose.yml:autoupdate.yml in .env (bin/install.sh sets it), or from a clone
+#   docker compose -f docker-compose.yml -f bin/deploy/autoupdate.yml up -d
+services:
+  codeotter:
+    labels:
+      - com.centurylinklabs.watchtower.enable=true
+
+  watchtower:
+    container_name: codeotter-watchtower
+    image: nickfedor/watchtower:1.25.1@sha256:9d46211c4dcdb089b8a7e5245feb4be86e5c7c8ea099c13366cbd73db46106b6
+    volumes:
+      - ${CODEOTTER_DOCKER_SOCK:-/var/run/docker.sock}:/var/run/docker.sock
+    environment:
+      WATCHTOWER_LABEL_ENABLE: "true"
+      WATCHTOWER_CLEANUP: "true"
+      WATCHTOWER_POLL_INTERVAL: "3600"
+    restart: unless-stopped

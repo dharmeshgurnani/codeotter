@@ -1,7 +1,8 @@
 // Local model downloads, runtimes and sidecars.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
-import { existsSync, readdirSync, mkdirSync, createWriteStream, renameSync, rmSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { createReadStream, existsSync, readdirSync, mkdirSync, createWriteStream, renameSync, rmSync } from "node:fs";
 import { pipeline } from "node:stream/promises";
 import { Readable } from "node:stream";
 import type { TransformCallback } from "node:stream";
@@ -31,10 +32,13 @@ export interface LocalModel {
   license: string;
   notes: string;
   api?: string;
+  revision: string;
+  sha256: Record<string, string>;
 }
 interface RuntimeBase { version: string; license: string; notes?: string; }
-export interface BinaryRuntime extends RuntimeBase { kind?: undefined; source: string; bin: string; assets: Record<string, string[]>; }
-export interface PythonRuntime extends RuntimeBase { kind: "python"; script: string; pip: string[]; pipIndex?: string; }
+export interface BinaryRuntime extends RuntimeBase { kind?: undefined; source: string; bin: string; assets: Record<string, string[]>; sha256: Record<string, string>; }
+export interface PipStep { index?: string; packages: string[] }
+export interface PythonRuntime extends RuntimeBase { kind: "python"; script: string; pip: PipStep[]; }
 export type Runtime = BinaryRuntime | PythonRuntime;
 export interface ModelCatalog { runtimes: Record<string, Runtime>; models: LocalModel[]; }
 export interface DownloadState { active: boolean; done: number; total: number; error: string; label?: string; }
@@ -44,7 +48,18 @@ export interface Sidecar { proc: ChildProcess | null; id: string | null; port: n
 const errMessage = (e: unknown): string => (e as Error).message;
 
 export const downloads = new Map<string, DownloadState>();
-export async function downloadFile(url: string, dest: string, key: string): Promise<void> {
+export const sha256File = (path: string): Promise<string> => new Promise((res, rej) => {
+  const h = createHash("sha256");
+  createReadStream(path).on("data", (d) => h.update(d)).on("error", rej).on("end", () => res(h.digest("hex")));
+});
+const SHA256_RE = /^[0-9a-f]{64}$/;
+/** Throws unless the file at `path` has the expected sha256. */
+export async function verifySha256(path: string, want: string | undefined, name: string): Promise<void> {
+  if (!want || !SHA256_RE.test(want)) throw new Error(`No checksum for ${name} in the catalog`);
+  const got = await sha256File(path);
+  if (got !== want) throw new Error(`Checksum mismatch for ${name}: expected ${want.slice(0, 12)}…, got ${got.slice(0, 12)}…`);
+}
+export async function downloadFile(url: string, dest: string, key: string, sha256?: string): Promise<void> {
   if (downloads.get(key)?.active) return;
   const st: DownloadState = { active: true, done: 0, total: 0, error: "" };
   downloads.set(key, st);
@@ -71,6 +86,10 @@ export async function downloadFile(url: string, dest: string, key: string): Prom
       await pipeline(Readable.fromWeb(res.body as NodeReadableStream<Uint8Array>), counter, out);
     } finally {
       clearTimeout(idle);
+    }
+    if (sha256 !== undefined) {
+      st.label = "Verifying";
+      await verifySha256(part, sha256, dest.split(/[\\/]/).pop() || dest).catch((e: unknown) => { rmSync(part, { force: true }); throw e; });
     }
     renameSync(part, dest);
   } catch (e) {
@@ -119,7 +138,7 @@ export async function ensureRuntime(name: string): Promise<string> {
       if (!existsSync(py)) await run(sys, sys === "py" ? ["-3", "-m", "venv", join(runtimeDir(name), "venv")] : ["-m", "venv", join(runtimeDir(name), "venv")]);
       st.label = "Installing Python packages (PyTorch, Transformers)";
       await run(py, ["-m", "pip", "install", "--quiet", "--upgrade", "pip"]);
-      await run(py, ["-m", "pip", "install", "--quiet", ...rt.pip, ...(rt.pipIndex ? ["--extra-index-url", rt.pipIndex] : [])]);
+      for (const step of rt.pip) await run(py, ["-m", "pip", "install", "--quiet", ...(step.index ? ["--index-url", step.index] : []), ...step.packages]);
       pyReady.add(name);
       return py;
     } catch (e) {
@@ -138,8 +157,9 @@ export async function ensureRuntime(name: string): Promise<string> {
   for (const asset of assets) {
     const archive = join(runtimeDir(name), asset);
     try {
-      if (!existsSync(archive)) await downloadFile(`${rt.source}${asset}`, archive, `runtime:${name}`);
+      if (!existsSync(archive)) await downloadFile(`${rt.source}${asset}`, archive, `runtime:${name}`, rt.sha256?.[asset] || "");
       if (downloads.get(`runtime:${name}`)?.error) throw new Error(downloads.get(`runtime:${name}`)?.error);
+      await verifySha256(archive, rt.sha256?.[asset], asset);
       execFileSync(TAR, ["-xf", asset], { cwd: runtimeDir(name) });
       if (!existsSync(bin)) for (const d of readdirSync(runtimeDir(name))) { const inner = join(runtimeDir(name), d, process.platform === "win32" ? `${rt.bin}.exe` : rt.bin); if (existsSync(inner)) for (const f of readdirSync(join(runtimeDir(name), d))) renameSync(join(runtimeDir(name), d, f), join(runtimeDir(name), f)); }
       if (existsSync(bin)) return bin;
@@ -151,8 +171,10 @@ export async function ensureRuntime(name: string): Promise<string> {
   }
   throw new Error(`Could not install the ${name} runtime: ${last}`);
 }
+const hfUrl = (m: LocalModel, file: string) => `https://huggingface.co/${m.repo}/resolve/${m.revision}/${file}`;
 export async function downloadModel(m: LocalModel): Promise<void> {
-  if (!m.files) return downloadFile(`https://huggingface.co/${m.repo}/resolve/main/${m.file}`, modelPath(m), m.id);
+  if (!/^[0-9a-f]{40}$/.test(m.revision || "")) { downloads.set(m.id, { active: false, done: 0, total: 0, error: `${m.label} has no pinned revision in the catalog` }); return; }
+  if (!m.files) return downloadFile(hfUrl(m, m.file || ""), modelPath(m), m.id, m.sha256?.[m.file || ""] || "");
   const st: DownloadState = { active: true, done: 0, total: m.sizeMB * 1e6, error: "" };
   downloads.set(m.id, st);
   try {
@@ -162,7 +184,7 @@ export async function downloadModel(m: LocalModel): Promise<void> {
       const sub = `${m.id}/${f}`;
       const before = st.done;
       const tick = setInterval(() => { const d = downloads.get(sub); if (d) st.done = before + d.done; }, 500);
-      await downloadFile(`https://huggingface.co/${m.repo}/resolve/main/${f}`, dest, sub);
+      await downloadFile(hfUrl(m, f), dest, sub, m.sha256?.[f] || "");
       clearInterval(tick);
       const d = downloads.get(sub);
       if (d?.error) throw new Error(d.error);

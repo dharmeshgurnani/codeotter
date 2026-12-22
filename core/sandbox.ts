@@ -2,7 +2,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import type { ChildProcess, SpawnOptions } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, lstatSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { store } from "./store.ts";
@@ -397,12 +397,15 @@ export async function runSandbox({ settings: s, sha, source, files, llm = null, 
     if (base) { try { rmSync(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch (e) { console.warn(`[sandbox] could not remove ${base}: ${e instanceof Error ? e.message : e}`); } }
   }
 }
-async function chownTree(dir: string): Promise<void> {
+export async function chownTree(dir: string): Promise<void> {
   const r = await exec("chown", ["-hR", "65534:65534", dir], { env: { PATH: process.env.PATH || "/usr/bin:/bin" }, timeoutMs: 60000, cap: 2000 }).catch(() => null);
   if (r?.code === 0) return;
   const walk = (p: string) => {
+    let st;
+    try { st = lstatSync(p); } catch { return; }
+    if (st.isSymbolicLink()) return;
     try { chmodSync(p, 0o777); } catch {}
-    try { if (statSync(p).isDirectory()) for (const d of readdirSync(p)) walk(join(p, d)); } catch {}
+    if (st.isDirectory()) try { for (const d of readdirSync(p)) walk(join(p, d)); } catch {}
   };
   walk(dir);
 }

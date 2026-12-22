@@ -82,7 +82,7 @@ ctx.diagnostic("auto-admit is off by default, SSO-only and limited to the allowe
 ctx.diagnostic("Microsoft directory-email invites still match");
 
 const home = mkdtempSync(join(tmpdir(), "codeotter-sso-"));
-Object.assign(process.env, { CODEOTTER_HOME: home, PATH: dirname(process.execPath), REPO: "acme/api", CODEOTTER_UPDATE_CHECK: "0", PB_URL: "http://pb.test" });
+Object.assign(process.env, { CODEOTTER_HOME: home, PATH: dirname(process.execPath), REPO: "acme/api", CODEOTTER_UPDATE_CHECK: "0", PB_URL: "http://pb.test", PB_ADMIN_PASSWORD: "fixture" });
 delete process.env.PR_SCORER_RECOVERY;
 const PB = "http://pb.test/api/";
 const ISSUER = "https://idp.acme.test";

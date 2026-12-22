@@ -1,10 +1,9 @@
 # HTTPS in front of CodeOtter with an automatic Let's Encrypt certificate.
-# bin/install.sh enables it when CODEOTTER_DOMAIN is set, via COMPOSE_FILE=docker-compose.yml:caddy.yml in .env.
+# bin/install.sh enables it when CODEOTTER_DOMAIN is set, via COMPOSE_FILE=docker-compose.yml:autoupdate.yml:caddy.yml in .env.
 services:
   codeotter:
     ports: !override
       - "127.0.0.1:4747:4747"
-      - "127.0.0.1:8090:8090"
 
   caddy:
     container_name: codeotter-caddy

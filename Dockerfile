@@ -52,9 +52,14 @@ COPY --from=terminal-deps /app/node_modules ./node_modules
 RUN chmod +x /app/tui/codeotter.ts /app/bin/start.sh \
  && ln -s /app/tui/codeotter.ts /usr/local/bin/codeotter
 COPY --from=web /app/web/dist ./web/dist
+# start.sh hands pb_data to this user and drops root before PocketBase and the server start.
+RUN groupadd --system --gid 10001 codeotter \
+ && useradd --system --uid 10001 --gid codeotter --create-home --home-dir /home/codeotter --shell /usr/sbin/nologin codeotter \
+ && mkdir -p /app/pb_data && chown codeotter:codeotter /app/pb_data \
+ && command -v setpriv >/dev/null
 
 ENV PB_URL=http://127.0.0.1:8090 PORT=4747 PR_SCORER_DATA=/app/pb_data/local S1_DEVICE=cpu PR_SCORER_PYTHON=python3 CODEOTTER_CONTAINER=1
-EXPOSE 4747 8090
+EXPOSE 4747
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s CMD curl -sf http://127.0.0.1:4747/healthz >/dev/null || exit 1
 VOLUME ["/app/pb_data"]
 CMD ["sh", "/app/bin/start.sh"]

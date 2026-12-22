@@ -2,7 +2,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import type { TrackerSettings } from "./trackers.ts";
 import type { ChildProcess } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { appendFileSync, readFileSync, writeFileSync, existsSync, readdirSync, mkdirSync, renameSync } from "node:fs";
 import { join } from "node:path";
 import { CODEOTTER_HOME, IS_SERVER } from "./config.ts";
@@ -187,27 +187,43 @@ let pbStarting: Promise<void> | null | undefined;
 function ensurePocketBase(): Promise<void> {
   return pbStarting ||= startPocketBase().finally(() => { pbStarting = null; });
 }
+/** PB_ADMIN_PASSWORD, else the password kept in pb_data/.pb_admin_password, generated on first start when `create`. */
+export function pbPassword(create: boolean): string {
+  if (process.env.PB_ADMIN_PASSWORD) return process.env.PB_ADMIN_PASSWORD;
+  const file = join(CODEOTTER_HOME, "pb_data", ".pb_admin_password");
+  if (existsSync(file)) {
+    const saved = readFileSync(file, "utf8").trim();
+    if (saved) return saved;
+  }
+  if (!create) return "";
+  mkdirSync(join(CODEOTTER_HOME, "pb_data"), { recursive: true });
+  const fresh = randomBytes(24).toString("hex");
+  writeFileSync(file, fresh, { mode: 0o600 });
+  return fresh;
+}
+
 async function startPocketBase() {
   if (!PB_URL) return;
   const pbBin = findPocketBase();
   const reachable = await fetch(`${PB_URL}/api/health`, { signal: AbortSignal.timeout(1000) })
     .then((r) => r.ok)
     .catch(() => false);
-  if (reachable) return;
   if (!pbBin) return;
   const url = new URL(PB_URL);
   if (!["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) return;
+  if (reachable && process.env.PB_ADMIN_PASSWORD) return;
 
   const dir = join(CODEOTTER_HOME, "pb_data");
   const migrationsDir = join(import.meta.dirname, "pb_migrations");
   mkdirSync(dir, { recursive: true });
 
   const adminEmail = process.env.PB_ADMIN_EMAIL || "admin@example.com";
-  const adminPassword = process.env.PB_ADMIN_PASSWORD || "change-me-please";
+  const adminPassword = pbPassword(true);
 
   try {
     execFileSync(pbBin, ["superuser", "upsert", adminEmail, adminPassword, "--dir", dir, "--migrationsDir", migrationsDir], { stdio: "ignore" });
   } catch {}
+  if (reachable) return;
 
   const hostPort = `${url.hostname}:${url.port || "8090"}`;
   pbProc = spawn(pbBin, ["serve", `--http=${hostPort}`, "--dir", dir, "--migrationsDir", migrationsDir], { stdio: "ignore", detached: !IS_SERVER, windowsHide: true });
@@ -238,7 +254,8 @@ async function startPocketBase() {
 let pbToken = "";
 async function pbAuth() {
   const adminEmail = process.env.PB_ADMIN_EMAIL || "admin@example.com";
-  const adminPassword = process.env.PB_ADMIN_PASSWORD || "change-me-please";
+  const adminPassword = pbPassword(false);
+  if (!adminPassword) throw new Error("Set PB_ADMIN_PASSWORD for the PocketBase superuser");
   const res = await fetch(`${PB_URL}/api/collections/_superusers/auth-with-password`, {
     method: "POST",
     headers: { "content-type": "application/json" },

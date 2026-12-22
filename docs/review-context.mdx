@@ -31,7 +31,7 @@ Repository settings has a switch per repository for each scanner:
 - **Semgrep**: SAST rules (`p/ci`).
 - **Trivy**: vulnerable dependencies.
 
-A scanner runs on the head text of the pull request's changed files, in a temporary tree. Only results within 3 lines of an added line are kept (for Trivy, a package named on an added line of a changed manifest). The language model then confirms or rejects each result, and confirmed results become findings tagged with the scanner.
+A scanner runs on the head text of the pull request's changed files, in a temporary tree, with CodeOtter's own configuration. Scanner configuration and ignore files in the pull request (`.gitleaks.toml`, `.gitleaksignore`, `.semgrepignore`, `.semgrep.yml`, `trivy.yaml`, `.trivyignore`, `trivy-secret.yaml`) are left out of the tree, Semgrep ignores `nosemgrep` comments, and the scanners get only `PATH`, locale, temp and proxy variables from the server's environment. Only results within 3 lines of an added line are kept (for Trivy, a package named on an added line of a changed manifest). The language model then confirms or rejects each result, and confirmed results become findings tagged with the scanner.
 
 Only the secret values gitleaks reports are masked, and gitleaks is off by default. It runs only when it is on for the repository and a language model other than Microsoft CodeReviewer writes the review. CodeOtter keeps those values in memory and replaces them with `[REDACTED]` in the scanner results, in the review the model returns and in the saved transcript.
 
