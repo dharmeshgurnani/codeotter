@@ -1,0 +1,65 @@
+diff --git a/lib/application.js b/lib/application.js
+--- a/lib/application.js
++++ b/lib/application.js
+@@ -284,60 +284,43 @@ module.exports = class Application extends Emitter {
+    * @see https://github.com/koajs/koa/issues/1513
+    */
+ 
+   static get default () {
+     return Application
+   }
+ }
+ 
+-/**
+- * Report errors from a stream body that respond() does not pipe.
+- * Without a listener, an `error` event on it would crash the process.
+- */
+-
+-function handleUnpipedStreamErrors (ctx) {
+-  const { body } = ctx
+-  if (!isStream(body)) return
+-  body.once('error', err => {
+-    if (ctx.app.listenerCount('error')) ctx.onerror(err)
+-  })
+-}
+-
+ /**
+  * Response helper.
+  */
+ 
+ function respond (ctx) {
+   // allow bypassing koa
+   if (ctx.respond === false) return
+ 
+   const res = ctx.res
+ 
+-  if (!ctx.writable) {
+-    handleUnpipedStreamErrors(ctx)
+-    return res.end()
+-  }
++  if (!ctx.writable) return res.end()
+ 
+   let body = ctx.body
+   const code = ctx.status
+ 
+   // ignore body
+   if (statuses.empty[code]) {
+     // strip headers
+     ctx.body = null
+     return res.end()
+   }
+ 
+   if (ctx.method === 'HEAD') {
+     if (!res.headersSent && !ctx.response.has('Content-Length')) {
+       const { length } = ctx.response
+       if (Number.isInteger(length)) ctx.length = length
+     }
+-    handleUnpipedStreamErrors(ctx)
+     ctx.response._removeConflictingHeaders()
+     return res.end()
+   }
+ 
+   // status body
+   if (body === null || body === undefined) {
+     if (ctx.response._explicitNullBody) {
+       ctx.response.remove('Content-Type')

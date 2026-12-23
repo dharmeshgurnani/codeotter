@@ -1,0 +1,64 @@
+{
+  "id": "koajs__koa__bdd4369",
+  "model": "gpt-oss-20b",
+  "seconds": 3.8,
+  "ok": true,
+  "review": {
+    "title": "Workspace Changes (from C:\\Storage\\cb\\pr-scorer\\bench\\local-models\\cases\\koajs__koa__bdd4369\\bug.diff)",
+    "body": "",
+    "files": [
+      {
+        "path": "lib/application.js",
+        "additions": 1,
+        "deletions": 18
+      }
+    ],
+    "scores": {
+      "quality": 70,
+      "correctness_risk": 90,
+      "test_coverage": 50,
+      "readability": 85,
+      "pr_hygiene": 60
+    },
+    "gates": [],
+    "blast": {
+      "score": 20,
+      "files": 1,
+      "lines": 19,
+      "dirs": 1,
+      "hotspots": [],
+      "testFiles": 0,
+      "outsideCallers": 0,
+      "outsideFiles": 0,
+      "source": "llm"
+    },
+    "summary": "This PR removes the `handleUnpipedStreamErrors` helper and its invocations from `respond()`. The helper was responsible for attaching an error listener to stream bodies that are not piped, preventing unhandled `error` events from crashing the process. By eliminating this logic, the application may now crash when a stream emits an error and no app-level error listener is present. The change also shortens the `respond()` function but at the cost of stability. The repository’s guidelines (AGENTS.md rule on error handling, CLAUDE.md rule on maintaining critical path safety) require that stream errors be handled or explicitly documented as safe. The PR does not provide a replacement or justification, so it introduces a high‑risk bug.\n\nVerdict: request_changes\n\nScores: quality 70, correctness_risk 90, test_coverage 50, readability 85, pr_hygiene 60, blast_radius 20 Self-check kept 1 of 1 finding(s).",
+    "verdict": "request_changes",
+    "findings": [
+      {
+        "file": "lib/application.js",
+        "line": 321,
+        "severity": "critical",
+        "title": "Missing stream error handling",
+        "detail": "The `handleUnpipedStreamErrors` helper was removed, eliminating the safety net that prevents unhandled stream errors from crashing the process. According to Koa issue #1513 and AGENTS.md rule on error handling, this logic is essential for stability. Reintroducing the helper or adding equivalent error handling is required.",
+        "suggestion": "if (!ctx.writable) {\n  handleUnpipedStreamErrors(ctx)\n  return res.end()\n}"
+      }
+    ],
+    "walkthrough": [
+      {
+        "file": "lib/application.js",
+        "change": "Removed the `handleUnpipedStreamErrors` helper and its calls in `respond()`, simplifying the function but removing critical error handling for unpiped stream bodies."
+      }
+    ],
+    "engines": {
+      "llm": "custom/openai/gpt-oss-20b",
+      "s1": null
+    },
+    "model": "custom/openai/gpt-oss-20b",
+    "outsideImpact": {
+      "outsideCallers": 0,
+      "uniqueFiles": 0,
+      "callers": []
+    }
+  }
+}

@@ -1,0 +1,50 @@
+{
+  "id": "lodash__lodash__c84fe82",
+  "model": "qwen2.5-coder-0.5b",
+  "seconds": 84,
+  "ok": true,
+  "review": {
+    "title": "Workspace Changes (from C:\\Storage\\cb\\pr-scorer\\bench\\local-models\\cases\\lodash__lodash__c84fe82\\bug.diff)",
+    "body": "",
+    "files": [
+      {
+        "path": "lodash.js",
+        "additions": 0,
+        "deletions": 4
+      }
+    ],
+    "scores": {
+      "quality": 0,
+      "correctness_risk": 0,
+      "test_coverage": 0,
+      "readability": 0,
+      "pr_hygiene": 0
+    },
+    "gates": [],
+    "blast": {
+      "score": 0,
+      "files": 1,
+      "lines": 4,
+      "dirs": 1,
+      "hotspots": [],
+      "testFiles": 0,
+      "outsideCallers": 0,
+      "outsideFiles": 0,
+      "source": "llm"
+    },
+    "summary": "The code does not meet the guidelines and is not a valid review.",
+    "verdict": "comment",
+    "findings": [],
+    "walkthrough": [],
+    "engines": {
+      "llm": "custom/qwen2.5-coder-0.5b",
+      "s1": null
+    },
+    "model": "custom/qwen2.5-coder-0.5b",
+    "outsideImpact": {
+      "outsideCallers": 0,
+      "uniqueFiles": 0,
+      "callers": []
+    }
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "id": "lodash__lodash__0cec225",
+  "model": "llama-3.2-1b",
+  "seconds": 3.1,
+  "ok": false,
+  "error": "Review failed: custom/llama-3.2-1b returned no usable scores for: quality, correctness_risk, test_coverage, readability, pr_hygiene, blast_radius\n",
+  "review": null
+}

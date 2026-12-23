@@ -1,0 +1,8 @@
+{
+  "id": "koajs__koa__bdd4369",
+  "model": "llama-3.2-1b",
+  "seconds": 119.1,
+  "ok": false,
+  "error": "Review failed: custom/llama-3.2-1b returned a review without a summary\n",
+  "review": null
+}

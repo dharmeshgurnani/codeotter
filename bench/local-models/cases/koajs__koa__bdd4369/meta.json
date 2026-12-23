@@ -1,0 +1,22 @@
+{
+  "id": "koajs__koa__bdd4369",
+  "repo": "koajs/koa",
+  "file": "lib/application.js",
+  "fixCommit": "bdd436936346b3e078bbb1dd250896a57559fd43",
+  "fixUrl": "https://github.com/koajs/koa/commit/bdd436936346b3e078bbb1dd250896a57559fd43",
+  "fixTitle": "fix: report errors from stream bodies that respond() does not pipe (#2093)",
+  "bugLines": [
+    [
+      292,
+      292
+    ],
+    [
+      302,
+      302
+    ],
+    [
+      319,
+      319
+    ]
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "id": "expressjs__express__18e5985",
+  "repo": "expressjs/express",
+  "file": "lib/response.js",
+  "fixCommit": "18e5985b8a9d5e8423db0a9121f22bdaecd5b120",
+  "fixUrl": "https://github.com/expressjs/express/commit/18e5985b8a9d5e8423db0a9121f22bdaecd5b120",
+  "fixTitle": "fix(res.send): add Content-Length header only if Transfer-Encoding is not present (#4893)",
+  "bugLines": [
+    [
+      165,
+      167
+    ]
+  ]
+}

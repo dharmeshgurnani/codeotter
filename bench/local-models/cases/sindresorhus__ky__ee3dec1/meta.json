@@ -1,0 +1,18 @@
+{
+  "id": "sindresorhus__ky__ee3dec1",
+  "repo": "sindresorhus/ky",
+  "file": "source/utils/merge.ts",
+  "fixCommit": "ee3dec1ac01db18a6ea245109d2f616433b25660",
+  "fixUrl": "https://github.com/sindresorhus/ky/commit/ee3dec1ac01db18a6ea245109d2f616433b25660",
+  "fixTitle": "Fix extending an object `retry` with a number dropping the other retry options",
+  "bugLines": [
+    [
+      313,
+      313
+    ],
+    [
+      316,
+      317
+    ]
+  ]
+}

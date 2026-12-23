@@ -1,0 +1,55 @@
+{
+  "id": "psf__requests__6404f34",
+  "model": "gpt-oss-20b",
+  "seconds": 3.1,
+  "ok": true,
+  "review": {
+    "title": "Workspace Changes (from C:\\Storage\\cb\\pr-scorer\\bench\\local-models\\cases\\psf__requests__6404f34\\bug.diff)",
+    "body": "",
+    "files": [
+      {
+        "path": "src/requests/models.py",
+        "additions": 3,
+        "deletions": 3
+      }
+    ],
+    "scores": {
+      "quality": 90,
+      "correctness_risk": 5,
+      "test_coverage": 80,
+      "readability": 85,
+      "pr_hygiene": 90
+    },
+    "gates": [],
+    "blast": {
+      "score": 10,
+      "files": 1,
+      "lines": 6,
+      "dirs": 1,
+      "hotspots": [],
+      "testFiles": 0,
+      "outsideCallers": 0,
+      "outsideFiles": 0,
+      "source": "llm"
+    },
+    "summary": "This PR simplifies the iterable check for request data in PreparedRequest by removing the unnecessary hasattr check and the intermediate is_iterable variable. The new logic relies solely on the Iterable ABC, which already accounts for objects with a __iter__ method, making the code cleaner and less error‑prone. The change preserves existing behavior for all standard iterable types and does not introduce new bugs or side effects. It aligns with repository guidelines for minimal, clear changes and should not impact callers.",
+    "verdict": "approve",
+    "findings": [],
+    "walkthrough": [
+      {
+        "file": "src/requests/models.py",
+        "change": "Replaced the original iterable check that used both isinstance and hasattr with a simpler isinstance(data, Iterable) check, removing the is_iterable variable and comment."
+      }
+    ],
+    "engines": {
+      "llm": "custom/openai/gpt-oss-20b",
+      "s1": null
+    },
+    "model": "custom/openai/gpt-oss-20b",
+    "outsideImpact": {
+      "outsideCallers": 0,
+      "uniqueFiles": 0,
+      "callers": []
+    }
+  }
+}

@@ -1,0 +1,64 @@
+{
+  "id": "psf__requests__f0198e6",
+  "model": "gpt-oss-20b",
+  "seconds": 4.2,
+  "ok": true,
+  "review": {
+    "title": "Workspace Changes (from C:\\Storage\\cb\\pr-scorer\\bench\\local-models\\cases\\psf__requests__f0198e6\\bug.diff)",
+    "body": "",
+    "files": [
+      {
+        "path": "src/requests/utils.py",
+        "additions": 9,
+        "deletions": 6
+      }
+    ],
+    "scores": {
+      "quality": 70,
+      "correctness_risk": 90,
+      "test_coverage": 80,
+      "readability": 85,
+      "pr_hygiene": 80
+    },
+    "gates": [],
+    "blast": {
+      "score": 10,
+      "files": 1,
+      "lines": 15,
+      "dirs": 1,
+      "hotspots": [],
+      "testFiles": 0,
+      "outsideCallers": 0,
+      "outsideFiles": 0,
+      "source": "llm"
+    },
+    "summary": "This PR introduces a regression in `requests.utils._parse_content_type_header` by incorrectly treating parameters without an '=' as key/value pairs with a boolean value of `True`. The original logic only parsed key/value pairs and ignored lone parameters, which callers rely on. The change also alters a docstring formatting but has no functional impact. The incorrect behavior can lead to unexpected entries in the returned dictionary, potentially breaking downstream code that expects only valid key/value pairs. The fix is to restore the original parsing logic and remove the erroneous handling of non‑key/value parameters. Self-check kept 1 of 1 finding(s).",
+    "verdict": "request_changes",
+    "findings": [
+      {
+        "file": "src/requests/utils.py",
+        "line": 511,
+        "severity": "critical",
+        "title": "Incorrect handling of parameters without '='",
+        "detail": "The updated implementation adds any parameter without an '=' as a key with a boolean value of `True`, which deviates from the original behavior that ignored such parameters. This regression can cause callers to receive unexpected entries in the parameters dictionary, potentially breaking logic that expects only key/value pairs. This violates the original contract of `_parse_content_type_header` and introduces a high correctness risk. The change should be reverted to the original logic that only processes key/value pairs.",
+        "suggestion": "if param and (idx := param.find(\"=\")) != -1:\n    key = param[:idx].strip(items_to_strip)\n    value = param[idx + 1 :].strip(items_to_strip)\n    params_dict[key.lower()] = value"
+      }
+    ],
+    "walkthrough": [
+      {
+        "file": "src/requests/utils.py",
+        "change": "Reverted incorrect handling of parameters without '=' in _parse_content_type_header; restored original logic that ignores such parameters."
+      }
+    ],
+    "engines": {
+      "llm": "custom/openai/gpt-oss-20b",
+      "s1": null
+    },
+    "model": "custom/openai/gpt-oss-20b",
+    "outsideImpact": {
+      "outsideCallers": 0,
+      "uniqueFiles": 0,
+      "callers": []
+    }
+  }
+}

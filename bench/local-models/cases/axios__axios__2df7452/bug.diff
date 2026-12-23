@@ -1,0 +1,31 @@
+diff --git a/lib/core/dispatchRequest.js b/lib/core/dispatchRequest.js
+--- a/lib/core/dispatchRequest.js
++++ b/lib/core/dispatchRequest.js
+@@ -73,26 +73,17 @@ export default function dispatchRequest(_config) {
+   throwIfCancellationRequested(config);
+ 
+   config.headers = AxiosHeaders.from(utils.getSafeProp(config, 'headers'));
+ 
+   // Transform request data
+   config.data = transformData.call(config, config.transformRequest);
+ 
+   if (['post', 'put', 'patch'].indexOf(config.method) !== -1) {
+-    const data = config.data;
+-
+-    // A Blob or File carries its own type; fetch and XHR would otherwise send
+-    // the urlencoded default as an explicit header and override it.
+-    config.headers.setContentType(
+-      utils.isBlob(data) || utils.isFile(data)
+-        ? data.type || 'application/octet-stream'
+-        : 'application/x-www-form-urlencoded',
+-      false
+-    );
++    config.headers.setContentType('application/x-www-form-urlencoded', false);
+   }
+ 
+   const adapter = adapters.getAdapter(config.adapter || defaults.adapter, config);
+ 
+   // Runs after resolution so a custom adapter is recognized in any form.
+   assertValidRequestUrl(config, () => adapter);
+ 
+   const now = resolveClock();

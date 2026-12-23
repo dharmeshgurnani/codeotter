@@ -1,0 +1,22 @@
+diff --git a/lib/core/AxiosHeaders.js b/lib/core/AxiosHeaders.js
+--- a/lib/core/AxiosHeaders.js
++++ b/lib/core/AxiosHeaders.js
+@@ -160,17 +160,17 @@ const isValidHeaderName = (str) => /^[-_a-zA-Z0-9^`|~,!#$%&'*+.]+$/.test(str.tri
+ // spelling, and no own `__proto__` slot is ever created for a later
+ // `Object.assign` to copy onto a plain object through the same setter.
+ const PROTO_HEADER_SLOT = '__Proto__';
+ 
+ const headerSlot = (name) => (name === '__proto__' ? PROTO_HEADER_SLOT : name);
+ 
+ function matchHeaderValue(context, value, header, filter, isHeaderNameFilter) {
+   if (utils.isFunction(filter)) {
+-    return filter.call(context, value, header);
++    return filter.call(this, value, header);
+   }
+ 
+   if (isHeaderNameFilter) {
+     value = header;
+   }
+ 
+   if (!utils.isString(value)) return;
+ 

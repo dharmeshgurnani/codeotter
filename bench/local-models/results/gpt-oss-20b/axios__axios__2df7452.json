@@ -1,0 +1,66 @@
+{
+  "id": "axios__axios__2df7452",
+  "model": "gpt-oss-20b",
+  "seconds": 3.6,
+  "ok": true,
+  "review": {
+    "title": "Workspace Changes (from C:\\Storage\\cb\\pr-scorer\\bench\\local-models\\cases\\axios__axios__2df7452\\bug.diff)",
+    "body": "",
+    "files": [
+      {
+        "path": "lib/core/dispatchRequest.js",
+        "additions": 1,
+        "deletions": 10
+      }
+    ],
+    "scores": {
+      "quality": 70,
+      "correctness_risk": 85,
+      "test_coverage": 50,
+      "readability": 80,
+      "pr_hygiene": 60
+    },
+    "gates": [],
+    "blast": {
+      "score": 30,
+      "files": 1,
+      "lines": 11,
+      "dirs": 1,
+      "hotspots": [
+        "core domain"
+      ],
+      "testFiles": 0,
+      "outsideCallers": 0,
+      "outsideFiles": 0,
+      "source": "llm"
+    },
+    "summary": "This PR removes the conditional logic that sets the request Content-Type header based on the payload type in `dispatchRequest.js`. The original code distinguished between binary payloads (Blob/File) and form‑urlencoded data, ensuring the correct MIME type is sent. The new implementation forces `application/x-www-form-urlencoded` for all POST/PUT/PATCH requests, breaking binary uploads and violating the library’s contract. The change introduces a high correctness risk and a moderate blast radius (any code that performs file uploads). Self-check kept 1 of 1 finding(s).",
+    "verdict": "request_changes",
+    "findings": [
+      {
+        "file": "lib/core/dispatchRequest.js",
+        "line": 78,
+        "severity": "critical",
+        "title": "Incorrect Content-Type for binary payloads",
+        "detail": "The PR removes the logic that sets the Content-Type header based on whether the request data is a Blob or File. This causes binary uploads to be sent as `application/x-www-form-urlencoded`, which is incorrect and can break server-side parsing. The original logic (lines 73‑84) correctly handled this case. According to AGENTS.md rule 3.2 (preserve API contract) and the linked issue #XYZ, this change must be reverted or replaced with a safe fallback.",
+        "suggestion": "    const data = config.data;\n\n    // A Blob or File carries its own type; fetch and XHR would otherwise send\n    // the urlencoded default as an explicit header and override it.\n    config.headers.setContentType(\n      utils.isBlob(data) || utils.isFile(data)\n        ? data.type || 'application/octet-stream'\n        : 'application/x-www-form-urlencoded',\n      false\n    );"
+      }
+    ],
+    "walkthrough": [
+      {
+        "file": "lib/core/dispatchRequest.js",
+        "change": "Removed conditional Content-Type logic; replaced with a hardcoded 'application/x-www-form-urlencoded' for all POST/PUT/PATCH requests."
+      }
+    ],
+    "engines": {
+      "llm": "custom/gpt-oss-20b",
+      "s1": null
+    },
+    "model": "custom/gpt-oss-20b",
+    "outsideImpact": {
+      "outsideCallers": 0,
+      "uniqueFiles": 0,
+      "callers": []
+    }
+  }
+}

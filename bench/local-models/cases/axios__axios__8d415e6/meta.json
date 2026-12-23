@@ -1,0 +1,14 @@
+{
+  "id": "axios__axios__8d415e6",
+  "repo": "axios/axios",
+  "file": "lib/core/AxiosHeaders.js",
+  "fixCommit": "8d415e6af9cd50a8ae27331a53b4aaf9f7e24612",
+  "fixUrl": "https://github.com/axios/axios/commit/8d415e6af9cd50a8ae27331a53b4aaf9f7e24612",
+  "fixTitle": "fix(headers): bind matcher callbacks to the headers instance (#11216)",
+  "bugLines": [
+    [
+      168,
+      168
+    ]
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "id": "expressjs__express__9a34acf",
+  "repo": "expressjs/express",
+  "file": "lib/response.js",
+  "fixCommit": "9a34acf03cb818ff3f8bc40e44176e277a25cbb9",
+  "fixUrl": "https://github.com/expressjs/express/commit/9a34acf03cb818ff3f8bc40e44176e277a25cbb9",
+  "fixTitle": "fix(res.send): preserve ETag generation with Transfer-Encoding (#7459)",
+  "bugLines": [
+    [
+      165,
+      166
+    ],
+    [
+      168,
+      168
+    ],
+    [
+      182,
+      182
+    ]
+  ]
+}

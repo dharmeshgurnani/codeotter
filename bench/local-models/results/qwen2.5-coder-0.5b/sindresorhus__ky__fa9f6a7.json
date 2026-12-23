@@ -1,0 +1,8 @@
+{
+  "id": "sindresorhus__ky__fa9f6a7",
+  "model": "qwen2.5-coder-0.5b",
+  "seconds": 4,
+  "ok": false,
+  "error": "Review failed: custom/qwen2.5-coder-0.5b did not submit a review in 3 step(s): ```json\n{\n  \"name\": \"Workspace Changes\",\n  \"arguments\": {\n    \"summary\": \"Workspace changes include the initial setup of the Ky model, including cloning search parameters and initializing the options.\n",
+  "review": null
+}

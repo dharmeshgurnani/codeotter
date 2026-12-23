@@ -1,0 +1,14 @@
+{
+  "id": "sindresorhus__ky__cc9b5a3",
+  "repo": "sindresorhus/ky",
+  "file": "source/utils/merge.ts",
+  "fixCommit": "cc9b5a330d04623052bf90aa09c9ffd938472a56",
+  "fixUrl": "https://github.com/sindresorhus/ky/commit/cc9b5a330d04623052bf90aa09c9ffd938472a56",
+  "fixTitle": "Fix `replaceOption()` crashing when wrapping a single hook type",
+  "bugLines": [
+    [
+      134,
+      136
+    ]
+  ]
+}

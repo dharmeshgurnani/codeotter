@@ -1,0 +1,69 @@
+diff --git a/src/flask/app.py b/src/flask/app.py
+--- a/src/flask/app.py
++++ b/src/flask/app.py
+@@ -7,17 +7,16 @@ import sys
+ import typing as t
+ import weakref
+ from datetime import timedelta
+ from functools import update_wrapper
+ from inspect import iscoroutinefunction
+ from itertools import chain
+ from types import TracebackType
+ from urllib.parse import quote as _url_quote
+-from urllib.parse import urlsplit
+ 
+ import click
+ from werkzeug.datastructures import Headers
+ from werkzeug.datastructures import ImmutableDict
+ from werkzeug.exceptions import BadRequestKeyError
+ from werkzeug.exceptions import HTTPException
+ from werkzeug.exceptions import InternalServerError
+ from werkzeug.routing import BuildError
+@@ -717,43 +716,41 @@ class Flask(App):
+         # debug passed to method overrides all other sources
+         if debug is not None:
+             self.debug = bool(debug)
+ 
+         server_name = self.config.get("SERVER_NAME")
+         sn_host = sn_port = None
+ 
+         if server_name:
+-            server_url = urlsplit(f"//{server_name}")
+-            sn_host = server_url.hostname
+-            sn_port = server_url.port
++            sn_host, _, sn_port = server_name.partition(":")
+ 
+         if not host:
+             if sn_host:
+                 host = sn_host
+             else:
+                 host = "127.0.0.1"
+ 
+         if port or port == 0:
+             port = int(port)
+-        elif sn_port is not None:
+-            port = sn_port
++        elif sn_port:
++            port = int(sn_port)
+         else:
+             port = 5000
+ 
+         options.setdefault("use_reloader", self.debug)
+         options.setdefault("use_debugger", self.debug)
+         options.setdefault("threaded", True)
+ 
+         cli.show_server_banner(self.debug, self.name)
+ 
+         from werkzeug.serving import run_simple
+ 
+         try:
+-            run_simple(host, port, self, **options)
++            run_simple(t.cast(str, host), port, self, **options)
+         finally:
+             # reset the first request information if the development server
+             # reset normally.  This makes it possible to restart the server
+             # without reloader and that stuff from an interactive shell.
+             self._got_first_request = False
+ 
+     def test_client(self, use_cookies: bool = True, **kwargs: t.Any) -> FlaskClient:
+         """Creates a test client for this application.  For information

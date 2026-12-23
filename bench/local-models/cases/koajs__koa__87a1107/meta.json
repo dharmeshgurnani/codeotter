@@ -1,0 +1,30 @@
+{
+  "id": "koajs__koa__87a1107",
+  "repo": "koajs/koa",
+  "file": "lib/response.js",
+  "fixCommit": "87a110705c2e108d30cc87bb8e4468eb34904e45",
+  "fixUrl": "https://github.com/koajs/koa/commit/87a110705c2e108d30cc87bb8e4468eb34904e45",
+  "fixTitle": "fix: handle HTTP/2 streams in response.writable and HEAD errors (#2107) (#2126)",
+  "bugLines": [
+    [
+      26,
+      30
+    ],
+    [
+      33,
+      34
+    ],
+    [
+      36,
+      36
+    ],
+    [
+      52,
+      52
+    ],
+    [
+      245,
+      245
+    ]
+  ]
+}

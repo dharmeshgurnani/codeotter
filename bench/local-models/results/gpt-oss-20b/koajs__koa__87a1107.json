@@ -1,0 +1,8 @@
+{
+  "id": "koajs__koa__87a1107",
+  "model": "gpt-oss-20b",
+  "seconds": 19,
+  "ok": false,
+  "error": "Review failed: custom/openai/gpt-oss-20b was cut off at its output limit: the answer is incomplete\n",
+  "review": null
+}

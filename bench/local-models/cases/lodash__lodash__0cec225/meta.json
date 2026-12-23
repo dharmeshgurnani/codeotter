@@ -1,0 +1,18 @@
+{
+  "id": "lodash__lodash__0cec225",
+  "repo": "lodash/lodash",
+  "file": "lodash.js",
+  "fixCommit": "0cec225778d4ac26c2bac95031ecc92a94f08bbb",
+  "fixUrl": "https://github.com/lodash/lodash/commit/0cec225778d4ac26c2bac95031ecc92a94f08bbb",
+  "fixTitle": "Fix lodash.isEqual for circular references (#4320) (#4515)",
+  "bugLines": [
+    [
+      5637,
+      5640
+    ],
+    [
+      5802,
+      5805
+    ]
+  ]
+}

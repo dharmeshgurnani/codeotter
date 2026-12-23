@@ -1,0 +1,14 @@
+{
+  "id": "sindresorhus__ky__8546080",
+  "repo": "sindresorhus/ky",
+  "file": "source/core/Ky.ts",
+  "fixCommit": "854608078545442344a29a0714a50b978e6d77e9",
+  "fixUrl": "https://github.com/sindresorhus/ky/commit/854608078545442344a29a0714a50b978e6d77e9",
+  "fixTitle": "Fix UTF-8 decoding of JSON error responses",
+  "bugLines": [
+    [
+      878,
+      878
+    ]
+  ]
+}

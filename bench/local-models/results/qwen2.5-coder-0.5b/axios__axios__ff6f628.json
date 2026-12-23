@@ -1,0 +1,8 @@
+{
+  "id": "axios__axios__ff6f628",
+  "model": "qwen2.5-coder-0.5b",
+  "seconds": 6.5,
+  "ok": false,
+  "error": "Review failed: custom/qwen2.5-coder-0.5b did not submit a review in 3 step(s): ```json\n{\n  \"name\": \"Workspace Changes\",\n  \"arguments\": {\n    \"summary\": \"Releases socket ownership when a keep-alive agent takes the socket back. The request's 'close' listener does this too, but fol\n",
+  "review": null
+}

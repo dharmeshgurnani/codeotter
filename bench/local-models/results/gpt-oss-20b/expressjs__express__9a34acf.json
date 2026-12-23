@@ -1,0 +1,8 @@
+{
+  "id": "expressjs__express__9a34acf",
+  "model": "gpt-oss-20b",
+  "seconds": 5.9,
+  "ok": false,
+  "error": "Review failed: Failed to parse tool call arguments as JSON\n",
+  "review": null
+}

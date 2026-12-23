@@ -1,0 +1,8 @@
+{
+  "id": "psf__requests__f0198e6",
+  "model": "qwen2.5-coder-0.5b",
+  "seconds": 2.1,
+  "ok": false,
+  "error": "Review failed: custom/qwen2.5-coder-0.5b did not score every finding when checking them\n",
+  "review": null
+}

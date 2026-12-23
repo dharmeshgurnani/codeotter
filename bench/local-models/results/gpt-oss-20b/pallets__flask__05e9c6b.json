@@ -1,0 +1,64 @@
+{
+  "id": "pallets__flask__05e9c6b",
+  "model": "gpt-oss-20b",
+  "seconds": 6.9,
+  "ok": true,
+  "review": {
+    "title": "Workspace Changes (from C:\\Storage\\cb\\pr-scorer\\bench\\local-models\\cases\\pallets__flask__05e9c6b\\bug.diff)",
+    "body": "",
+    "files": [
+      {
+        "path": "src/flask/app.py",
+        "additions": 4,
+        "deletions": 7
+      }
+    ],
+    "scores": {
+      "quality": 70,
+      "correctness_risk": 80,
+      "test_coverage": 0,
+      "readability": 80,
+      "pr_hygiene": 70
+    },
+    "gates": [],
+    "blast": {
+      "score": 20,
+      "files": 1,
+      "lines": 11,
+      "dirs": 1,
+      "hotspots": [],
+      "testFiles": 0,
+      "outsideCallers": 0,
+      "outsideFiles": 0,
+      "source": "llm"
+    },
+    "summary": "This PR simplifies the Flask server name parsing by replacing urllib.parse.urlsplit with a string partition, and casts the host to str when calling run_simple. While the intent is to reduce imports and simplify logic, the change breaks support for IPv6 server names and any server_name containing multiple colons, introducing a blocker‑level correctness risk. The cast to str is harmless but unnecessary. The PR does not add tests and the change has a limited blast radius within the Flask app module. Self-check kept 1 of 1 finding(s).",
+    "verdict": "request_changes",
+    "findings": [
+      {
+        "file": "src/flask/app.py",
+        "line": 716,
+        "severity": "critical",
+        "title": "IPv6 server_name parsing broken",
+        "detail": "The change replaces urlsplit with server_name.partition(\":\") which fails for IPv6 addresses like \"[::1]:5000\" and for names containing multiple colons. This introduces a blocker‑level correctness risk. According to AGENTS.md rule 3.2 (maintain backward compatibility) and CLAUDE.md rule 5.1 (avoid breaking changes), this must be reverted or replaced with a robust parser.",
+        "suggestion": "sn_host, _, sn_port = urlsplit(f\"//{server_name}\")\n            sn_host = server_url.hostname\n            sn_port = server_url.port"
+      }
+    ],
+    "walkthrough": [
+      {
+        "file": "src/flask/app.py",
+        "change": "Replaced urlsplit parsing with string partition, updated port assignment, and added a cast to str for run_simple."
+      }
+    ],
+    "engines": {
+      "llm": "custom/openai/gpt-oss-20b",
+      "s1": null
+    },
+    "model": "custom/openai/gpt-oss-20b",
+    "outsideImpact": {
+      "outsideCallers": 0,
+      "uniqueFiles": 0,
+      "callers": []
+    }
+  }
+}

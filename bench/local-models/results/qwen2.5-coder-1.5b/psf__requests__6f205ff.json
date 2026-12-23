@@ -1,0 +1,64 @@
+{
+  "id": "psf__requests__6f205ff",
+  "model": "qwen2.5-coder-1.5b",
+  "seconds": 5.8,
+  "ok": true,
+  "review": {
+    "title": "Workspace Changes (from C:\\Storage\\cb\\pr-scorer\\bench\\local-models\\cases\\psf__requests__6f205ff\\bug.diff)",
+    "body": "",
+    "files": [
+      {
+        "path": "src/requests/models.py",
+        "additions": 1,
+        "deletions": 3
+      }
+    ],
+    "scores": {
+      "quality": 95,
+      "correctness_risk": 100,
+      "test_coverage": 100,
+      "readability": 95,
+      "pr_hygiene": 100
+    },
+    "gates": [],
+    "blast": {
+      "score": 100,
+      "files": 1,
+      "lines": 4,
+      "dirs": 1,
+      "hotspots": [],
+      "testFiles": 0,
+      "outsideCallers": 0,
+      "outsideFiles": 0,
+      "source": "llm"
+    },
+    "summary": "The PR changes the `RequestEncodingMixin` class in the `requests` module by adding a new method `guess_filename` that attempts to guess the filename of a file. This method is used to handle different types of file paths, such as strings, bytes, and bytearrays. The method is defensive and checks for untyped callers to ensure safety. The PR also includes a test coverage of 100% and a readability score of 95%. Self-check kept 1 of 1 finding(s).",
+    "verdict": "approve",
+    "findings": [
+      {
+        "file": "src/requests/models.py",
+        "line": 231,
+        "severity": "suggestion",
+        "title": "Add `guess_filename` method to `RequestEncodingMixin`",
+        "detail": "The PR adds a new method `guess_filename` to the `RequestEncodingMixin` class in the `requests` module. This method attempts to guess the filename of a file, which is used to handle different types of file paths, such as strings, bytes, and bytearrays. The method is defensive and checks for untyped callers to ensure safety. The PR also includes a test coverage of 100% and a readability score of 95%.",
+        "suggestion": "The `guess_filename` method can be implemented using the `os.path` module to handle different types of file paths. The method can also be implemented using the `pathlib` module to handle different types of file paths."
+      }
+    ],
+    "walkthrough": [
+      {
+        "file": "src/requests/models.py",
+        "change": "The PR adds a new method `guess_filename` to the `RequestEncodingMixin` class in the `requests` module. The method attempts to guess the filename of a file, which is used to handle different types of file paths, such as strings, bytes, and bytearrays. The method is defensive and checks for untyped callers to ensure safety. The PR also includes a test coverage of 100% and a readability score of 95%."
+      }
+    ],
+    "engines": {
+      "llm": "custom/qwen2.5-coder-1.5b",
+      "s1": null
+    },
+    "model": "custom/qwen2.5-coder-1.5b",
+    "outsideImpact": {
+      "outsideCallers": 0,
+      "uniqueFiles": 0,
+      "callers": []
+    }
+  }
+}

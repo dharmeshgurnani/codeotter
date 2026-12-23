@@ -8,6 +8,10 @@
 
 **Self-hosted · GitHub, GitLab, Gitea, Forgejo, Bitbucket, Azure DevOps · 6 scores from 0 to 100 · 9 merge gates**
 
+<img src="assets/videos/review-demo.gif" alt="npx codeotter review flags a one-line diff that removes a prototype-pollution guard as CRITICAL and suggests the fix" width="860" />
+
+<sub>One-line diff, one command: CodeOtter with the open-weight <code>gpt-oss-20b</code> catches a removed prototype-pollution guard. Recorded with <a href="bench/gif/review.tape">bench/gif/review.tape</a>.</sub>
+
 <p>
   <a href="#-deploy-in-one-click"><strong>Deploy</strong></a> &middot;
   <a href="https://codeotter.io?utm_source=github&utm_medium=readme"><strong>Website</strong></a> &middot;
@@ -53,10 +57,12 @@ In a git repository, review your unstaged changes (`--staged` for staged ones, `
 export ANTHROPIC_API_KEY=sk-ant-...
 npx -y codeotter review --provider anthropic --model claude-sonnet-5-5
 
-# or a local model, no key
-ollama pull qwen2.5-coder
-npx -y codeotter review --provider ollama
+# or a local model, no key (about 16 GB of free memory)
+ollama pull gpt-oss:20b
+npx -y codeotter review --provider ollama --model gpt-oss:20b
 ```
+
+Which local model? In our [open-model benchmark](bench/local-models/) on 24 real bug fixes, models of 1.5B parameters and under caught none of the bugs, while gpt-oss-20b caught 11 of the 20 it reviewed ([results](bench/local-models/RESULTS.md)). Pick the largest open model your machine can hold.
 
 Use it from Claude Code, Cursor or any MCP client that reads `mcpServers` JSON:
 

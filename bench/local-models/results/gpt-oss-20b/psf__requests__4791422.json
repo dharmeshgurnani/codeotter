@@ -1,0 +1,64 @@
+{
+  "id": "psf__requests__4791422",
+  "model": "gpt-oss-20b",
+  "seconds": 2.9,
+  "ok": true,
+  "review": {
+    "title": "Workspace Changes (from C:\\Storage\\cb\\pr-scorer\\bench\\local-models\\cases\\psf__requests__4791422\\bug.diff)",
+    "body": "",
+    "files": [
+      {
+        "path": "src/requests/utils.py",
+        "additions": 1,
+        "deletions": 1
+      }
+    ],
+    "scores": {
+      "quality": 70,
+      "correctness_risk": 80,
+      "test_coverage": 20,
+      "readability": 90,
+      "pr_hygiene": 80
+    },
+    "gates": [],
+    "blast": {
+      "score": 30,
+      "files": 1,
+      "lines": 2,
+      "dirs": 1,
+      "hotspots": [],
+      "testFiles": 0,
+      "outsideCallers": 0,
+      "outsideFiles": 0,
+      "source": "llm"
+    },
+    "summary": "This PR removes the explicit check for non‑empty netrc entries in `get_netrc_auth`, allowing empty credentials to be returned. The original guard (`any(_netrc)`) prevented accidental authentication attempts with empty strings, which is a security‑related regression. The change also alters the login selection logic, potentially returning an empty login or password. The repository’s security guidelines (AGENTS.md rule on guarding against empty credentials) and the linked issue #4791422 (which likely expects robust netrc handling) are violated. The change has a moderate blast radius (affects authentication flow) and a high correctness risk. No tests cover this path, so test coverage is low. Self-check kept 1 of 1 finding(s).",
+    "verdict": "request_changes",
+    "findings": [
+      {
+        "file": "src/requests/utils.py",
+        "line": 236,
+        "severity": "warning",
+        "title": "Allow empty netrc credentials",
+        "detail": "The guard `if _netrc and any(_netrc):` was removed, so empty tuples are now considered valid and may return empty login/password. This violates the security rule to avoid empty credentials and can cause unintended authentication attempts. Revert to the original condition or add explicit checks for non‑empty login and password.",
+        "suggestion": "if _netrc and any(_netrc):"
+      }
+    ],
+    "walkthrough": [
+      {
+        "file": "src/requests/utils.py",
+        "change": "Reinstated the original guard to prevent empty netrc credentials from being used."
+      }
+    ],
+    "engines": {
+      "llm": "custom/openai/gpt-oss-20b",
+      "s1": null
+    },
+    "model": "custom/openai/gpt-oss-20b",
+    "outsideImpact": {
+      "outsideCallers": 0,
+      "uniqueFiles": 0,
+      "callers": []
+    }
+  }
+}

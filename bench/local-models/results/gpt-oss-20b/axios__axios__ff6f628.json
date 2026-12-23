@@ -1,0 +1,64 @@
+{
+  "id": "axios__axios__ff6f628",
+  "model": "gpt-oss-20b",
+  "seconds": 3.2,
+  "ok": true,
+  "review": {
+    "title": "Workspace Changes (from C:\\Storage\\cb\\pr-scorer\\bench\\local-models\\cases\\axios__axios__ff6f628\\bug.diff)",
+    "body": "",
+    "files": [
+      {
+        "path": "lib/adapters/http.js",
+        "additions": 0,
+        "deletions": 11
+      }
+    ],
+    "scores": {
+      "quality": 70,
+      "correctness_risk": 80,
+      "test_coverage": 60,
+      "readability": 80,
+      "pr_hygiene": 70
+    },
+    "gates": [],
+    "blast": {
+      "score": 20,
+      "files": 1,
+      "lines": 11,
+      "dirs": 1,
+      "hotspots": [],
+      "testFiles": 0,
+      "outsideCallers": 0,
+      "outsideFiles": 0,
+      "source": "llm"
+    },
+    "summary": "This PR removes the `releaseSocketOwner` helper and its registration on the socket’s `free` event in Axios’s HTTP adapter. The helper was essential for clearing the `kAxiosCurrentReq` symbol when a keep‑alive socket is returned to the pool, preventing memory leaks after a request completes. Without it, finished requests remain reachable until the socket is reused or closed, violating issue #10780 and potentially causing long‑running leaks. The change also removes the explanatory comment that documented this behaviour. The rest of the code remains unchanged, so the adapter still functions but with a higher correctness risk.\n\nThe fix is to restore the helper and its event binding, keeping the original comment for clarity. This aligns with the repository’s guidelines on maintaining resource cleanup and prevents the identified memory‑leak risk.\n\nOverall, the PR introduces a blocker that must be addressed before approval.\n Self-check kept 1 of 1 finding(s).",
+    "verdict": "request_changes",
+    "findings": [
+      {
+        "file": "lib/adapters/http.js",
+        "line": 68,
+        "severity": "critical",
+        "title": "Missing socket ownership cleanup",
+        "detail": "The `releaseSocketOwner` function and its registration on the socket’s `free` event were removed. This function clears the `kAxiosCurrentReq` symbol when a keep‑alive socket is returned to the pool, preventing memory leaks after a request completes (issue #10780). Without it, finished requests remain reachable until the socket is reused or closed, increasing correctness risk.\n\nRe‑add the helper and the event binding to restore proper cleanup.\n",
+        "suggestion": "// Releases socket ownership when a keep‑alive agent takes the socket back. The\n// request's 'close' listener does this too, but follow-redirects does not emit\n// 'close' after a successful response, so without this a pooled socket would\n// keep the finished request (and everything it references) reachable until the\n// socket is reused or closed. A request that reuses the socket only receives\n// its 'socket' event on a later tick, so this never clears the next owner.\nfunction releaseSocketOwner() {\n  this[kAxiosCurrentReq] = null;\n}"
+      }
+    ],
+    "walkthrough": [
+      {
+        "file": "lib/adapters/http.js",
+        "change": "Re‑added the `releaseSocketOwner` helper and the `socket.on('free', releaseSocketOwner)` event binding to ensure pooled sockets clear their current request reference, preventing memory leaks."
+      }
+    ],
+    "engines": {
+      "llm": "custom/openai/gpt-oss-20b",
+      "s1": null
+    },
+    "model": "custom/openai/gpt-oss-20b",
+    "outsideImpact": {
+      "outsideCallers": 0,
+      "uniqueFiles": 0,
+      "callers": []
+    }
+  }
+}

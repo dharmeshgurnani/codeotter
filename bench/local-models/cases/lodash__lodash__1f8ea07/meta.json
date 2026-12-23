@@ -1,0 +1,18 @@
+{
+  "id": "lodash__lodash__1f8ea07",
+  "repo": "lodash/lodash",
+  "file": "lodash.js",
+  "fixCommit": "1f8ea07746963a535385a5befc19fa687a627d2b",
+  "fixUrl": "https://github.com/lodash/lodash/commit/1f8ea07746963a535385a5befc19fa687a627d2b",
+  "fixTitle": "fix: prototype pollution in _.defaultsDeep (#4336)",
+  "bugLines": [
+    [
+      6592,
+      6592
+    ],
+    [
+      6600,
+      6600
+    ]
+  ]
+}

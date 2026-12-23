@@ -1,0 +1,8 @@
+{
+  "id": "psf__requests__4791422",
+  "model": "qwen2.5-coder-0.5b",
+  "seconds": 4.5,
+  "ok": false,
+  "error": "Review failed: custom/qwen2.5-coder-0.5b did not submit a review in 3 step(s): {\n    \"name\": \"Workspace Changes\",\n    \"arguments\": {\n        \"summary\": \"Workspace changes for the PSF request in the local model.\",\n        \"verdict\": \"approve\",\n        \"scores\": {\n            \"qua\n",
+  "review": null
+}

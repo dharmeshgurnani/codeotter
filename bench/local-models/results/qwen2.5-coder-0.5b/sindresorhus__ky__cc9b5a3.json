@@ -1,0 +1,8 @@
+{
+  "id": "sindresorhus__ky__cc9b5a3",
+  "model": "qwen2.5-coder-0.5b",
+  "seconds": 4.3,
+  "ok": false,
+  "error": "Review failed: custom/qwen2.5-coder-0.5b did not submit a review in 3 step(s): {\n\tsummary: \"Workspace Changes\",\n\tverdict: \"approve\",\n\tscores: {\n\t\tquality: 100,\n\t\tcorrectness_risk: 100,\n\t\ttest_coverage: 100,\n\t\treadability: 100,\n\t\tpr_hygiene: 100,\n\tblast_radius: 100\n\t},\n\tfindings:\n",
+  "review": null
+}

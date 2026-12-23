@@ -1,0 +1,24 @@
+diff --git a/source/core/Ky.ts b/source/core/Ky.ts
+--- a/source/core/Ky.ts
++++ b/source/core/Ky.ts
+@@ -870,19 +870,17 @@ export class Ky {
+ 		let reader: ReadableStreamDefaultReader<Uint8Array>;
+ 		try {
+ 			reader = body.getReader();
+ 		} catch {
+ 			// Another consumer already locked the stream.
+ 			return undefined;
+ 		}
+ 
+-		const contentType = response.headers.get('content-type') ?? '';
+-		// JSON uses UTF-8 regardless of the charset parameter (RFC 8259).
+-		const decoder = this.#isJsonContentType(contentType) ? new TextDecoder() : createTextDecoder(contentType);
++		const decoder = createTextDecoder(response.headers.get('content-type') ?? '');
+ 		const chunks: string[] = [];
+ 		let totalBytes = 0;
+ 
+ 		const readAll = (async (): Promise<string | undefined> => {
+ 			try {
+ 				for (;;) {
+ 					// eslint-disable-next-line no-await-in-loop
+ 					const {done, value} = await reader.read();

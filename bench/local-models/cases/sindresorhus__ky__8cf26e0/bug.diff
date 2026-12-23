@@ -1,0 +1,22 @@
+diff --git a/source/utils/merge.ts b/source/utils/merge.ts
+--- a/source/utils/merge.ts
++++ b/source/utils/merge.ts
+@@ -342,17 +342,17 @@ const deepMergeInternal = <T>(isRoot: boolean, ...sources: Array<Partial<T> | un
+ 				if (isRoot && key === 'retry' && !isReplace) {
+ 					if (isObject(value) && typeof returnValue[key] === 'number') {
+ 						returnValue = {...returnValue, [key]: {limit: returnValue[key]}};
+ 					} else if (typeof value === 'number' && isObject(returnValue[key])) {
+ 						value = {limit: value};
+ 					}
+ 				}
+ 
+-				if (!isReplace && isMergeable(returnValue[key]) && isMergeable(value) && Array.isArray(returnValue[key]) === Array.isArray(value)) {
++				if (!isReplace && isMergeable(returnValue[key]) && isMergeable(value)) {
+ 					value = deepMergeInternal<unknown>(false, returnValue[key], value);
+ 				}
+ 
+ 				returnValue = {...returnValue, [key]: value};
+ 			}
+ 
+ 			// Scoped to the root options level so it never rewrites nested user data that
+ 			// happens to contain a `hooks` key (e.g. a `json` request body).

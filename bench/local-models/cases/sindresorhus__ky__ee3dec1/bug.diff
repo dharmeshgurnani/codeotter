@@ -1,0 +1,34 @@
+diff --git a/source/utils/merge.ts b/source/utils/merge.ts
+--- a/source/utils/merge.ts
++++ b/source/utils/merge.ts
+@@ -305,27 +305,21 @@ const deepMergeInternal = <T>(isRoot: boolean, ...sources: Array<Partial<T> | un
+ 						searchParameters = searchParameters === undefined ? cloneShallow(value) : appendSearchParameters(searchParameters, value);
+ 					}
+ 
+ 					continue;
+ 				}
+ 
+ 				// `retry` accepts a number as shorthand for `{limit: number}`. Expand it before
+ 				// merging so extending a numeric `retry` with an object keeps the limit instead
+-				// of dropping it (e.g. `ky.create({retry: 3}).extend({retry: {methods: ['get']}})`),
+-				// and extending an object `retry` with a number keeps the other options
+-				// (e.g. `ky.create({retry: {methods: ['post']}}).extend({retry: 3})`).
++				// of dropping it (e.g. `ky.create({retry: 3}).extend({retry: {methods: ['get']}})`).
+ 				// Scoped to the root options level so it never rewrites nested user data that
+ 				// happens to contain a `retry` key (e.g. a `json` request body).
+-				if (isRoot && key === 'retry' && !isReplace) {
+-					if (isObject(value) && typeof returnValue[key] === 'number') {
+-						returnValue = {...returnValue, [key]: {limit: returnValue[key]}};
+-					} else if (typeof value === 'number' && isObject(returnValue[key])) {
+-						value = {limit: value};
+-					}
++				if (isRoot && key === 'retry' && isObject(value) && !isReplace && typeof returnValue[key] === 'number') {
++					returnValue = {...returnValue, [key]: {limit: returnValue[key]}};
+ 				}
+ 
+ 				if (!isReplace && isMergeable(returnValue[key]) && isMergeable(value)) {
+ 					value = deepMergeInternal<unknown>(false, returnValue[key], value);
+ 				}
+ 
+ 				returnValue = {...returnValue, [key]: value};
+ 			}

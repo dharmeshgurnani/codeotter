@@ -1,0 +1,8 @@
+{
+  "id": "sindresorhus__ky__7c1272b",
+  "model": "llama-3.2-1b",
+  "seconds": 3.2,
+  "ok": false,
+  "error": "Review failed: custom/llama-3.2-1b returned a review without a summary\n",
+  "review": null
+}

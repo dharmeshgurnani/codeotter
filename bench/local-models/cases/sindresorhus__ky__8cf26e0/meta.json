@@ -1,0 +1,14 @@
+{
+  "id": "sindresorhus__ky__8cf26e0",
+  "repo": "sindresorhus/ky",
+  "file": "source/utils/merge.ts",
+  "fixCommit": "8cf26e0e78d7a734f5e2846bdd65b66a936c13b3",
+  "fixUrl": "https://github.com/sindresorhus/ky/commit/8cf26e0e78d7a734f5e2846bdd65b66a936c13b3",
+  "fixTitle": "Fix stale array entries when merging JSON objects",
+  "bugLines": [
+    [
+      350,
+      350
+    ]
+  ]
+}
