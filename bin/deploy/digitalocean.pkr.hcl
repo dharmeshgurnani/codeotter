@@ -43,7 +43,12 @@ build {
     content     = <<-EOF
       #!/bin/bash
       set -euo pipefail
-      curl -fsSL https://raw.githubusercontent.com/dharmeshgurnani/CodeOtter/main/bin/install.sh | bash
+      ref=v0.15.0
+      script="$(mktemp)"
+      curl -fsSL "https://raw.githubusercontent.com/dharmeshgurnani/CodeOtter/$ref/bin/install.sh" -o "$script"
+      echo "a213abe230578c007df902fdc09b30af88de97d6ffb26c8f99cd3fe609184249  $script" | sha256sum -c -
+      CODEOTTER_REF="$ref" bash "$script"
+      rm -f "$script"
     EOF
   }
 
@@ -74,10 +79,14 @@ build {
       "chmod +x /var/lib/cloud/scripts/per-instance/001_onboot /etc/update-motd.d/99-one-click",
       "apt-get -qqy update",
       "apt-get -qqy -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold full-upgrade",
-      "curl -fsSL https://get.docker.com | sh",
+      "curl -fsSL -o /root/get-docker.sh https://raw.githubusercontent.com/docker/docker-install/8ad27bd3ac871feabe62f1d926c4067800c1732f/install.sh",
+      "echo '77f623a9f23857ebc45a50e37696fc406e3a60bda4ef17399444f792ecf8895d  /root/get-docker.sh' | sha256sum -c -",
+      "sh /root/get-docker.sh && rm /root/get-docker.sh",
       "ufw limit ssh && ufw allow http && ufw allow https && ufw allow 4747/tcp && ufw --force enable",
       "mkdir -p /root/do && cd /root/do",
-      "curl -fsSL --remote-name-all https://raw.githubusercontent.com/digitalocean/marketplace-partners/master/scripts/{90-cleanup,99-img-check}.sh",
+      "curl -fsSL --remote-name-all https://raw.githubusercontent.com/digitalocean/marketplace-partners/fb9f872e7ade13b530da5ef2b7a3e7938c0f3774/scripts/{90-cleanup,99-img-check}.sh",
+      "echo '5e2fe7ce30892a26ed2731238d9f26c40ae8b1084b070ce095f3b99ab1a2cc81  90-cleanup.sh' | sha256sum -c -",
+      "echo '91ff2b1880439c97ccdc49554c5ed8901b89ef250c8ac5fffe52811c68abac49  99-img-check.sh' | sha256sum -c -",
       "bash 90-cleanup.sh",
       "bash 99-img-check.sh",
       "rm -r /root/do",
