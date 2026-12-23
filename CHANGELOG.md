@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+## 0.15.0 (2026-12-23)
+
+### Contributors
+
+- Divyansh Gupta (@Divyanshgupta2580): CodeReviewer hunks keep removed lines that start with `--` (#308).
+- Jay (@jay23606): repository names under nested organization prefixes in the sidebar (#290).
+
+### Changes
+
+- **Gemini reviews no longer fail after the first file read.** Gemini returns a thought signature with each tool call and refuses the next request without it ("Function call is missing a thought_signature"). The review agent now sends each signature back with its call, so reviews on Gemini, directly or through an OpenAI-compatible gateway, can read files over several steps (#343).
+- **CodeReviewer hunks keep lines that look like diff headers.** A removed line starting with `--` or an added line starting with `++` inside a hunk was dropped before CodeReviewer saw it (#308).
+- **The sidebar shows the full repository name under a nested organization.** GitLab subgroups and Azure DevOps projects showed only the first segment after the organization (#290).
 - **The reviewed diff matches the reviewed commit.** The pull request and its diff were read separately, so a push in between gave the new commit's diff with the old head: inline comments were pinned to the wrong commit and checks published on a commit that was not reviewed. CodeOtter now re-reads the pull request after the diff and reads the diff again if the head moved; a head that keeps moving fails the review (#306).
 - **Max findings is a hard cap.** A review stores and posts at most the repository's Max findings, even when the model returns more (#309).
 - **Repository guides come from the base branch only.** On GitHub, when `AGENTS.md` or `CLAUDE.md` could not be read at a pull request's base branch, CodeOtter read the default branch's copy instead, so a PR into `release/1.x` without guides, or a failed read, was reviewed with `main`'s guidelines. A base branch without guides now gets none (#307).
