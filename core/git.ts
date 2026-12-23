@@ -141,10 +141,12 @@ const APP_TOKEN_MARGIN = 5 * 60_000;
 const APP_MISS_TTL = 10 * 60_000;
 let appTokenKey = "";
 const appInstallations = new Map<string, number>();
+const repoInstallations = new Map<string, number>();
 const appTokens = new Map<number, { token: string; expires: number }>();
 const appMisses = new Map<string, number>();
 export function forgetAppTokens(): void {
   appInstallations.clear();
+  repoInstallations.clear();
   appTokens.clear();
   appMisses.clear();
 }
@@ -163,9 +165,14 @@ export async function appInstallationToken(target: string): Promise<string> {
   const now = Date.now();
   if (isRepo && (appMisses.get(target) || 0) > now) return "";
   const owner = target.split("/")[0].toLowerCase();
-  let installation = appInstallations.get(owner);
-  const cached = installation ? appTokens.get(installation) : undefined;
-  if (cached && cached.expires - APP_TOKEN_MARGIN > now) return cached.token;
+  const repoKey = target.toLowerCase();
+  let installation = isRepo ? repoInstallations.get(repoKey) : appInstallations.get(owner);
+  const cachedToken = (id: number | undefined) => {
+    const cached = id ? appTokens.get(id) : undefined;
+    return cached && cached.expires - APP_TOKEN_MARGIN > now ? cached.token : "";
+  };
+  const known = cachedToken(installation);
+  if (known) return known;
   const jwt = createGitHubAppJwt(app.id, app.pem);
   if (!installation && isRepo) {
     const res = await guardedFetch("github", "GitHub", `https://api.github.com/repos/${target}/installation`, { headers: appHeaders(jwt), redirect: "error", signal: AbortSignal.timeout(10000) });
@@ -174,7 +181,7 @@ export async function appInstallationToken(target: string): Promise<string> {
     const body: unknown = await res.json();
     installation = installationId(body && typeof body === "object" && "id" in body ? body.id : undefined);
     if (!installation) throw new Error("installation lookup returned no id");
-    appInstallations.set(owner, installation);
+    repoInstallations.set(repoKey, installation);
   } else if (!installation) {
     const res = await guardedFetch("github", "GitHub", "https://api.github.com/app/installations?per_page=100", { headers: appHeaders(jwt), redirect: "error", signal: AbortSignal.timeout(10000) });
     if (!res.ok) throw new Error(`installation list answered ${res.status}`);
@@ -185,8 +192,13 @@ export async function appInstallationToken(target: string): Promise<string> {
     installation = appInstallations.get(owner);
     if (!installation) return "";
   }
+  const shared = cachedToken(installation);
+  if (shared) return shared;
   const res = await guardedFetch("github", "GitHub", `https://api.github.com/app/installations/${installation}/access_tokens`, { method: "POST", headers: appHeaders(jwt), redirect: "error", signal: AbortSignal.timeout(10000) });
-  if (res.status === 404) { appInstallations.delete(owner); if (isRepo) appMisses.set(target, now + APP_MISS_TTL); return ""; }
+  if (res.status === 404) {
+    if (isRepo) { repoInstallations.delete(repoKey); appMisses.set(target, now + APP_MISS_TTL); } else appInstallations.delete(owner);
+    return "";
+  }
   if (!res.ok) throw new Error(`installation token answered ${res.status}`);
   const data: unknown = await res.json();
   const field = (k: string): unknown => (data && typeof data === "object" && k in data ? (data as Record<string, unknown>)[k] : undefined);
