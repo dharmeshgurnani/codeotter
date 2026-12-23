@@ -66,7 +66,7 @@ CodeOtter posts reviews, inline comments and commit statuses (including `codeott
 - Cloud webhooks listen for `pullrequest:created`, `pullrequest:updated`, `pullrequest:push` and `pullrequest:comment_created`. They go to `<APP_URL>/webhooks/bitbucket`.
 - Data Center webhooks listen for `pr:opened`, `pr:from_ref_updated` and `pr:comment:added`. They go to `<APP_URL>/webhooks/bitbucketdc`.
 - Both are signed with `X-Hub-Signature`, using one generated secret per provider. A delivery is only a nudge: CodeOtter reads the pull request again from Bitbucket.
-- Bitbucket Cloud has no repository-wide comment feed, so the catch-up poll lists open pull requests updated since the last check and reads their comments.
+- Neither Cloud nor Data Center has a repository-wide comment feed, so the catch-up poll lists open pull requests updated since the last check and reads their comments. Data Center pages through all open pull requests (up to 1,000) to find them.
 - Data Center pull request heads are fetched from `refs/pull-requests/<n>/from`.
 - Comment commands (`/review`, `/describe`, `/improve`, `/ask`, `/docs`, `/changelog`, `/fix`, `/override`) run only when **PR comment commands** is on, and only for users with write access:
   - Cloud: write or admin permission on the repository. Reading another user's permission needs an admin-level token; with a token that cannot, no one is trusted and commands do not run.

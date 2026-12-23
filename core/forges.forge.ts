@@ -1029,7 +1029,7 @@ function bitbucketdc(id: string, f: AuthedConfig): Forge {
     },
     async commentsSince(repo, since) {
       const t = Date.parse(since);
-      const prs = (await list<DcPull>(`${r(repo)}/pull-requests?state=OPEN&order=NEWEST`, 100)).filter((p) => Number(p.updatedDate) > t).slice(0, 30);
+      const prs = (await list<DcPull>(`${r(repo)}/pull-requests?state=OPEN&order=NEWEST`, 1000)).filter((p) => Number(p.updatedDate) > t);
       const out: ForgeComment[] = [];
       for (const p of prs) out.push(...(await comments(repo, p.id)).filter((c) => Date.parse(c.created_at) > t));
       return out;
@@ -1392,7 +1392,7 @@ function azure(id: string, f: AuthedConfig): Forge {
     },
     async commentsSince(repo, since) {
       const t = Date.parse(since);
-      const prs = ((await api<AzList<AzPull> | null>(`${g(repo)}/pullrequests?searchCriteria.status=active&$top=100`))?.value || []).slice(0, 30);
+      const prs = (await api<AzList<AzPull> | null>(`${g(repo)}/pullrequests?searchCriteria.status=active&$top=200`))?.value || [];
       const out: ForgeComment[] = [];
       for (const p of prs) {
         for (const th of await threads(repo, p.pullRequestId)) {

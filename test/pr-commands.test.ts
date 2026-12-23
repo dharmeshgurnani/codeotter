@@ -17,7 +17,7 @@ test("PR comment commands", async (ctx) => {
 const block = serverBlock("pr-commands");
 
 const realFetch = globalThis.fetch;
-function load({ forgePermission = "write", forgeStatus = 0, toolFails = false } = {}) {
+function load({ forgePermission = "write", forgeStatus = 0, toolFails = false, ghPages = [] as unknown[][] } = {}) {
   const calls: unknown[][] = [];
   const forgejo = makeForge("forgejo", { kind: "gitea", label: "Forgejo", url: "https://git.example", token: "t" });
   const stubFetch: typeof fetch = async (url, init = {}) => {
@@ -33,7 +33,7 @@ function load({ forgePermission = "write", forgeStatus = 0, toolFails = false } 
     forgeOf: () => forgejo,
     prUrlFor: (repo: string, n: number) => (repo.startsWith("forgejo~") ? `https://git.example/${repo.slice(8)}/pulls/${n}` : `https://github.com/${repo}/pull/${n}`),
     oneLine: (x: unknown, max: number) => String(x).replace(/\s+/g, " ").slice(0, max),
-    ghAsync: async (...a: string[]) => { calls.push(["gh", ...a]); return "[]"; },
+    ghAsync: async (...a: string[]) => { calls.push(["gh", ...a]); return JSON.stringify(ghPages[Number(/[?&]page=(\d+)/.exec(a[1] || "")?.[1]) - 1] || []); },
     ghAsApp: async (_repo: string, ...a: string[]) => { calls.push(["gh", ...a]); return "[]"; },
     score: async (url: string, force: boolean, repo: string) => { calls.push(["score", url, force, repo]); return { pr: { url } }; },
     syncPrComments: async (r: { pr: { url: string } }, repo: string, opts: unknown) => { calls.push(["sync", r.pr.url, repo, opts]); return []; },
@@ -110,9 +110,18 @@ ctx.diagnostic("failures are replied to");
 const l = load();
 await l.commentsSince("acme/shop", "2026-10-04T10:00:00.000Z");
 await l.commentsSince("forgejo~acme/shop", "2026-10-04T10:00:00.000Z");
-assert.strictEqual(l.calls[0][2], "repos/acme/shop/issues/comments?since=2026-10-04T10%3A00%3A00.000Z&sort=created&direction=asc&per_page=100");
+assert.strictEqual(l.calls[0][2], "repos/acme/shop/issues/comments?since=2026-10-04T10%3A00%3A00.000Z&sort=created&direction=asc&per_page=100&page=1");
 assert.strictEqual(l.calls[1][1], "repos/acme/shop/issues/comments?since=2026-10-04T10%3A00%3A00.000Z&limit=50");
 ctx.diagnostic("comments listed since the last poll");
+
+const edited = Array.from({ length: 100 }, (_, i) => ({ id: i + 1, body: "🦦 CodeOtter scores", created_at: "2026-10-01T00:00:00Z" }));
+const fresh = { id: 501, body: "/review", created_at: "2026-10-04T10:00:30Z", html_url: "https://github.com/acme/shop/pull/7#issuecomment-501" };
+const pg = load({ ghPages: [edited, [fresh]] });
+const all = await pg.commentsSince("acme/shop", "2026-10-04T10:00:00.000Z") as { id: number }[];
+assert.strictEqual(all.length, 101);
+assert.strictEqual(all.at(-1)?.id, 501, "a new command behind a page of edited older comments is still read");
+assert.deepStrictEqual(pg.calls.map((c) => /&page=(\d+)$/.exec(String(c[2]))?.[1]), ["1", "2"], "stops at the first short page");
+ctx.diagnostic("GitHub: every page of comments updated since the last poll");
 
 globalThis.fetch = realFetch;
 
