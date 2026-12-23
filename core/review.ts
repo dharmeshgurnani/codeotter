@@ -2,7 +2,7 @@
 import { APP_URL, attribution, REPO_RE } from "./config.ts";
 import { PROVIDERS } from "./providers.ts";
 import { store } from "./store.ts";
-import { createPrComment, forgeOf, ghAsApp, ghAsync, githubCommenter, isForgeRepo, parsePrUrl, prFetchSource, prUrlFor, readPr, repos, validPrUrl } from "./git.ts";
+import { createPrComment, forgeOf, ghAsApp, ghAsync, githubCommenter, isForgeRepo, parsePrUrl, prFetchSource, prUrlFor, readPr, readPrDiffAtHead, repos, validPrUrl } from "./git.ts";
 import { CHECKS_CONTEXT, checksFailed, checksFinished, checksStarted, keptOverrides, postCommitStatus, SHA_RE } from "./merge-checks.ts";
 import type { CheckOverride, StatusState } from "./merge-checks.ts";
 import { llmConfig, metered, newUsage, s1Config } from "./models.ts";
@@ -251,9 +251,11 @@ export async function startOrPollReview(ref: string, force: boolean, repo?: stri
     let closeFiles = () => {};
     try {
       if (cached?.pr) live.pr = JSON.parse(await readPr(urlGuess, spec));
+      const atHead = await readPrDiffAtHead(urlGuess, spec, live.pr);
+      live.pr = atHead.pr;
+      const rawDiff = atHead.diff;
       if (publish) await checksStarted(repoOf(live.pr), live.pr.headRefOid || "", live.pr.url, checksRun ? customCount(checks) : 0).catch((e) => console.warn(`[checks] ${(e as Error).message}`));
-      const [rawDiff, guides, learnings, fileRules] = await Promise.all([
-        readPr(urlGuess, spec, true),
+      const [guides, learnings, fileRules] = await Promise.all([
         prGuide(repoOf(live.pr), live.pr, rc.rulesSource),
         getRepoLearnings(repoOf(pr)),
         effectiveRules(repoOf(live.pr), rc, live.pr),

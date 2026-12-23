@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **The reviewed diff matches the reviewed commit.** The pull request and its diff were read separately, so a push in between gave the new commit's diff with the old head: inline comments were pinned to the wrong commit and checks published on a commit that was not reviewed. CodeOtter now re-reads the pull request after the diff and reads the diff again if the head moved; a head that keeps moving fails the review (#306).
 - **Max findings is a hard cap.** A review stores and posts at most the repository's Max findings, even when the model returns more (#309).
 - **Repository guides come from the base branch only.** On GitHub, when `AGENTS.md` or `CLAUDE.md` could not be read at a pull request's base branch, CodeOtter read the default branch's copy instead, so a PR into `release/1.x` without guides, or a failed read, was reviewed with `main`'s guidelines. A base branch without guides now gets none (#307).
 - **The audit CSV export holds every entry.** It stopped at 50,000 entries while `CODEOTTER_AUDIT_MAX` keeps more. Skip title keywords are no longer masked as a secret in the audit log ([Audit log](https://docs.codeotter.io/docs/accounts-and-roles#audit-log), #301).
