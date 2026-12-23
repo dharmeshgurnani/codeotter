@@ -1,6 +1,6 @@
 services:
   codeotter:
-    image: ghcr.io/dharmeshgurnani/codeotter:0.14.0
+    image: ghcr.io/dharmeshgurnani/codeotter:0.15.0
     restart: unless-stopped
     expose:
       - 4747
