@@ -1,7 +1,7 @@
 // Rate limits and circuit breaker for outbound calls.
 import type { ForgeKind } from "./forges.forge.ts";
 
-export type OutboundKey = "github" | "hf" | `${ForgeKind}:${string}` | `llm:${string}` | `s1:${string}` | `tracker:${string}` | `sso:${string}`;
+export type OutboundKey = "github:app" | `github:app:${number}` | "github:token" | "github:projects" | "github:anon" | "hf" | `${ForgeKind}:${string}` | `llm:${string}` | `s1:${string}` | `tracker:${string}` | `sso:${string}`;
 export interface Limit {
   minGapMs: number;
   failures: number;
@@ -25,7 +25,7 @@ interface State {
 }
 let states = new Map<string, State>();
 
-export function setLimit(key: OutboundKey | ForgeKind | "llm" | "s1" | "tracker" | "sso", limit: Partial<Limit> | null): void {
+export function setLimit(key: OutboundKey | ForgeKind | "github" | "llm" | "s1" | "tracker" | "sso", limit: Partial<Limit> | null): void {
   if (limit) LIMITS[key] = limit;
   else delete LIMITS[key];
 }

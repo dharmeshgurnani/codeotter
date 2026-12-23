@@ -217,7 +217,8 @@ test("issue trackers", async (ctx) => {
   reply = () => json({ message: "down" }, 502);
   clearTicketCache();
   await fetchGithubProjectItem(github, "acme/4", 5551).catch(() => null);
-  await assert.rejects(guarded("github", "GitHub", async () => "ok"), /GitHub is failing/, "a token call counts against the same github breaker as gh");
+  await assert.rejects(guarded("github:projects", "GitHub", async () => "ok"), /GitHub is failing/, "a project token call counts against its own credential's breaker");
+  assert.equal(await guarded("github:token", "GitHub", async () => "ok"), "ok", "other GitHub credentials keep going");
   setLimit("github", null);
   resetOutbound();
   ctx.diagnostic("GitHub Projects: issue fields from configured projects, draft and issue items, errors leave the issue unchanged");

@@ -55,7 +55,7 @@ onboarding.post("/test-provider", async (c) => {
   if (provider === "github") {
     try {
       if (body.token) {
-        const r = await guardedFetch("github", "GitHub", "https://api.github.com/user", { headers: { authorization: `token ${body.token}`, "user-agent": "CodeOtter" }, redirect: "error", signal: AbortSignal.timeout(10000) });
+        const r = await guardedFetch("github:token", "GitHub", "https://api.github.com/user", { headers: { authorization: `token ${body.token}`, "user-agent": "CodeOtter" }, redirect: "error", signal: AbortSignal.timeout(10000) });
         if (!r.ok) throw new Error(`GitHub token verification failed (${r.status})`);
         const user: unknown = await r.json();
         return c.json({ ok: true, message: `Connected as @${isRecord(user) ? user.login : undefined}` });
