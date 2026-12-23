@@ -250,7 +250,7 @@ export function AppSidebar({ repositoriesLoaded = true, repos, route, openCounts
             {visible.map((r) => (
               <NavGroup
                 key={r}
-                title={r.split("/")[1] ?? repoLabel(r)} // the organization is already picked above
+                title={r.split("/")[1] ?? repoLabel(r)}
                 icon={FolderGit2}
                 route={route}
                 go={go}

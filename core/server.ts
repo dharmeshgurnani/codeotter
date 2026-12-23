@@ -96,14 +96,14 @@ export type LocalReview = {
   title?: string; body?: string; diff: string; files: LocalFile[];
   guide?: string | Guide | null;
   llm?: { provider?: string; model?: string; baseUrl?: string; apiKey?: string; keyEnv?: string } | null;
-  onProgress?: Parameters<typeof judge>[7]; signal?: AbortSignal | null;
+  signal?: AbortSignal | null;
 };
 function noModelMessage(llm: LocalReview["llm"], provider: string, saved: LlmConfig): string {
   if (llm?.model) return llm.keyEnv ? `No API key for ${provider}: set ${llm.keyEnv} or pass --key` : `No API key for ${provider}: pass --key`;
   if (IS_SERVER || saved.source === "settings") return "No model configured: open Settings / Model provider, or pass --provider and --model";
   return `No model configured: set LLM_BASE_URL, LLM_MODEL and LLM_API_KEY in ${join(CODEOTTER_HOME, ".env")}, or pass --provider and --model to codeotter review`;
 }
-export async function reviewDiff({ title = "Local changes", body = "", diff, files, guide = null, llm = null, onProgress = null, signal = null }: LocalReview) {
+export async function reviewDiff({ title = "Local changes", body = "", diff, files, guide = null, llm = null, signal = null }: LocalReview) {
   await initializeCore();
   if (!diff?.trim()) throw new Error("Empty diff");
   const [saved, s1Saved, rc] = await Promise.all([llmConfig(), s1Config(), reviewConfig()]);
@@ -119,7 +119,7 @@ export async function reviewDiff({ title = "Local changes", body = "", diff, fil
   const g: Guide | null = guide ? (typeof guide === "string" ? { file: "AGENTS.md", text: guide } : guide) : null;
   const [typed, narrative] = await Promise.all([
     s1.enabled ? scoreWithSystemOne(pr, diff, s1, g, null, null) : null,
-    llmReady ? judge(pr, diff, c, rc, g, !s1.enabled, null, onProgress) : null,
+    llmReady ? judge(pr, diff, c, rc, g, !s1.enabled, null) : null,
   ]);
   const raw = typed ? typed.scores : narrative ? { ...narrative.scores, blast_radius: narrative.blastRadius } : null;
   if (!raw) throw new Error("No model configured");
