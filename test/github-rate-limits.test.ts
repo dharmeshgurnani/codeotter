@@ -8,10 +8,16 @@ import { test } from "node:test";
 
 test("GitHub rate limits per credential", async (ctx) => {
   const home = mkdtempSync(join(tmpdir(), "codeotter-ghlimits-"));
-  Object.assign(process.env, { CODEOTTER_HOME: home, CODEOTTER_UPDATE_CHECK: "0", REPO: "acme/shop" });
+  const keys = ["CODEOTTER_HOME", "CODEOTTER_UPDATE_CHECK", "REPO", "PB_URL", "GH_TOKEN", "GITHUB_TOKEN"];
+  const saved = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
   for (const k of ["PB_URL", "GH_TOKEN", "GITHUB_TOKEN"]) delete process.env[k];
+  Object.assign(process.env, { CODEOTTER_HOME: home, CODEOTTER_UPDATE_CHECK: "0", REPO: "acme/shop" });
   const realFetch = globalThis.fetch;
-  ctx.after(() => { globalThis.fetch = realFetch; rmSync(home, { recursive: true, force: true }); });
+  ctx.after(() => {
+    globalThis.fetch = realFetch;
+    for (const k of keys) if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k];
+    rmSync(home, { recursive: true, force: true });
+  });
 
   const reset = String(Math.floor(Date.now() / 1000) + 3600);
   const exhausted = { "x-ratelimit-remaining": "0", "x-ratelimit-reset": reset };
@@ -47,5 +53,6 @@ test("GitHub rate limits per credential", async (ctx) => {
   assert.equal(githubKey("ghs_app77"), "github:app:77");
   assert.equal(githubKey("ghp_operator"), "github:token");
   assert.equal(githubKey(""), "github:anon");
+  applyGithubToken("");
   ctx.diagnostic("App calls go through while the operator token waits for its reset");
 });
