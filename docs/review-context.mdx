@@ -70,7 +70,7 @@ These servers have no code search API, so CodeOtter keeps a bare clone (depth 1,
 | Bound | Value |
 | --- | --- |
 | One clone | 200 MB on disk and 120 seconds to fetch. A repository over either limit shows *Failed* and is not fetched again for 6 hours. |
-| All clones | 1 GB, least recently used deleted first |
+| All clones | 1 GB. A fetch reserves its 200 MB first, deleting the least recently used clones to make room; with no room left the repository shows *Failed* |
 | Refresh | Fetched again when older than 5 minutes |
 | Cleanup | Deleted after 24 hours without a search, or when a refresh fails for any reason other than the server being down |
 
