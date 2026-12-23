@@ -174,8 +174,7 @@ export async function guideFiles(repo: string, ref = ""): Promise<string[]> {
   const files: string[] = [];
   for (const f of GUIDE_FILES) {
     const exists = await ghAsync("api", `repos/${repo}/contents/${f}${ref ? `?ref=${encodeURIComponent(ref)}` : ""}`, "--jq", ".name").then(() => true)
-      .catch(() => (ref ? ghAsync("api", `repos/${repo}/contents/${f}`, "--jq", ".name").then(() => true) : false))
-      .catch(() => repo === defaultRepo() && existsSync(join(ROOT, f)));
+      .catch(() => !ref && repo === defaultRepo() && existsSync(join(ROOT, f)));
     if (exists) files.push(f);
   }
   guideCache.set(cacheKey, { files, at: Date.now() });
@@ -183,10 +182,7 @@ export async function guideFiles(repo: string, ref = ""): Promise<string[]> {
 }
 const guideText = async (repo: string, file: string, ref = ""): Promise<string> => {
   if (isForgeRepo(repo)) return (await fileAt(repo, file, ref)) ?? "";
-  if (ref) {
-    const text = await fileAt(repo, file, ref);
-    if (text !== null) return text;
-  }
+  if (ref) return (await fileAt(repo, file, ref)) ?? "";
   try {
     return await ghAsync("api", `repos/${repo}/contents/${file}`, "-H", "Accept: application/vnd.github.raw");
   } catch {

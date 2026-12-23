@@ -211,6 +211,15 @@ test("issue trackers", async (ctx) => {
   assert.deepEqual(await withProjectFields(base, { github }), base, "a GitHub error leaves the issue as it was");
   const noGh = await withProjectFields(base, { github: { projects: ["acme/4"] } });
   assert.deepEqual(noGh, base, "without a token and without gh the issue is unchanged");
+  const { guarded, resetOutbound, setLimit } = await import("../core/outbound.ts");
+  setLimit("github", { failures: 1, coolMs: 60_000 });
+  resetOutbound();
+  reply = () => json({ message: "down" }, 502);
+  clearTicketCache();
+  await fetchGithubProjectItem(github, "acme/4", 5551).catch(() => null);
+  await assert.rejects(guarded("github", "GitHub", async () => "ok"), /GitHub is failing/, "a token call counts against the same github breaker as gh");
+  setLimit("github", null);
+  resetOutbound();
   ctx.diagnostic("GitHub Projects: issue fields from configured projects, draft and issue items, errors leave the issue unchanged");
 
   const page = SETTINGS_PAGES.trackers;

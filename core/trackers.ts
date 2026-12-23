@@ -107,8 +107,8 @@ export function adfToText(node: unknown): string {
   return walk(node, 0).replace(/\n{3,}/g, "\n\n").trim();
 }
 
-async function call(url: string, init: RequestInit): Promise<unknown> {
-  const res = await guardedFetch(`tracker:${new URL(url).host}`, new URL(url).host, url, { ...init, redirect: "manual", signal: AbortSignal.timeout(TIMEOUT_MS) });
+async function call(url: string, init: RequestInit, key = `tracker:${new URL(url).host}`, label = new URL(url).host): Promise<unknown> {
+  const res = await guardedFetch(key, label, url, { ...init, redirect: "manual", signal: AbortSignal.timeout(TIMEOUT_MS) });
   if (res.status >= 300 && res.status < 400) throw new Error(`${new URL(url).host} answered with a redirect; set the address it redirects to`);
   const text = await res.text();
   if (!res.ok) throw Object.assign(new Error(`${new URL(url).host} returned ${res.status}${text ? `: ${text.slice(0, 200)}` : ""}`), { status: res.status });
@@ -190,7 +190,7 @@ type GqlVars = Record<string, string | number | null>;
 
 async function githubGraphql(g: Partial<GithubProjectsSetting>, query: string, variables: GqlVars): Promise<Record<string, unknown>> {
   const raw = g.token
-    ? await call(GITHUB_GRAPHQL, { method: "POST", headers: { authorization: `Bearer ${g.token}`, "content-type": "application/json", accept: "application/json" }, body: JSON.stringify({ query, variables }) })
+    ? await call(GITHUB_GRAPHQL, { method: "POST", headers: { authorization: `Bearer ${g.token}`, "content-type": "application/json", accept: "application/json" }, body: JSON.stringify({ query, variables }) }, "github", "GitHub")
     : JSON.parse(await ghAsync(["api", "graphql", "-f", `query=${query}`, ...Object.entries(variables).filter(([, v]) => v !== null).flatMap(([k, v]) => [typeof v === "number" ? "-F" : "-f", `${k}=${v}`])])) as unknown;
   if (!isObj(raw)) throw new Error("GitHub returned no data");
   if (Array.isArray(raw.errors) && raw.errors.length) throw new Error(`GitHub: ${str(isObj(raw.errors[0]) ? raw.errors[0].message : "") || "query failed"}`);

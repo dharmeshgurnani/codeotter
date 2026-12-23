@@ -86,7 +86,7 @@ test("custom pre-merge checks", async (ctx) => {
   };
   const r = { ...REVIEW_DEFAULTS, reflectMin: 0 };
   reply(`,"checks":{"check_0":false,"check_2":true}`);
-  const j = await judge(pr, diff, llm, r, null, true, null, null, [], [], null, null, [], checks);
+  const j = await judge(pr, diff, llm, r, null, true, null, [], [], null, null, [], checks);
   assert.ok(prompt.includes(`- check_0: ${checks[0].instructions}`) && prompt.includes("- check_2: Are new env vars documented?") && !prompt.includes("Is it Friday?"));
   assert.ok(prompt.includes('"checks":{"check_0":true|false,"check_2":true|false}'));
   assert.deepEqual(j.checks, [
@@ -94,7 +94,7 @@ test("custom pre-merge checks", async (ctx) => {
     { id: "check_2", label: "Check 3", yes: 1, pass: true, mode: "warn" },
   ]);
   reply(`,"checks":{"check_0":true}`);
-  await assert.rejects(judge(pr, diff, llm, r, null, true, null, null, [], [], null, null, [], checks), /did not answer the pre-merge check\(s\): Check 3/);
+  await assert.rejects(judge(pr, diff, llm, r, null, true, null, [], [], null, null, [], checks), /did not answer the pre-merge check\(s\): Check 3/);
   reply("");
   const plain = await judge(pr, diff, llm, r, null, true);
   assert.equal(plain.checks, undefined);
