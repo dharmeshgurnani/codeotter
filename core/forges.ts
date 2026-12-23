@@ -317,6 +317,20 @@ export function fileDiff({ oldPath, newPath, oldText, newText, binary = false }:
   if (!body.length) return head.length > 1 ? head.join("\n") : "";
   return [...head, `--- ${oldText === null ? "/dev/null" : `a/${a}`}`, `+++ ${newText === null ? "/dev/null" : `b/${b}`}`, ...body].join("\n");
 }
+/** Unchanged lines of a unified diff: new line number to old line number. */
+export function contextOldLines(diff: string): Map<number, number> {
+  const out = new Map<number, number>();
+  let a = 0, b = 0;
+  for (const l of diff.split("\n")) {
+    const h = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(l);
+    if (h) { a = Number(h[1]); b = Number(h[2]); continue; }
+    if (!b) continue;
+    if (l.startsWith("+")) b++;
+    else if (l.startsWith("-")) a++;
+    else if (l.startsWith(" ")) out.set(b++, a++);
+  }
+  return out;
+}
 export function diffStats(diff: string): PrFile[] {
   const files = new Map<string, PrFile>();
   let cur: PrFile | null = null;
@@ -1622,14 +1636,17 @@ function gitlab(id: string, f: AuthedConfig): Forge {
     async inline(repo, n, list0) {
       const refs = (await api<GlMr>(`${p(repo)}/merge_requests/${n}`)).diff_refs;
       if (!refs?.base_sha || !refs.head_sha) return list0;
+      const files = await prDiffs(repo, n);
       const failed: typeof list0 = [];
       for (const c of list0) {
         const above = c.startLine && c.startLine < c.line ? c.line - c.startLine : 0;
         const body = c.body.replace(/^```suggestion$/m, `\`\`\`suggestion:-${above}+0`);
+        const file = files.find((d) => (d.new_path || d.old_path) === c.path);
+        const oldLine = contextOldLines(String(file?.diff || "")).get(c.line);
         try {
           await api(`${p(repo)}/merge_requests/${n}/discussions`, { method: "POST", body: { body, position: {
             position_type: "text", base_sha: refs.base_sha, start_sha: refs.start_sha || refs.base_sha, head_sha: refs.head_sha,
-            old_path: c.path, new_path: c.path, new_line: c.line,
+            old_path: file?.old_path || c.path, new_path: c.path, new_line: c.line, ...(oldLine ? { old_line: oldLine } : {}),
           } } });
         } catch (e) {
           if (![400, 422].includes(statusOf(e) ?? 0)) throw e;
