@@ -165,21 +165,65 @@ async function viaRunOrStatus(repo: string, run: () => Promise<unknown>, status:
   }
   await status();
 }
+export interface InFlightCheck { repo: string; sha: string; prUrl: string; checks: boolean; at: string }
+const INTERRUPTED = "CodeOtter restarted before the review finished";
+const inFlight = new Map<string, InFlightCheck>();
+let saving: Promise<void> = Promise.resolve();
+const saveInFlight = (): Promise<void> => (saving = saving.then(() => store.setSetting("checksInFlight", Object.fromEntries(inFlight))).catch((e: Error) => console.warn(`[checks] ${e.message}`)));
+const flightKey = (repo: string, sha: string) => `${repo}@${sha}`;
+async function landed(repo: string, sha: string, only?: InFlightCheck): Promise<void> {
+  const key = flightKey(repo, sha);
+  if (only && inFlight.get(key) !== only) return;
+  if (inFlight.delete(key)) await saveInFlight();
+}
+const isInFlight = (x: unknown): x is InFlightCheck => !!x && typeof x === "object" && "repo" in x && typeof x.repo === "string" && "sha" in x && typeof x.sha === "string" && SHA_RE.test(x.sha) && "prUrl" in x && typeof x.prUrl === "string";
+export async function interruptedChecks(): Promise<InFlightCheck[]> {
+  const saved: unknown = await store.getSetting("checksInFlight");
+  const found = Object.values(saved && typeof saved === "object" ? saved : {}).filter(isInFlight).map((c) => ({ repo: c.repo, sha: c.sha, prUrl: c.prUrl, checks: !!c.checks, at: String(c.at || "") }));
+  for (const c of found) if (!inFlight.has(flightKey(c.repo, c.sha))) inFlight.set(flightKey(c.repo, c.sha), c);
+  return found.filter((c) => inFlight.get(flightKey(c.repo, c.sha)) === c);
+}
+export async function closeInterruptedChecks(list: InFlightCheck[]): Promise<number> {
+  let closed = 0;
+  for (const c of list) {
+    if (inFlight.get(flightKey(c.repo, c.sha)) !== c) continue;
+    try {
+      await failChecks(c.repo, c.sha, c.prUrl, INTERRUPTED, c.checks, c);
+      closed++;
+    } catch (e) {
+      console.warn(`[checks] ${c.repo}@${c.sha.slice(0, 7)}: ${(e as Error).message}`);
+    }
+  }
+  return closed;
+}
 export async function checksStarted(repo: string, sha: string, prUrl: string, checks: number): Promise<void> {
+  if (SHA_RE.test(sha) && (checks > 0 || !isForgeRepo(repo))) {
+    inFlight.set(flightKey(repo, sha), { repo, sha, prUrl, checks: checks > 0, at: new Date().toISOString() });
+    await saveInFlight();
+  }
   await viaRunOrStatus(repo, () => publishCheckRun(repo, sha, [inProgressRunBody(prUrl)], true),
     async () => { if (checks) await postCommitStatus(repo, sha, CHECKS_CONTEXT, "pending", `Running ${checks} check(s)`, prUrl); });
 }
 export async function checksFinished(repo: string, r: Publishable, checksRan: boolean): Promise<void> {
   const sha = headOf(r);
-  await viaRunOrStatus(repo, () => publishCheckRun(repo, sha, completedRunBodies(r)), async () => {
-    const st = checksRan ? checksStatus(r.gates || [], r.overrides) : null;
-    if (st) await postCommitStatus(repo, sha, CHECKS_CONTEXT, st.state, st.description, r.pr.url);
-  });
+  try {
+    await viaRunOrStatus(repo, () => publishCheckRun(repo, sha, completedRunBodies(r)), async () => {
+      const st = checksRan ? checksStatus(r.gates || [], r.overrides) : null;
+      if (st) await postCommitStatus(repo, sha, CHECKS_CONTEXT, st.state, st.description, r.pr.url);
+    });
+  } finally {
+    await landed(repo, sha);
+  }
 }
-export async function checksFailed(repo: string, sha: string, prUrl: string, error: string, checks: boolean): Promise<void> {
-  await viaRunOrStatus(repo, () => publishCheckRun(repo, sha, [failedRunBody(prUrl, error)]),
-    async () => { if (checks) await postCommitStatus(repo, sha, CHECKS_CONTEXT, "error", `Checks not run: ${error}`, prUrl); });
+async function failChecks(repo: string, sha: string, prUrl: string, error: string, checks: boolean, only?: InFlightCheck): Promise<void> {
+  try {
+    await viaRunOrStatus(repo, () => publishCheckRun(repo, sha, [failedRunBody(prUrl, error)]),
+      async () => { if (checks) await postCommitStatus(repo, sha, CHECKS_CONTEXT, "error", `Checks not run: ${error}`, prUrl); });
+  } finally {
+    await landed(repo, sha, only);
+  }
 }
+export const checksFailed = (repo: string, sha: string, prUrl: string, error: string, checks: boolean): Promise<void> => failChecks(repo, sha, prUrl, error, checks);
 
 export interface Commenter { id?: number | string; login?: string }
 const LOGIN_RE = /^[\w][\w.@+-]*(\[bot\])?$/;

@@ -16,6 +16,7 @@ import { judge, scoreWithSystemOne } from "./engines.ts";
 import { startOrPollReview, withoutTranscript } from "./review.ts";
 import { loadDeliveries, redeliverGitHubFailures, syncForwarders } from "./queue.ts";
 import { sweepSandboxes } from "./sandbox.ts";
+import { CHECKS_CONTEXT, closeInterruptedChecks, interruptedChecks } from "./merge-checks.ts";
 import { repoOf } from "./views.ts";
 import { AZURE_ORG_RE } from "./settings-pages.ts";
 import { checkRepoScope } from "./access.ts";
@@ -146,11 +147,13 @@ export async function repositoryDiff(repo: string, pr: string) {
 if (IS_SERVER) {
   await initializeCore();
   await loadDeliveries().catch((e) => console.warn(`[webhook] saved delivery ids: ${e.message}`));
+  const interrupted = await interruptedChecks().catch((e: Error) => { console.warn(`[checks] ${e.message}`); return []; });
   listen(Number(PORT), async () => {
     console.log(`CodeOtter on http://localhost:${PORT} (repo ${REPO || "none"}, model ${(await llmConfig()).model}, store ${PB_URL ? `PocketBase ${PB_URL}` : "scores/"})`);
     syncForwarders().catch((e) => console.warn(`[forwarder] ${e.message}`));
     sweepSandboxes().catch((e) => console.warn(`[sandbox] sweep: ${e.message}`));
     redeliverGitHubFailures().catch((e) => console.warn(`[webhook github] redelivery: ${e.message}`));
+    closeInterruptedChecks(interrupted).then((n) => { if (n) console.log(`[checks] closed ${n} ${CHECKS_CONTEXT} run(s) left in progress by the last shutdown`); }).catch((e: Error) => console.warn(`[checks] ${e.message}`));
   }, (e) => {
     console.error(e.code === "EADDRINUSE" ? `Port ${PORT} is already in use (set PORT to pick another)` : `Cannot listen on ${PORT}: ${e.message}`);
     process.exit(1);

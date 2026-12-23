@@ -65,8 +65,8 @@ The decision model answers the questions as extra gates (in chunks for local run
 
 The result is published as `codeotter/checks`:
 
-- **GitHub with the GitHub App installed on the repository**: a check run. It is in progress while the review runs, then completes as `failure` when a blocking custom check failed, `neutral` for changes requested or any other failed gate or check, and `success` otherwise. It carries a summary of scores, blast radius and gates, and one annotation per finding that has a file and line. A review that fails completes the run as `failure` with the model's error.
-- **Everywhere else**: a commit status, set only when custom checks ran. It fails when a Block check fails and passes otherwise, naming the warnings. One commit never gets both.
+- **GitHub with the GitHub App installed on the repository**: a check run. It is in progress while the review runs, then completes as `failure` when a blocking custom check failed, `neutral` for changes requested or any other failed gate or check, and `success` otherwise. It carries a summary of scores, blast radius and gates, and one annotation per finding that has a file and line. A review that fails completes the run as `failure` with the model's error. If CodeOtter stops while a review is running, for example after a crash or a restart, the next start completes that run as `failure` ("CodeOtter restarted before the review finished"). Run the review again to get a result. With auto-review on, the next poll queues it again.
+- **Everywhere else**: a commit status, set only when custom checks ran. It fails when a Block check fails and passes otherwise, naming the warnings. A pending status left by an interrupted review is set to `error` at the next start. One commit never gets both.
 
 An existing GitHub App without the `checks: write` permission keeps getting the commit status until you grant it. To stop merges on a failed Block check, add `codeotter/checks` to the required status checks of your branch protection rule.
 
