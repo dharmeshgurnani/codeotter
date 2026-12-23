@@ -51,7 +51,6 @@ test("openai-compatible request shape", async (ctx) => {
       };
       const saved = {};
       for (const model of ${JSON.stringify([...CLAUDE_5, ...CLAUDE_4, ...NO_TEMPERATURE, ...UNCHANGED])}) saved[model] = await bodiesFor(model);
-      // A review that returns one finding: the self-check pass (temperature 0) runs after the review pass.
       answer = reviewAnswer('a.js');
       const selfCheck = {};
       for (const model of ${JSON.stringify(SELF_CHECK.map(([model]) => model))}) selfCheck[model] = await bodiesFor(model);
