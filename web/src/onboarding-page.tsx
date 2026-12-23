@@ -91,6 +91,7 @@ export function OnboardingPage({
   const [selectedRepos, setSelectedRepos] = useState<string[]>([]);
   const [repoSearch, setRepoSearch] = useState("");
   const [reposLoading, setReposLoading] = useState(false);
+  const [reposError, setReposError] = useState("");
 
   useEffect(() => {
     const urlParams = new URLSearchParams(window.location.search);
@@ -129,6 +130,7 @@ export function OnboardingPage({
 
   const loadRepositories = () => {
     setReposLoading(true);
+    setReposError("");
     fetch("/api/onboarding/repos")
       .then(readJson)
       .then((d) => {
@@ -139,7 +141,7 @@ export function OnboardingPage({
           }
         }
       })
-      .catch(() => {})
+      .catch((e) => setReposError(errMsg(e)))
       .finally(() => setReposLoading(false));
   };
 
@@ -1193,10 +1195,10 @@ export function OnboardingPage({
                     )}
 
                     {filteredRepos.length === 0 && !repoSearch.trim() ? (
-                      <div className="p-8 text-center text-sm text-neutral-500">
-                        {availableRepos.length === 0 && selectedRepos.length > 0
+                      <div className={`p-8 text-center text-sm ${reposError ? "text-red-700" : "text-neutral-500"}`}>
+                        {reposError || (availableRepos.length === 0 && selectedRepos.length > 0
                           ? "All discovered repositories have been added. Type an owner/repo in the search bar above to add another repository."
-                          : "No repositories found matching your search. Type an owner/repo above and click Add."}
+                          : "No repositories found matching your search. Type an owner/repo above and click Add.")}
                       </div>
                     ) : (
                       filteredRepos.map((r) => {

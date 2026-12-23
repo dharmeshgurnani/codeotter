@@ -14,15 +14,21 @@ export function PrTools({ org, prUrl }: { org: string; prUrl: string }) {
   const [busy, setBusy] = useState("");
   const [results, setResults] = useState<Record<string, Result>>({});
   const [note, setNote] = useState("");
+  const [loadError, setLoadError] = useState("");
   const endpoint = `/api/tools?org=${encodeURIComponent(org)}`;
 
   useEffect(() => {
     let alive = true;
-    fetch(endpoint).then((r) => r.json()).then((d: Tool[]) => {
-      if (!alive || !Array.isArray(d)) return;
+    setLoadError("");
+    fetch(endpoint).then(async (r) => {
+      const d: unknown = await r.json().catch(() => ({ error: `${r.status} ${r.statusText}` }));
+      if (!r.ok || !Array.isArray(d)) throw new Error(d && typeof d === "object" && "error" in d && typeof d.error === "string" ? d.error : `${r.status}`);
+      return d as Tool[];
+    }).then((d) => {
+      if (!alive) return;
       setTools(d);
       setId((cur) => (cur && d.some((t) => t.id === cur) ? cur : d[0]?.id || ""));
-    }).catch(() => {});
+    }).catch((e: Error) => { if (alive) setLoadError(e.message); });
     return () => { alive = false; };
   }, [endpoint]);
 
@@ -90,6 +96,8 @@ export function PrTools({ org, prUrl }: { org: string; prUrl: string }) {
           <p className="text-sm text-muted-foreground">Running {tool?.label}…</p>
         ) : result ? (
           <MarkdownView content={result.markdown} />
+        ) : loadError ? (
+          <p className="text-sm text-red-700">{loadError}</p>
         ) : (
           <p className="text-sm text-muted-foreground">No result yet.</p>
         )}

@@ -26,6 +26,13 @@ describe("Onboarding step 2 (Cloud APIs)", () => {
     fireEvent.change(selects[1], { target: { value: "ollama" } });
     expect(screen.getByText("Base URL")).toBeTruthy();
   });
+  it("shows why repository discovery failed", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (input: string) => String(input).startsWith("/api/onboarding/repos") ? Response.json({ error: "Bad credentials" }, { status: 401 }) : Response.json(status)));
+    window.history.replaceState(null, "", "/?step=3");
+    render(<OnboardingPage onComplete={() => {}} />);
+    expect(await screen.findByText("Bad credentials")).toBeInTheDocument();
+    expect(screen.queryByText(/No repositories found/)).toBeNull();
+  });
   it("shows a skeleton while the wizard loads", () => {
     vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
     const { container } = render(<OnboardingPage onComplete={() => {}} />);
