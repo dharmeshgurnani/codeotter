@@ -48,6 +48,7 @@ export interface SettingsMap {
   githubOwner: string;
   primaryProvider: string;
   onboardingComplete: boolean;
+  fileReviewsImported: boolean;
   runtimeDevices: Record<string, { device: string; model: string }>;
   issueTrackers: TrackerSettings;
   sso: SsoSetting;
@@ -73,6 +74,7 @@ export interface BaseStore {
   setSetting<K extends string>(key: K, value: SettingValue<K>): Promise<void>;
   all(): Promise<ReviewRecord[]>;
   reviews(): Promise<ReviewRecord[]>;
+  hasReviewUnder(field: "url" | "repo", prefix: string): Promise<boolean>;
   addEvent(e: AnalyticsEvent): Promise<void>;
   events(since: string): Promise<AnalyticsEvent[]>;
   trimEvents(before: string): Promise<number>;
@@ -162,6 +164,9 @@ const fileStore: BaseStore = {
       .sort((a, b) => b.at.localeCompare(a.at)),
   reviews() {
     return this.all();
+  },
+  async hasReviewUnder(field, prefix) {
+    return (await this.all()).some((r) => (field === "url" ? r.pr.url : repoOf(r.pr)).startsWith(prefix));
   },
   addEvent: async (e) => { mkdirSync(CODEOTTER_HOME, { recursive: true }); appendFileSync(ANALYTICS, `${JSON.stringify(e)}\n`); },
   events: async (since) => {
@@ -324,7 +329,10 @@ const pbStore: PbStore = {
         await new Promise((r) => setTimeout(r, 1000));
       }
     }
-    for (const r of await fileStore.all()) if (!(await pbFind(r.pr.url))) await this.put(r);
+    const local = await fileStore.all();
+    if (!local.length || (await this.getSetting("fileReviewsImported"))) return;
+    for (const r of local) if (!(await pbFind(r.pr.url))) await this.put(r);
+    await this.setSetting("fileReviewsImported", true);
   },
   get: async (url) => { const d = (await pbFind(url))?.data; return isReviewRecord(d) ? d : null; },
   async put(r) {
@@ -334,8 +342,8 @@ const pbStore: PbStore = {
   },
   async all() {
     const out: ReviewRecord[] = [];
-    for (let page = 1; page <= 40; page++) {
-      const r = await pb(`collections/reviews/records?perPage=500&page=${page}&sort=-at`);
+    for (let page = 1; ; page++) {
+      const r = await pb(`collections/reviews/records?perPage=500&page=${page}&sort=-at&fields=data`);
       out.push(...pbItems(r).map((i) => i.data).filter(isReviewRecord));
       if (page >= (Number(isObj(r) && r.totalPages) || 1)) break;
     }
@@ -343,6 +351,10 @@ const pbStore: PbStore = {
   },
   reviews() {
     return this.all();
+  },
+  async hasReviewUnder(field, prefix) {
+    if (/["\\%]/.test(prefix)) throw new Error(`Invalid ${field}`);
+    return pbItems(await pb(`collections/reviews/records?perPage=1&fields=id&skipTotal=1&filter=${encodeURIComponent(`${field}~"${prefix}%"`)}`)).length > 0;
   },
   addEvent: async (e) => { await pb("collections/analytics/records", { method: "POST", body: JSON.stringify({ kind: e.kind, repo: e.repo, url: e.url, at: e.at, data: e }) }); },
   async events(since) {
