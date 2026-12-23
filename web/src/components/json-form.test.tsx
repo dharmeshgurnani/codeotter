@@ -177,6 +177,39 @@ describe("JsonForm", () => {
     fireEvent.click(screen.getByRole("button", { name: "Remove Pre-merge checks 1" }));
     expect(onChange).toHaveBeenLastCalledWith("repo", { checks: [] });
   });
+
+  it("draws list items and picker choices as table rows with their actions", () => {
+    const repos: Section = {
+      id: "repos",
+      title: "Onboarded repositories",
+      fields: [
+        { key: "list", label: "Repositories", type: "list" },
+        { key: "add", label: "Add repository", type: "picker", options: [{ value: "acme/web", label: "acme/web" }] },
+      ],
+    };
+    const onChange = vi.fn();
+    const onAction = vi.fn();
+    const vals = { repos: { list: [{ id: "acme/api", label: "acme/api", meta: "Auto-review" }], add: "" } };
+    render(<JsonForm sections={[repos]} values={vals} saved={vals} busy="" onChange={onChange} onAction={onAction} />);
+    const [list, picker] = screen.getAllByRole("table");
+    expect(within(list).getByRole("columnheader", { name: "Repositories" })).toBeInTheDocument();
+    expect(within(list).getByRole("row", { name: /acme\/api/ })).toHaveTextContent("Auto-review");
+    fireEvent.click(within(list).getByRole("button", { name: "Remove acme/api" }));
+    expect(onChange).toHaveBeenLastCalledWith("repos", { list: [], add: "" });
+    expect(within(picker).getByRole("columnheader", { name: "Add repository" })).toBeInTheDocument();
+    fireEvent.click(within(picker).getByText("acme/web"));
+    expect(onAction).not.toHaveBeenCalled();
+    fireEvent.click(within(picker).getByRole("button", { name: "Add" }));
+    expect(onAction).toHaveBeenLastCalledWith("repos", "save", undefined, { list: vals.repos.list, add: "acme/web" });
+  });
+
+  it("shows an empty list as a table with no rows", () => {
+    const s: Section = { id: "repo", title: "Review", fields: [{ key: "accepted", label: "Accepted fixes", type: "list" }] };
+    const vals = { repo: { accepted: [] } };
+    render(<JsonForm sections={[s]} values={vals} saved={vals} busy="" onChange={() => {}} onAction={() => {}} />);
+    expect(screen.getByRole("columnheader", { name: "Accepted fixes" })).toBeInTheDocument();
+    expect(screen.getByText("None yet.")).toBeInTheDocument();
+  });
 });
 
 describe("live options (optionsFrom)", () => {

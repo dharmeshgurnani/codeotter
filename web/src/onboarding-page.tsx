@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Check, Plus, RotateCw, Search, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/data-table";
+import { Badge, CellView, DataTable } from "@/components/data-table";
 import { InfoTip } from "@/components/info-tip";
 import { FormSkeleton, TableSkeleton } from "@/components/skeletons";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -19,14 +19,6 @@ const readJson = async (res: Response) => {
   return d;
 };
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
-
-const initials = (s: string) =>
-  s
-    .split(/[\s/_-]+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((w) => w[0]!.toUpperCase())
-    .join("") || "?";
 
 type OnboardingStatus = {
   completed: boolean;
@@ -46,6 +38,8 @@ type OnboardingStatus = {
 };
 
 type RepoChoice = { id: string; label: string; org: string };
+
+const repoColumns = [{ key: "repo", label: "Repository" }, { key: "org", label: "Organization" }];
 
 export function OnboardingPage({
   onComplete,
@@ -340,6 +334,7 @@ export function OnboardingPage({
     setRepoSearch("");
   };
 
+  const searchTerm = repoSearch.trim();
   const availableRepos = repoChoices.filter((r) => !selectedRepos.includes(r.id));
   const filteredRepos = availableRepos.filter(
     (r) =>
@@ -1065,48 +1060,27 @@ export function OnboardingPage({
                     </span>
                   </div>
 
-                  <ul className="divide-y divide-neutral-200/80 rounded-lg border border-neutral-200 bg-white">
-                    {selectedRepos.map((repoId) => {
+                  <DataTable
+                    columns={repoColumns}
+                    rows={selectedRepos.map((repoId) => {
                       const choice = repoChoices.find((c) => c.id === repoId);
                       const label = choice?.label || repoId;
-                      const org = choice?.org || repoId.split("/")[0];
-                      return (
-                        <li
-                          key={repoId}
-                          className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-sm"
-                        >
-                          <div className="flex min-w-0 items-center gap-2.5">
-                            <Avatar className="size-7 shrink-0 rounded-md border border-neutral-200 bg-white">
-                              <AvatarFallback className="rounded-md text-[10px] font-semibold">
-                                {initials(label)}
-                              </AvatarFallback>
-                            </Avatar>
-                            <div className="min-w-0">
-                              <span className="block truncate font-medium text-neutral-900">
-                                {label}
-                              </span>
-                              <span className="block text-[11px] text-neutral-500">
-                                {org}
-                              </span>
-                            </div>
-                          </div>
-                          <div className="flex items-center gap-2 shrink-0">
-                            <Badge tone="ok">
-                              Added
-                            </Badge>
-                            <button
-                              type="button"
-                              aria-label={`Remove ${label}`}
-                              onClick={() => removeRepo(repoId)}
-                              className="shrink-0 rounded-md p-1 text-neutral-400 hover:bg-neutral-100 hover:text-red-700 cursor-pointer transition-colors"
-                            >
-                              <X className="size-4" />
-                            </button>
-                          </div>
-                        </li>
-                      );
+                      return {
+                        id: repoId,
+                        cells: { repo: <CellView c={{ text: label, icon: "" }} />, org: <CellView c={choice?.org || repoId.split("/")[0]} /> },
+                        actions: (
+                          <button
+                            type="button"
+                            aria-label={`Remove ${label}`}
+                            onClick={() => removeRepo(repoId)}
+                            className="shrink-0 rounded-md p-1 text-muted-foreground hover:bg-neutral-100 hover:text-red-700"
+                          >
+                            <X className="size-4" />
+                          </button>
+                        ),
+                      };
                     })}
-                  </ul>
+                  />
                 </div>
               )}
 
@@ -1160,87 +1134,33 @@ export function OnboardingPage({
                 </form>
               </div>
 
-              <div className="mt-3 max-h-[300px] overflow-y-auto rounded-xl border border-neutral-200 bg-white shadow-xs divide-y divide-neutral-100">
+              <div className="mt-3 max-h-[300px] overflow-y-auto">
                 {reposLoading ? (
                   <TableSkeleton cols={2} />
                 ) : (
-                  <>
-                    {repoSearch.trim() && !repoChoices.some((c) => c.id.toLowerCase() === repoSearch.trim().toLowerCase()) && (
-                      <div className="flex items-center justify-between px-4 py-3 text-sm bg-neutral-50/70">
-                        <div className="flex min-w-0 items-center gap-3">
-                          <Avatar className="size-7 shrink-0 rounded-md border border-neutral-200 bg-white">
-                            <AvatarFallback className="rounded-md text-[10px] font-semibold">
-                              {initials(repoSearch.trim())}
-                            </AvatarFallback>
-                          </Avatar>
-                          <div className="min-w-0">
-                            <span className="block truncate font-medium text-neutral-900">
-                              {repoSearch.trim()}
-                            </span>
-                            <span className="block text-[11px] text-neutral-500">
-                              Add repository
-                            </span>
-                          </div>
-                        </div>
-                        <Button
-                          type="button"
-                          size="sm"
-                          onClick={() => handleAddFromSearch()}
-                          className="h-8 gap-1 text-xs font-medium shrink-0"
-                        >
-                          <Plus className="size-3.5" />
-                          Add
-                        </Button>
-                      </div>
-                    )}
-
-                    {filteredRepos.length === 0 && !repoSearch.trim() ? (
-                      <div className={`p-8 text-center text-sm ${reposError ? "text-red-700" : "text-neutral-500"}`}>
+                  <DataTable
+                    columns={repoColumns}
+                    empty={
+                      <span className={reposError ? "text-red-700" : undefined}>
                         {reposError || (availableRepos.length === 0 && selectedRepos.length > 0
                           ? "All discovered repositories have been added. Type an owner/repo in the search bar above to add another repository."
                           : "No repositories found matching your search. Type an owner/repo above and click Add.")}
-                      </div>
-                    ) : (
-                      filteredRepos.map((r) => {
-                        return (
-                          <div
-                            key={r.id}
-                            onClick={() => addRepo(r.id)}
-                            className="flex items-center justify-between px-4 py-3 text-sm transition-colors hover:bg-neutral-50/60 cursor-pointer select-none"
-                          >
-                            <div className="flex min-w-0 items-center gap-3">
-                              <Avatar className="size-7 shrink-0 rounded-md border border-neutral-200 bg-white">
-                                <AvatarFallback className="rounded-md text-[10px] font-semibold">
-                                  {initials(r.label)}
-                                </AvatarFallback>
-                              </Avatar>
-                              <div className="min-w-0">
-                                <span className="block truncate font-medium text-neutral-900">
-                                  {r.label}
-                                </span>
-                                <span className="block text-[11px] text-neutral-500">
-                                  {r.org}
-                                </span>
-                              </div>
-                            </div>
-
-                            <div className="ml-3 shrink-0" onClick={(e) => e.stopPropagation()}>
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="outline"
-                                onClick={() => addRepo(r.id)}
-                                className="h-8 gap-1 text-xs font-medium hover:bg-neutral-900 hover:text-white transition-colors"
-                              >
-                                <Plus className="size-3.5" />
-                                Add
-                              </Button>
-                            </div>
-                          </div>
-                        );
-                      })
-                    )}
-                  </>
+                      </span>
+                    }
+                    rows={[
+                      ...(searchTerm && !repoChoices.some((c) => c.id.toLowerCase() === searchTerm.toLowerCase()) ? [{ id: searchTerm, label: searchTerm, org: searchTerm.split("/")[0] || "", add: () => handleAddFromSearch() }] : []),
+                      ...filteredRepos.map((r) => ({ ...r, add: () => addRepo(r.id) })),
+                    ].map((r) => ({
+                      id: r.id,
+                      cells: { repo: <CellView c={{ text: r.label, icon: "" }} />, org: <CellView c={r.org} /> },
+                      actions: (
+                        <Button type="button" size="sm" variant="outline" onClick={r.add} className="h-8 gap-1 text-xs font-medium">
+                          <Plus className="size-3.5" />
+                          Add
+                        </Button>
+                      ),
+                    }))}
+                  />
                 )}
               </div>
 
