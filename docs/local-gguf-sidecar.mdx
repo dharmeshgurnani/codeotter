@@ -43,6 +43,16 @@ Every model in `models.json` names a Hugging Face commit (`revision`, 40 hex cha
 
 The local-models manager installs a runtime when you download the first model that needs it. It tries the archives that `models.json` lists for your platform in order, keeps the first one that downloads and unpacks, and moves to the next only if that one fails. For `llama-server`, Windows x64, Linux x64 and Linux arm64 list a Vulkan build before a CPU build, macOS has one build each for Apple Silicon and Intel, and Windows arm64 has a CPU build only. `ggmlc laya` has one build each for Windows x64 (Vulkan), Linux x64 (Vulkan) and Apple Silicon (Metal) and no CPU-only build; on other platforms, pick a hosted decision model.
 
+### Device and Python overrides
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `S1_DEVICE` | `vulkan:<n>` for the first discrete GPU that `laya` lists, else `auto` | Passed to `ggmlc laya` as `--device`, for example `cpu` or `vulkan:1`. The Docker image sets `cpu`. |
+| `LLM_DEVICE` | The first discrete Vulkan GPU that `llama-server --list-devices` lists, else llama.cpp's choice | Passed to `llama-server` as `--device`, for example `Vulkan1`; `cpu` keeps every layer on the CPU (`-ngl 0`). CodeReviewer reads it too, as `auto` (the default: CUDA when available), `cpu` or `cuda`, so a `Vulkan<n>` value also reaches CodeReviewer. |
+| `PR_SCORER_PYTHON` | The first of `python3`, `python`, `py -3` that is Python 3.10 or later | The Python that builds the CodeReviewer venv and the Semgrep analyzer's venv. It is tried before the defaults and skipped if it is older than 3.10. The Docker image sets `python3`. |
+
+**Settings → System → Local models** shows the device each runtime runs on, or the `S1_DEVICE` / `LLM_DEVICE` value when one other than `auto` is set.
+
 ## Air-gapped operation
 
 Once a model and its runtime archive are on disk, a review with the default settings calls only the local model, your code host and any issue tracker you linked. If you turn on the Semgrep or Trivy analyzer for a repository, that tool also makes its own network requests, for example to download its rules or vulnerability database. Step 4 handles the two background requests: the update check and, with `autoupdate.yml`, the Watchtower image poll.
