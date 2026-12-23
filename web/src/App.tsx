@@ -204,7 +204,7 @@ export default function App() {
             </div>
           )}
           {path === "/review" ? (
-            <ErrorBoundary><Suspense fallback={<ReviewSkeleton />}><ReviewPage forgeUrls={board?.forgeUrls} org={org} pr={prRef} repo={prRepo} force={query.get("force") ?? ""} onDone={load} /></Suspense></ErrorBoundary>
+            <ErrorBoundary><Suspense fallback={<ReviewSkeleton />}><ReviewPage forgeUrls={board?.forgeUrls} org={org} pr={prRef} repo={prRepo} force={query.get("force") ?? ""} onDone={load} go={go} canManageRules={!!board?.settingsPages.some((p) => p.id === "repos")} /></Suspense></ErrorBoundary>
           ) : settingsPage ? (
             <SettingsPage forgeUrls={board?.forgeUrls ?? {}} page={settingsPage} org={org} setOrg={setOrg} user={me.user} onLogin={() => { sessionSet("code-otter.back", location.pathname); go("/login"); }} onSaved={load} />
           ) : (
