@@ -70,15 +70,21 @@ test("http routes", async (ctx) => {
   ctx.diagnostic("gated routes answer the operator in file mode; ?org= is validated");
 
   {
-    const { PROVIDERS } = await import("../core/providers.ts");
+    const { LOCAL_LLM, LOCAL_S1, PROVIDERS } = await import("../core/providers.ts");
     const [status, body] = await json(await app.request("/api/onboarding"));
     assert.equal(status, 200);
     const list = body.llmProviders as { id: string; label: string }[];
     assert.deepEqual(list.map((p) => p.id), Object.keys(PROVIDERS).filter((k) => !PROVIDERS[k].local));
     for (const id of ["gemini", "groq", "deepseek", "ollama", "custom"]) assert.ok(list.some((p) => p.id === id), id);
     assert.equal(list.find((p) => p.id === "openai")?.label, "OpenAI (ChatGPT)");
+    const local = body.localModels as Record<"s1" | "llm", { id: string; label: string; maker: string; icon: string; notes: string; sizeMB: number }[]>;
+    for (const [kind, models] of [["s1", LOCAL_S1], ["llm", LOCAL_LLM]] as const) {
+      const want = models.map((m) => ({ id: m.id, label: m.label, maker: m.maker, icon: m.icon, notes: m.notes, sizeMB: m.sizeMB }));
+      assert.deepEqual(local[kind].map(({ id, label, maker, icon, notes, sizeMB }) => ({ id, label, maker, icon, notes, sizeMB })), want, kind);
+    }
+    assert.ok(local.s1.some((m) => m.id === "kev-4b"));
   }
-  ctx.diagnostic("onboarding status lists the hosted language model providers");
+  ctx.diagnostic("onboarding status lists the hosted language model providers and the local model catalog");
 
   {
     writeFileSync(join(home, "analytics.jsonl"), `${JSON.stringify({ kind: "dismissed", url: "https://github.com/acme/api/pull/1", repo: "acme/api", at: new Date(Date.now() - 400 * 864e5).toISOString(), count: 1 })}\n`);

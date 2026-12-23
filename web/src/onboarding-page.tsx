@@ -40,10 +40,12 @@ type OnboardingStatus = {
   llm: { provider: string; model: string; baseUrl: string; hasKey: boolean };
   llmProviders: { id: string; label: string }[];
   localModels: {
-    s1: { id: string; label: string; sizeMB: number; status: string; info?: string }[];
-    llm: { id: string; label: string; sizeMB: number; status: string }[];
+    s1: LocalChoice[];
+    llm: LocalChoice[];
   };
 };
+
+type LocalChoice = { id: string; label: string; maker: string; icon: string; notes: string; sizeMB: number; status: string; info?: string };
 
 type RepoChoice = { id: string; label: string; org: string };
 
@@ -770,26 +772,7 @@ export function OnboardingPage({
                       </p>
                     </div>
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                      {[
-                        {
-                          id: "kev",
-                          name: "Kev 0.8B (S1)",
-                          maker: "Jared Palmer",
-                          icon: "https://cdn-avatars.huggingface.co/v1/production/uploads/6215ca5692c0ecfba9186921/hrRM50-6XcdWgg2AKpENG.jpeg",
-                          size: "828 MB",
-                          speed: "High Precision",
-                          desc: "Qwen3.5-0.8B decision model. Deeper nuance for complex pull requests.",
-                        },
-{
-                          id: "laya",
-                          name: "Laya typed-decisions",
-                          maker: "Convai Innovations",
-                          icon: "https://cdn-avatars.huggingface.co/v1/production/uploads/1596903074565-noauth.jpeg",
-                          size: "455 MB",
-                          speed: "Instant CPU / GPU",
-                          desc: "421M encoder. Deterministic rubric scoring, safety gates & blast radius evaluation.",
-                        },
-                                              ].map((m) => {
+                      {(status?.localModels.s1 ?? []).map((m) => {
                         const isSelected = localS1 === m.id;
                         return (
                           <div
@@ -805,24 +788,23 @@ export function OnboardingPage({
                               <div className="flex items-center gap-2.5">
                                 <Avatar className="size-6 shrink-0 rounded-md border border-neutral-200 bg-white">
                                   <AvatarImage src={m.icon} alt={m.maker} className="object-cover" />
-                                  <AvatarFallback className="rounded-md text-[10px] font-semibold">{m.name.slice(0, 2)}</AvatarFallback>
+                                  <AvatarFallback className="rounded-md text-[10px] font-semibold">{m.label.slice(0, 2)}</AvatarFallback>
                                 </Avatar>
                                 <div>
-                                  <span className="text-sm font-semibold text-neutral-900">{m.name}</span>
-                                  {(() => { const info = status?.localModels?.s1.find((x) => x.id === m.id)?.info; return info ? <span className="ml-1.5"><InfoTip text={info} /></span> : null; })()}
+                                  <span className="text-sm font-semibold text-neutral-900">{m.label}</span>
+                                  {m.info && <span className="ml-1.5"><InfoTip text={m.info} /></span>}
                                   <span className="block text-[11px] text-neutral-500">{m.maker}</span>
                                 </div>
                               </div>
                               <div className="flex flex-col items-end">
                                 <Badge>
-                                  {m.size}
+                                  {m.sizeMB} MB
                                 </Badge>
                               </div>
                             </div>
                             <div className="mx-1.5 mb-1.5 flex flex-1 flex-col rounded-lg border border-neutral-200 bg-white p-3.5">
-                              <div className="text-xs text-neutral-600 leading-relaxed min-h-[32px]">{m.desc}</div>
-                              <div className="mt-3 flex items-center justify-between border-t border-neutral-100 pt-2.5">
-                                <span className="text-[11px] font-medium text-neutral-500">{m.speed}</span>
+                              <div className="text-xs text-neutral-600 leading-relaxed min-h-[32px]">{m.notes}</div>
+                              <div className="mt-3 flex items-center justify-end border-t border-neutral-100 pt-2.5">
                                 <div
                                   className={`flex size-4 items-center justify-center rounded-full border transition-colors ${
                                     isSelected
@@ -850,35 +832,7 @@ export function OnboardingPage({
                       </p>
                     </div>
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                      {[
-                        {
-                          id: "codereviewer",
-                          name: "CodeReviewer",
-                          maker: "Microsoft Research",
-                          icon: "https://cdn-avatars.huggingface.co/v1/production/uploads/1583646260758-5e64858c87403103f9f1055d.png",
-                          size: "895 MB",
-                          role: "Diff comments & fixes",
-                          desc: "Pre-trained code review model. Writes inline hunk comments and fixes.",
-                        },
-                        {
-                          id: "qwen-coder-1.5b",
-                          name: "Qwen2.5-Coder 1.5B",
-                          maker: "Alibaba Qwen",
-                          icon: "https://cdn-avatars.huggingface.co/v1/production/uploads/6215ca5692c0ecfba9186921/hrRM50-6XcdWgg2AKpENG.jpeg",
-                          size: "1.1 GB",
-                          role: "Fast laptop model",
-                          desc: "Lightweight, fast PR summary and file walkthrough comments.",
-                        },
-                        {
-                          id: "qwen-coder-7b",
-                          name: "Qwen2.5-Coder 7B",
-                          maker: "Alibaba Qwen",
-                          icon: "https://cdn-avatars.huggingface.co/v1/production/uploads/6215ca5692c0ecfba9186921/hrRM50-6XcdWgg2AKpENG.jpeg",
-                          size: "4.7 GB",
-                          role: "Full staff reviewer",
-                          desc: "Comprehensive code critique with committable inline suggestions.",
-                        },
-                      ].map((m) => {
+                      {(status?.localModels.llm ?? []).map((m) => {
                         const isSelected = localLlm === m.id;
                         return (
                           <div
@@ -894,25 +848,24 @@ export function OnboardingPage({
                               <div className="flex items-center gap-2.5">
                                 <Avatar className="size-6 shrink-0 rounded-md border border-neutral-200 bg-white">
                                   <AvatarImage src={m.icon} alt={m.maker} className="object-cover" />
-                                  <AvatarFallback className="rounded-md text-[10px] font-semibold">{m.name.slice(0, 2)}</AvatarFallback>
+                                  <AvatarFallback className="rounded-md text-[10px] font-semibold">{m.label.slice(0, 2)}</AvatarFallback>
                                 </Avatar>
                                 <div>
                                   <div className="flex items-center gap-1.5">
-                                    <span className="text-sm font-semibold text-neutral-900">{m.name}</span>
+                                    <span className="text-sm font-semibold text-neutral-900">{m.label}</span>
                                   </div>
                                   <span className="block text-[11px] text-neutral-500">{m.maker}</span>
                                 </div>
                               </div>
                               <div className="flex flex-col items-end">
                                 <Badge>
-                                  {m.size}
+                                  {m.sizeMB} MB
                                 </Badge>
                               </div>
                             </div>
                             <div className="mx-1.5 mb-1.5 flex flex-1 flex-col rounded-lg border border-neutral-200 bg-white p-3.5">
-                              <div className="text-xs text-neutral-600 leading-relaxed min-h-[32px]">{m.desc}</div>
-                              <div className="mt-3 flex items-center justify-between border-t border-neutral-100 pt-2.5">
-                                <span className="text-[11px] font-medium text-neutral-500">{m.role}</span>
+                              <div className="text-xs text-neutral-600 leading-relaxed min-h-[32px]">{m.notes}</div>
+                              <div className="mt-3 flex items-center justify-end border-t border-neutral-100 pt-2.5">
                                 <div
                                   className={`flex size-4 items-center justify-center rounded-full border transition-colors ${
                                     isSelected

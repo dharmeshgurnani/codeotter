@@ -26,6 +26,31 @@ describe("Onboarding step 2 (Cloud APIs)", () => {
     fireEvent.change(selects[1], { target: { value: "ollama" } });
     expect(screen.getByText("Base URL")).toBeTruthy();
   });
+  it("offers the server's local model catalog", async () => {
+    const localModels = {
+      s1: [
+        { id: "laya", label: "Laya typed-decisions", maker: "Convai Innovations", icon: "", notes: "Laya notes", sizeMB: 455, status: "missing", info: "Reads 1024 tokens" },
+        { id: "kev-4b", label: "Kev 4B", maker: "Jared Palmer", icon: "", notes: "Kev 4B notes", sizeMB: 4498, status: "missing", info: "" },
+      ],
+      llm: [{ id: "qwen-coder-7b", label: "Qwen2.5-Coder 7B", maker: "Alibaba Qwen", icon: "", notes: "Qwen notes", sizeMB: 4683, status: "ready" }],
+    };
+    const fetchMock = vi.fn(async (_input: string, _init?: RequestInit) => Response.json({ ...status, localModels }));
+    vi.stubGlobal("fetch", fetchMock);
+    window.history.replaceState(null, "", "/?step=2");
+    render(<OnboardingPage onComplete={() => {}} />);
+    expect(await screen.findByText("Kev 4B")).toBeInTheDocument();
+    expect(screen.getByText("Laya typed-decisions")).toBeInTheDocument();
+    expect(screen.getByText("Qwen2.5-Coder 7B")).toBeInTheDocument();
+    expect(screen.getByText("4498 MB")).toBeInTheDocument();
+    expect(screen.getByText("Qwen notes")).toBeInTheDocument();
+    expect(screen.queryByText("CodeReviewer")).toBeNull();
+    fireEvent.click(screen.getByText("Kev 4B"));
+    fireEvent.click(screen.getByText("Qwen2.5-Coder 7B"));
+    fireEvent.click(screen.getByText(/Next: Connect Repositories/));
+    await vi.waitFor(() => expect(fetchMock.mock.calls.some(([u]) => u === "/api/onboarding/save-models")).toBe(true));
+    const save = fetchMock.mock.calls.find(([u]) => u === "/api/onboarding/save-models");
+    expect(JSON.parse(String(save?.[1]?.body))).toEqual({ s1: { provider: "kev-4b" }, llm: { provider: "qwen-coder-7b" } });
+  });
   it("shows why repository discovery failed", async () => {
     vi.stubGlobal("fetch", vi.fn(async (input: string) => String(input).startsWith("/api/onboarding/repos") ? Response.json({ error: "Bad credentials" }, { status: 401 }) : Response.json(status)));
     window.history.replaceState(null, "", "/?step=3");

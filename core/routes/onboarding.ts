@@ -36,8 +36,8 @@ async function status(c: Context<Env>) {
     llm: { provider: llm.provider, model: llm.model, baseUrl: llm.baseUrl, hasKey: !!llm.apiKey },
     llmProviders: Object.entries(PROVIDERS).filter(([, p]) => !p.local).map(([id, p]) => ({ id, label: p.label })),
     localModels: {
-      s1: LOCAL_S1.map((m) => ({ id: m.id, label: m.label, sizeMB: m.sizeMB, status: localStatus(m).state, info: contextNote(m) })),
-      llm: LOCAL_LLM.map((m) => ({ id: m.id, label: m.label, sizeMB: m.sizeMB, status: localStatus(m).state })),
+      s1: LOCAL_S1.map((m) => ({ id: m.id, label: m.label, maker: m.maker, icon: m.icon, notes: m.notes, sizeMB: m.sizeMB, status: localStatus(m).state, info: contextNote(m) })),
+      llm: LOCAL_LLM.map((m) => ({ id: m.id, label: m.label, maker: m.maker, icon: m.icon, notes: m.notes, sizeMB: m.sizeMB, status: localStatus(m).state })),
     },
   });
 }
