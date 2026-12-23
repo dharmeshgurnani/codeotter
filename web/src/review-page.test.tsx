@@ -37,3 +37,23 @@ it("links Manage rules in Settings in-app, only for accounts that can open it", 
   fireEvent.click(await screen.findByText("Manage rules in Settings →"));
   expect(go).toHaveBeenCalledWith("/settings/repos");
 });
+
+it("keeps polling a running review through a gateway error and offers Retry after a failure", async () => {
+  const url = "https://github.com/acme/api/pull/9";
+  const pr = { number: 9, title: "Add arithmetic", url, body: "", author: { login: "dev" }, baseRefName: "main", headRefName: "fix", additions: 1, deletions: 0, changedFiles: 1, files: [{ path: "math.js", additions: 1, deletions: 0 }], commits: [] };
+  const state = (summary: string) => ({ pr, blast: { score: 10, hotspots: [], areas: [] }, gates: [], review: { summary, verdict: "approve", scores: {}, findings: [], walkthrough: [] } });
+  const replies = [
+    () => Response.json({ ...state(""), pending: { narrative: true, scores: true } }),
+    () => new Response("Bad Gateway", { status: 502 }),
+    () => Response.json({ error: "Model failed" }, { status: 500 }),
+    () => Response.json(state("Adds add().")),
+  ];
+  vi.stubGlobal("EventSource", class { addEventListener() {} close() {} });
+  vi.stubGlobal("fetch", vi.fn(async (input: string) => String(input).startsWith("/api/score") ? (replies.length > 1 ? replies.shift()! : replies[0])() : Response.json([])));
+  render(<ReviewPage pr={url} repo="" force="" org="acme" forgeUrls={{}} onDone={() => {}} />);
+  expect(await screen.findByText("Reviewing in progress…")).toBeInTheDocument();
+  expect(await screen.findByText("Model failed", {}, { timeout: 5000 })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  expect(await screen.findByText("Adds add().")).toBeInTheDocument();
+  expect(screen.queryByText("Model failed")).toBeNull();
+}, 10000);

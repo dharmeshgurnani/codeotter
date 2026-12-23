@@ -21,6 +21,7 @@ import { Badge, DataTable } from "@/components/data-table";
 import { type Finding, type Review, repoFromUrl, repoLabel, VERDICT, effort, effortTone, tone } from "./types";
 import { ReviewSkeleton } from "@/components/skeletons";
 import { Link } from "@/components/link";
+import { Button } from "@/components/ui/button";
 
 const InlineCode = ({ children }: { children: React.ReactNode }) => <code className="rounded-[5px] bg-neutral-100 px-1.5 py-px font-mono text-[12.5px]">{children}</code>;
 const H4 = ({ children }: { children: React.ReactNode }) => <h4 className="mt-5 mb-2 text-[15px] font-semibold first:mt-0">{children}</h4>;
@@ -288,6 +289,7 @@ const NO_ENTRIES: AgentEntry[] = [];
 export function ReviewPage({ forgeUrls = {}, org = "", pr, repo: repoHint, force, onDone, go, canManageRules = false }: { forgeUrls?: Record<string, string>; org?: string; pr: string; repo: string; force: string; onDone: () => void; go?: (p: string) => void; canManageRules?: boolean }) {
   const [r, setR] = useState<Review | null>(null);
   const [err, setErr] = useState("");
+  const [retry, setRetry] = useState(0);
   const [descExpanded, setDescExpanded] = useState(false);
   const [rerunReq, setRerunReq] = useState<{ id: number; part: "scores" | "llm" | "all" } | null>(null);
   const [dismissingKey, setDismissingKey] = useState<string>("");
@@ -350,6 +352,7 @@ export function ReviewPage({ forgeUrls = {}, org = "", pr, repo: repoHint, force
   useEffect(() => {
     let alive = true;
     let timer: ReturnType<typeof setTimeout> | null = null;
+    let failures = 0;
     const plain = `/review?pr=${encodeURIComponent(pr)}${repoHint ? `&repo=${encodeURIComponent(repoHint)}` : ""}`;
     const poll = async (isFirst: boolean) => {
       try {
@@ -359,8 +362,9 @@ export function ReviewPage({ forgeUrls = {}, org = "", pr, repo: repoHint, force
         const partParam = isFirst && rerunReq && rerunReq.part !== "all" ? `&part=${rerunReq.part}` : "";
         const res = await fetch(`/api/score?org=${encodeURIComponent(org)}&pr=${encodeURIComponent(pr)}${repoHint ? `&repo=${encodeURIComponent(repoHint)}` : ""}${useForce ? "&force=1" : ""}${partParam}&async=1`);
         const d = await res.json().catch(() => ({ error: `${res.status}` }));
-        if (!res.ok || d.error) throw new Error(d.error || `${res.status}`);
+        if (!res.ok || d.error) throw Object.assign(new Error(d.error || `${res.status}`), { status: res.status });
         if (!alive) return;
+        failures = 0;
         setR((prev) => {
           if (!prev) return d;
           const hasScores = (s?: Record<string, number>) => !!s && Object.values(s).some((v) => Number(v) > 0);
@@ -381,7 +385,13 @@ export function ReviewPage({ forgeUrls = {}, org = "", pr, repo: repoHint, force
           onDone();
         }
       } catch (e) {
-        if (alive) setErr((e as Error).message);
+        if (!alive) return;
+        const status = (e as { status?: number }).status;
+        if (!isFirst && (status === undefined || status === 502 || status === 503 || status === 504) && failures < 8) {
+          timer = setTimeout(() => poll(false), Math.min(1000 * 2 ** failures++, 15000));
+          return;
+        }
+        setErr((e as Error).message);
       }
     };
     poll(true);
@@ -389,7 +399,7 @@ export function ReviewPage({ forgeUrls = {}, org = "", pr, repo: repoHint, force
       alive = false;
       if (timer) clearTimeout(timer);
     };
-  }, [pr, repoHint, force, rerunReq, org]);
+  }, [pr, repoHint, force, rerunReq, org, retry]);
 
   useEffect(() => {
     if (!r) {
@@ -415,6 +425,7 @@ export function ReviewPage({ forgeUrls = {}, org = "", pr, repo: repoHint, force
   if (err) return (
     <div className="space-y-5">
       <pre className="whitespace-pre-wrap rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">{err}</pre>
+      <Button variant="outline" size="sm" onClick={() => { setErr(""); setRetry((n) => n + 1); }}>Retry</Button>
       {entries.length ? <div className="rounded-[10px] border border-border bg-[#0d1117] p-5"><AgentTranscript entries={entries} running={false} /></div> : null}
     </div>
   );
