@@ -23,7 +23,7 @@ export function parseDiff(diff: string): ParsedDiffFile[] {
     if (line.startsWith("diff --git ")) { h = null; f = { file: (line.match(/ b\/(.+)$/) || [])[1] || "", parts: [line] }; files.push(f); continue; }
     if (!f) { f = { file: "", parts: [] }; files.push(f); }
     const m = line.match(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(.*)$/);
-    if (m) {
+    if (m && m.slice(1, 5).every((n) => n === undefined || Number.isSafeInteger(+n))) {
       h = { header: line, old: +m[1], oldN: +(m[2] ?? 1), new: +m[3], newN: +(m[4] ?? 1), heading: m[5], lines: [] };
       oldLeft = h.oldN;
       newLeft = h.newN;

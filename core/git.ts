@@ -67,11 +67,11 @@ export function parsePrUrl(value: string): ParsedPr | null {
     if (!source && u.origin !== "https://github.com") return null;
     if (!source) {
       const m = u.pathname.match(/^\/([\w][\w.-]*\/[\w][\w.-]*)\/pull\/([1-9]\d*)$/);
-      return m ? { repo: m[1], number: Number(m[2]), selfHosted: false } : null;
+      return m && Number.isSafeInteger(Number(m[2])) ? { repo: m[1], number: Number(m[2]), selfHosted: false } : null;
     }
     const hit = FORGE_API[source].parsePr(u);
     const repo = hit && `${source}~${hit.native}`;
-    return hit && repo && REPO_RE.test(repo) ? { repo, number: hit.number, selfHosted: true } : null;
+    return hit && repo && REPO_RE.test(repo) && Number.isSafeInteger(hit.number) ? { repo, number: hit.number, selfHosted: true } : null;
   } catch { return null; }
 }
 export const validPrUrl = (value: string) => !!parsePrUrl(value);
