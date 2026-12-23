@@ -8,7 +8,7 @@ import { guardedFetch } from "./outbound.net.ts";
 import { createGitHubAppJwt, forgeId, forgeOf, forgetGithubRepos, ghEnv, isForgeRepo, nativeRepo, normalizeForgePr, openPrs, repos } from "./git.ts";
 import { effectiveRules, reviewConfig, shaMatch } from "./context.ts";
 import { skipReason } from "./repo-rules.ts";
-import { activeReviews, score, syncPrComments, triageConfig, triagePr } from "./review.ts";
+import { activeReviews, score, triageConfig, triagePr } from "./review.ts";
 import { SHA_RE } from "./merge-checks.ts";
 import { answerReplies, commandEnabled, commenterTrusted, commentPrNumber, oneLine, parseCommand, runCommand } from "./pr-tools.ts";
 import { repoOf } from "./views.ts";
@@ -97,7 +97,6 @@ async function handlePr(repo: string, p: QueuedPr) {
     let review = await score(p.url, true, repo);
     if (joined && !shaMatch(review.pr.headRefOid, p.headRefOid)) review = await score(p.url, true, repo);
     const head = review.pr.headRefOid || p.headRefOid;
-    await syncPrComments(review, repo, { postScores: true, postReview: true });
     if (reviewed[p.url]) enqueueFeedback(repo, p.url);
     reviewed[p.url] = shaMatch(head, p.headRefOid) ? p.headRefOid : head;
     delete failed[p.url];
