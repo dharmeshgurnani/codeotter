@@ -109,12 +109,12 @@ test("MCP protocol, Streamable HTTP route, and Claude/Codex plugin manifests", a
   const { app } = await import("../core/app.ts");
   const { handleMcpMessage } = await import("../core/mcp.ts");
 
-  const rpc = (token: string, body: unknown, opts: { query?: string; headers?: Record<string, string> } = {}) =>
+  const rpc = (token: string, body: unknown, opts: { query?: string; headers?: Record<string, string>; bearer?: boolean } = {}) =>
     app.request(`/mcp${opts.query || ""}`, {
       method: "POST",
       headers: {
         "content-type": "application/json",
-        ...(token ? { authorization: `Bearer ${token}` } : {}),
+        ...(token.startsWith("cot_") || opts.bearer ? { authorization: `Bearer ${token}` } : token ? { cookie: `pr_auth=${token}` } : {}),
         ...(opts.headers || {}),
       },
       body: typeof body === "string" ? body : JSON.stringify(body),
@@ -138,6 +138,10 @@ test("MCP protocol, Streamable HTTP route, and Claude/Codex plugin manifests", a
     const anon = await rpc("", { jsonrpc: "2.0", id: 1, method: "tools/list" });
     assert.equal(anon.status, 403);
     assert.deepEqual(await anon.json(), { error: "Sign in to continue", login: true });
+
+    const sessionBearer = await rpc("owner-token", { jsonrpc: "2.0", id: 1, method: "ping" }, { bearer: true });
+    assert.equal(sessionBearer.status, 401, "a session token is accepted only as the pr_auth cookie");
+    assert.deepEqual(await sessionBearer.json(), { error: "Invalid or revoked MCP token", login: false });
 
     const parseErr = await rpc("owner-token", "{broken json");
     assert.equal(parseErr.status, 400);

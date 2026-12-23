@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { createHmac, timingSafeEqual, randomBytes } from "node:crypto";
 import { test } from "node:test";
-import { makeForge, repoFromUrl, secretMatches } from "../core/forges.ts";
+import { makeForge, oauthEndpoints, repoFromUrl, secretMatches } from "../core/forges.ts";
 import type { ForgeComment, ForgeConfig } from "../core/forges.ts";
 import { serverBlocks } from "./helpers/server-blocks.ts";
 
@@ -314,6 +314,12 @@ test("GitLab adapter and webhooks", async (ctx) => {
       calls.length = 0;
       assert.equal((settings.get("commandsSeen") as Record<string, string>)[REPO], "2026-11-20T10:00:00.000Z", "webhook dates read as UTC");
       ctx.diagnostic("webhooks: X-Gitlab-Token in constant time, retries de-duplicated, MR open/update queued, note commands once and trusted only");
+    }
+    {
+      assert.deepEqual(oauthEndpoints("gitlab", ORIGIN), { authURL: `${ORIGIN}/oauth/authorize`, tokenURL: `${ORIGIN}/oauth/token`, userInfoURL: `${ORIGIN}/api/v4/user` });
+      assert.equal(oauthEndpoints("gitea", "https://gitea.test").userInfoURL, "https://gitea.test/api/v1/user");
+      assert.equal(oauthEndpoints("oidc", "https://forgejo.test").userInfoURL, "https://forgejo.test/login/oauth/userinfo");
+      ctx.diagnostic("sign-in: OAuth endpoints for GitLab, Gitea and Forgejo come from the adapters");
     }
   } finally {
     globalThis.fetch = realFetch;

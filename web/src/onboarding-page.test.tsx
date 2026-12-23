@@ -26,4 +26,10 @@ describe("Onboarding step 2 (Cloud APIs)", () => {
     fireEvent.change(selects[1], { target: { value: "ollama" } });
     expect(screen.getByText("Base URL")).toBeTruthy();
   });
+  it("shows a skeleton while the wizard loads", () => {
+    vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
+    const { container } = render(<OnboardingPage onComplete={() => {}} />);
+    expect(container.querySelector('[aria-busy="true"]')).not.toBeNull();
+    expect(screen.queryByText(/Loading/)).toBeNull();
+  });
 });

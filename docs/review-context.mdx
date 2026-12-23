@@ -70,7 +70,7 @@ These servers have no code search API, so CodeOtter keeps a bare clone (depth 1,
 | Bound | Value |
 | --- | --- |
 | One clone | 200 MB on disk and 120 seconds to fetch. A repository over either limit shows *Failed* and is not fetched again for 6 hours. |
-| All clones | 1 GB, least recently used deleted first |
+| All clones | 1 GB. A fetch reserves its 200 MB first, deleting the least recently used clones to make room; with no room left the repository shows *Failed* |
 | Refresh | Fetched again when older than 5 minutes |
 | Cleanup | Deleted after 24 hours without a search, or when a refresh fails for any reason other than the server being down |
 
@@ -121,6 +121,7 @@ Bitbucket Cloud and Azure DevOps keep no pull request refs, so a fork's source b
 - The daemon must enforce memory, CPU and process limits. One that cannot (a rootless daemon without cgroup delegation) is refused.
 - A server behind a private CA: set `GIT_SSL_CAINFO` (or `GIT_SSL_CAPATH`, `SSL_CERT_FILE`, `SSL_CERT_DIR`) for the CodeOtter process. git gets these and nothing else from the host environment.
 - `CODEOTTER_SANDBOX_DIR`: where runs check out the head (default: the system temp directory). The Docker daemon reads this path for the bind mount.
+- `CODEOTTER_DOCKER` and `CODEOTTER_GIT`: the docker and git executables CodeOtter runs (default `docker` and `git` on `PATH`).
 
 ### Sandbox runs in Docker
 

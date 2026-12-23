@@ -1787,6 +1787,11 @@ export function repoFromUrl(url: string, origins: Record<string, string> = {}): 
 }
 
 const KINDS: Record<ForgeKind, (id: string, f: AuthedConfig) => Forge> = { gitea, bitbucket, bitbucketdc, azure, gitlab };
+export interface OAuthEndpoints { authURL: string; tokenURL: string; userInfoURL: string }
+export function oauthEndpoints(pb: string, origin: string): OAuthEndpoints {
+  if (pb === "gitlab") return { authURL: `${origin}/oauth/authorize`, tokenURL: `${origin}/oauth/token`, userInfoURL: `${origin}/api/v4/user` };
+  return { authURL: `${origin}/login/oauth/authorize`, tokenURL: `${origin}/login/oauth/access_token`, userInfoURL: pb === "gitea" ? `${origin}/api/v1/user` : `${origin}/login/oauth/userinfo` };
+}
 export const makeForge = (id: string, f: ForgeConfig): Forge => KINDS[f.kind](id, f as AuthedConfig);
 /** Constant-time comparison. */
 export function secretMatches(secret: unknown, given: unknown): boolean {
