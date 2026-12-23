@@ -33,4 +33,10 @@ describe("Onboarding step 2 (Cloud APIs)", () => {
     expect(await screen.findByText("Bad credentials")).toBeInTheDocument();
     expect(screen.queryByText(/No repositories found/)).toBeNull();
   });
+  it("shows a skeleton while the wizard loads", () => {
+    vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
+    const { container } = render(<OnboardingPage onComplete={() => {}} />);
+    expect(container.querySelector('[aria-busy="true"]')).not.toBeNull();
+    expect(screen.queryByText(/Loading/)).toBeNull();
+  });
 });

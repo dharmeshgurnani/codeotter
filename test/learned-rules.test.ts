@@ -235,7 +235,7 @@ test("learned rules", async (ctx) => {
     model = () => Response.json({ choices: [{ message: { content: JSON.stringify({ summary: "s", verdict: "comment", findings, walkthrough: [] }) } }] });
     prompts.length = 0;
     const pr0 = { number: 1, title: "t", body: "", author: { login: "dev" }, baseRefName: "main", headRefName: "f", changedFiles: 1, additions: 1, deletions: 0 } as unknown as PullRequest;
-    const j = await judge(pr0, "diff --git a/a.ts b/a.ts\n", { provider: "custom", api: "openai", baseUrl: "https://llm.example/v1", model: "m", apiKey: "k", source: "settings" }, { ...REVIEW_DEFAULTS, reflectMin: 0 }, null, false, null, null, [], ["Rule A", "Rule B"]);
+    const j = await judge(pr0, "diff --git a/a.ts b/a.ts\n", { provider: "custom", api: "openai", baseUrl: "https://llm.example/v1", model: "m", apiKey: "k", source: "settings" }, { ...REVIEW_DEFAULTS, reflectMin: 0 }, null, false, null, [], ["Rule A", "Rule B"]);
     assert.deepEqual(j.findings.map((f) => f.rule), [ruleId("Rule A"), undefined, undefined], "a number in range only; a forged id or out-of-range number is dropped");
     assert.match(prompts[0], /1\. Rule A\n2\. Rule B/);
   }

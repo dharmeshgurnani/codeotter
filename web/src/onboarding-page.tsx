@@ -3,6 +3,7 @@ import { Check, Plus, RotateCw, Search, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/data-table";
 import { InfoTip } from "@/components/info-tip";
+import { FormSkeleton, TableSkeleton } from "@/components/skeletons";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { DitherCanvas } from "@/components/dither-canvas";
 import { toast } from "sonner";
@@ -350,12 +351,7 @@ export function OnboardingPage({
 
   if (loading) {
     return (
-      <div className="flex min-h-svh items-center justify-center bg-white p-8">
-        <div className="flex flex-col items-center gap-3">
-          <img src="/codeotter-icon.svg" alt="CodeOtter" className="size-10 animate-pulse rounded-lg shadow-xs" />
-          <p className="text-sm font-medium text-neutral-600">Loading setup wizard...</p>
-        </div>
-      </div>
+      <div className="p-8"><FormSkeleton sections={[3]} /></div>
     );
   }
 
@@ -1166,9 +1162,7 @@ export function OnboardingPage({
 
               <div className="mt-3 max-h-[300px] overflow-y-auto rounded-xl border border-neutral-200 bg-white shadow-xs divide-y divide-neutral-100">
                 {reposLoading ? (
-                  <div className="p-8 text-center text-sm text-neutral-500">
-                    Discovering repositories from connected provider...
-                  </div>
+                  <TableSkeleton cols={2} />
                 ) : (
                   <>
                     {repoSearch.trim() && !repoChoices.some((c) => c.id.toLowerCase() === repoSearch.trim().toLowerCase()) && (

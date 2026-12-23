@@ -17,7 +17,7 @@ test("audit log", async (ctx) => {
 
   const { initializeCore } = await import("../core/server.ts");
   const { app } = await import("../core/app.ts");
-  const { audit, MASK, settingsChanges, trimAudit } = await import("../core/audit.ts");
+  const { audit, exportAudit, MASK, settingsChanges, trimAudit } = await import("../core/audit.ts");
   const { auditStore } = await import("../core/store.ts");
   await initializeCore();
   const post = (path: string, body: unknown) => app.request(path, { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json" } });
@@ -28,6 +28,7 @@ test("audit log", async (ctx) => {
       llm: { provider: "openai", apiKey: "sk-live-123456", baseUrl: "", temperature: 0.2, nested: { clientSecret: "cs-1", password: "pw", pem: "-----BEGIN" } },
       signin: { rows: [{ id: "github", edited: true, toggle: true, settings: { values: { clientId: "Iv1.abc", clientSecret: "gh-secret", callback: "https://x/auth/callback" } } }, { id: "gitea", edited: false, settings: { values: { clientSecret: "not-sent" } } }] },
       git: { clearToken: true, token: "" },
+      review: { skipTitleKeywords: "wip, draft" },
     });
     assert.deepEqual(fields, {
       "llm.provider": "openai",
@@ -40,6 +41,7 @@ test("audit log", async (ctx) => {
       "signin.github.clientId": "Iv1.abc",
       "signin.github.clientSecret": MASK,
       "git.clearToken": true,
+      "review.skipTitleKeywords": "wip, draft",
     });
   }
   ctx.diagnostic("settingsChanges masks secrets, drops blanks and echoed fields, and reads only the edited table row");
@@ -138,4 +140,21 @@ test("audit log", async (ctx) => {
     assert.ok(raw().trim().split("\n").map((l) => JSON.parse(l)).some((e) => e.action === "analyzer.delete" && e.target === "gitleaks"), "analyzer row actions are named as such");
   }
   ctx.diagnostic("Issue trackers, SSO and analyzer actions: secrets masked, actions named per page");
+
+  {
+    const total = 50_750;
+    const list = auditStore.list;
+    auditStore.list = async (q) => {
+      const from = (q.page - 1) * q.perPage;
+      const n = Math.max(0, Math.min(q.perPage, total - from));
+      return { total, items: Array.from({ length: n }, (_, i) => ({ at: "2026-12-01T00:00:00.000Z", actor: "system", actorName: "system", action: "settings.update", target: `t${from + i}`, org: "", detail: {} })) };
+    };
+    try {
+      const csv = await exportAudit({ action: "", actor: "", org: "" });
+      assert.equal(csv.trim().split("\r\n").length, total + 1, "every entry is exported, past 100 pages");
+    } finally {
+      auditStore.list = list;
+    }
+  }
+  ctx.diagnostic("CSV export pages until the total, however long the log");
 });

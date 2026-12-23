@@ -18,6 +18,7 @@ if (existsSync(ENV_FILE) && typeof process.loadEnvFile === "function") {
 export const PORT = process.env.PORT || 4747;
 export const AUDIT_MAX = Math.max(100, Number(process.env.CODEOTTER_AUDIT_MAX) || 10000);
 export const AUDIT_DAYS = Math.max(1, Number(process.env.CODEOTTER_AUDIT_DAYS) || 180);
+export const ANALYTICS_DAYS = Math.max(90, Number(process.env.CODEOTTER_ANALYTICS_DAYS) || 180);
 export const APP_URL = (process.env.APP_URL || process.env.RENDER_EXTERNAL_URL || (process.env.RAILWAY_PUBLIC_DOMAIN && `https://${process.env.RAILWAY_PUBLIC_DOMAIN}`) || `http://localhost:${PORT}`).replace(/\/+$/, "");
 export function forgeOrigin(value: unknown): string {
   if (!value) return "";

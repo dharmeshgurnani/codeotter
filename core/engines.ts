@@ -226,9 +226,9 @@ export async function scoreWithSystemOne(pr: PullRequest, diff: string, c: S1Con
 
 const S1_FINDING_MIN = 0.7;
 const S1_FINDING_CHECK = "The review comment points to a concrete problem in this code change (a bug, broken or missing behaviour, a security issue, or a missing test for changed logic). Answer no for questions, guesses, style or naming preferences, and comments the code change does not support.";
-export async function verifyFindingsWithSystemOne(findings: Finding[], s1: S1Config, onProgress: ((done: number, total: number, kept: number) => void) | null = null): Promise<(Finding & { confidence: number })[]> {
+export async function verifyFindingsWithSystemOne(findings: Finding[], s1: S1Config): Promise<(Finding & { confidence: number })[]> {
   const kept: (Finding & { confidence: number })[] = [];
-  for (const [i, f] of findings.entries()) {
+  for (const f of findings) {
     const [comment, ...hunk] = String(f.detail || "").split("\n\n");
     const room = Math.max(400, (s1.contextChars || 4000) - comment.length - f.file.length - 400);
     const state = { file: f.file, review_comment: comment, code_change: hunk.join("\n\n").slice(0, room) };
@@ -241,7 +241,6 @@ export async function verifyFindingsWithSystemOne(findings: Finding[], s1: S1Con
     const yes = Number(a?.finding_valid?.noul);
     if (!Number.isFinite(yes)) throw new Error(`System One model ${s1.provider}/${s1.model} did not answer the review comment check`);
     if (yes >= S1_FINDING_MIN) kept.push({ ...f, confidence: Math.round(yes * 100) / 100 });
-    onProgress?.(i + 1, findings.length, kept.length);
   }
   return kept.sort((x, y) => y.confidence - x.confidence);
 }
@@ -297,7 +296,7 @@ function findFileLineInDiff(file: string, diff: string): number {
       curLine = 0;
       continue;
     }
-    if (l.startsWith("+++ ")) {
+    if (curLine === 0 && l.startsWith("+++ ")) {
       const target = l.slice(4).replace(/^b\//, "").trim();
       inFile = target === file;
       continue;
@@ -483,7 +482,7 @@ ${compressDiff(diff, Math.min(r.diffChars, c.contextChars || Infinity)).diff}`, 
 export interface AgentAccess { files?: RepoFiles | null; note?: string; log?: AgentLog | null; secrets?: string[] }
 const unpacked = (v: unknown): unknown => { if (typeof v !== "string") return v; try { return JSON.parse(v); } catch { return v; } };
 const listOf = (v: unknown): unknown[] => { const x = unpacked(v); return Array.isArray(x) ? x : []; };
-export async function judge(pr: PullRequest, diff: string, c: LlmConfig, r: ReviewSettings = REVIEW_DEFAULTS, guide: Guide | null = null, wantScores = true, gitHistory: GitHistory | null | undefined = null, onProgress: ((partial: Partial<Judgement>) => void) | null = null, linkedIssues: LinkedIssue[] = [], learnings: string[] = [], incrementalCtx: IncrementalContext | null = null, outsideImpact: OutsideImpact | null = null, accepted: string[] = [], checks: CustomCheck[] = [], analyzers: AnalyzerResult[] = [], sandbox: SandboxRun | null = null, access: AgentAccess = {}): Promise<Judgement> {
+export async function judge(pr: PullRequest, diff: string, c: LlmConfig, r: ReviewSettings = REVIEW_DEFAULTS, guide: Guide | null = null, wantScores = true, gitHistory: GitHistory | null | undefined = null, linkedIssues: LinkedIssue[] = [], learnings: string[] = [], incrementalCtx: IncrementalContext | null = null, outsideImpact: OutsideImpact | null = null, accepted: string[] = [], checks: CustomCheck[] = [], analyzers: AnalyzerResult[] = [], sandbox: SandboxRun | null = null, access: AgentAccess = {}): Promise<Judgement> {
   const perHunk = c.api === "codereviewer";
   const checkDefs = perHunk ? [] : customGates(checks);
   const n = (x: unknown): number => Math.max(0, Math.min(100, Math.round(Number(x)) || 0));
@@ -508,6 +507,7 @@ export async function judge(pr: PullRequest, diff: string, c: LlmConfig, r: Revi
     let findings: Finding[] = listOf(out.findings).slice(0, 20).map((f) => { const d = deriveSuggestionFromDetail(f, reviewed); delete d.rule; const rule = ruleOf(f); return rule ? { ...d, rule } : d; });
     if (r.profile === "chill" && !perHunk) findings = findings.filter((f) => f.severity === "high" || f.severity === "medium");
     findings = findings.map(({ analyzer, ...f }) => (analyzer && analyzers.some((a) => a.analyzer === analyzer && a.file === f.file) ? { ...f, analyzer } : f));
+    if (!perHunk) findings = findings.slice(0, r.maxFindings);
     return {
       summary: str(out.summary, 2500),
       verdict: isVerdict(out.verdict) ? out.verdict : "comment",
@@ -527,7 +527,6 @@ export async function judge(pr: PullRequest, diff: string, c: LlmConfig, r: Revi
     codereviewer: { hunks: perHunk ? splitHunks(reviewed) : [], learnings },
   });
   if (perHunk || !(r.reflectMin > 0) || !review.findings.length) return review;
-  onProgress?.({ summary: `Checking ${review.findings.length} finding(s) against the diff…` });
   const findings = await reflectFindings(pr, diff, c, r, review.findings);
   const reflected = ` Self-check kept ${findings.length} of ${review.findings.length} finding(s).`;
   return { ...review, findings, summary: review.summary.slice(0, 2500 - reflected.length) + reflected };

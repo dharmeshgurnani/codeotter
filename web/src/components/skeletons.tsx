@@ -95,7 +95,7 @@ export function FormSkeleton({ sections = [4, 3] }: { sections?: number[] }) {
   );
 }
 
-export function ReviewSkeleton({ note }: { note?: string }) {
+export function ReviewSkeleton() {
   const Card = ({ dark = false, children }: { dark?: boolean; children: React.ReactNode }) => (
     <div className={`h-auto lg:h-[540px] flex flex-col overflow-hidden rounded-[10px] border border-border ${dark ? "bg-[#0d1117]" : "bg-white"}`}>
       <div className="flex items-center gap-2 border-b border-border bg-[#efefef] px-4 py-2.5">
@@ -147,7 +147,6 @@ export function ReviewSkeleton({ note }: { note?: string }) {
           </div>
         </Card>
       </div>
-      {note && <p className="text-sm text-muted-foreground">{note}</p>}
     </div>
   );
 }

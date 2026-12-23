@@ -177,7 +177,7 @@ export default function App() {
         <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-3 text-base sm:px-6">
           <span className="flex min-w-0 items-center gap-2.5">
             <SidebarTrigger className="shrink-0" />
-            <img src="/codeotter-icon.svg" alt="CodeOtter" className="size-6 rounded-sm shadow-xs shrink-0 cursor-pointer sm:hidden" onClick={() => go("/")} />
+            <Link path="/" go={go} className="shrink-0 sm:hidden"><img src="/codeotter-icon.svg" alt="CodeOtter" className="size-6 rounded-sm shadow-xs" /></Link>
             <span className="truncate">{title}</span>
           </span>
           <span className="flex shrink-0 gap-2">
@@ -204,7 +204,7 @@ export default function App() {
             </div>
           )}
           {path === "/review" ? (
-            <ErrorBoundary><Suspense fallback={<ReviewSkeleton />}><ReviewPage forgeUrls={board?.forgeUrls} org={org} pr={prRef} repo={prRepo} force={query.get("force") ?? ""} onDone={load} /></Suspense></ErrorBoundary>
+            <ErrorBoundary><Suspense fallback={<ReviewSkeleton />}><ReviewPage forgeUrls={board?.forgeUrls} org={org} pr={prRef} repo={prRepo} force={query.get("force") ?? ""} onDone={load} go={go} canManageRules={!!board?.settingsPages.some((p) => p.id === "repos")} /></Suspense></ErrorBoundary>
           ) : settingsPage ? (
             <SettingsPage forgeUrls={board?.forgeUrls ?? {}} page={settingsPage} org={org} setOrg={setOrg} user={me.user} onLogin={() => { sessionSet("code-otter.back", location.pathname); go("/login"); }} onSaved={load} />
           ) : (
