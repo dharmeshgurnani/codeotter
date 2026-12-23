@@ -76,9 +76,11 @@ export function SettingsPage({ forgeUrls, page, repo = "", org, setOrg, user, on
         const secVals = nextVals ?? values[sectionId];
         const rawAdded = String((secVals as Record<string, unknown> | undefined)?.add ?? "").trim();
         const added = rawAdded.replace(/^https:\/\/github\.com\//, "");
-        apply(await call(url(), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ [sectionId]: secVals }) }));
+        const d = await call(url(), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ [sectionId]: secVals }) });
         onSaved();
         say({ ok: true, text: "Saved." });
+        if (!inScope(scope)) return;
+        apply(d);
         const source = Object.keys(forgeUrls).find((id) => forgeUrls[id] && rawAdded.startsWith(`${forgeUrls[id]}/`));
         const prefix = FORGE_PREFIX.exec(org)?.[0] || "";
         const segs = source ? rawAdded.slice(forgeUrls[source].length + 1).split("/") : [];
