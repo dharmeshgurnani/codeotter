@@ -107,7 +107,7 @@ export async function renderHome(g: Viewer) {
     .join("");
   const open = (await Promise.all(visible.map((r) => openPrs(r)))).flat()
     .filter((p) => !done.has(p.url))
-    .map((p) => `<tr><td><a href="${p.url}">#${p.number}</a> ${esc(p.title)}</td><td>${esc(p.author.login)}</td><td>${p.changedFiles} files <span style="color:var(--ok)">+${p.additions}</span> <span style="color:var(--bad)">-${p.deletions}</span></td>
+    .map((p) => `<tr><td><a href="${esc(p.url)}">#${p.number}</a> ${esc(p.title)}</td><td>${esc(p.author.login)}</td><td>${p.changedFiles} files <span style="color:var(--ok)">+${p.additions}</span> <span style="color:var(--bad)">-${p.deletions}</span></td>
       <td><a class="act" href="/score?pr=${encodeURIComponent(p.url)}">Review</a></td></tr>`)
     .join("");
   return page(
@@ -144,7 +144,7 @@ export function renderScore(r: ReviewRecord) {
   const when = new Date(r.at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
   return page(
     `Reviews / #${pr.number}`,
-    `<a class="btn" href="/score?pr=${encodeURIComponent(pr.url)}&force=1">Re-review</a><a class="btn pri" href="${pr.url}" style="text-decoration:none">Open pull request</a>`,
+    `<a class="btn" href="/score?pr=${encodeURIComponent(pr.url)}&force=1">Re-review</a><a class="btn pri" href="${esc(pr.url)}" style="text-decoration:none">Open pull request</a>`,
     `<h3>${esc(pr.title)} <span class="pill ${vt}">${vl}</span></h3>
     <p class="mut" style="margin:0 0 18px">${esc(repoOf(pr))} &middot; ${esc(pr.author.login)} wants to merge <code>${esc(pr.headRefName)}</code> into <code>${esc(pr.baseRefName)}</code> &middot; ${pr.changedFiles} files changed <span style="color:var(--ok)">+${pr.additions}</span> <span style="color:var(--bad)">-${pr.deletions}</span></p>
 
