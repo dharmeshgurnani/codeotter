@@ -93,11 +93,22 @@ export function formatTriageComment(t: TriageResult): string {
     `System One \`${t.model}\` · ${t.seconds}s · commit \`${t.headSha.slice(0, 7)}\` · [Full review](${APP_URL}/review?pr=${encodeURIComponent(t.url)})${attribution()}`,
   ].join("\n");
 }
+const TRIAGE_KEEP_BYTES = 90_000;
+/** Newest triage results whose JSON fits under the PocketBase settings value limit. */
+export function keptTriage(all: Record<string, StoredTriage>): Record<string, StoredTriage> {
+  const keep: [string, StoredTriage][] = [];
+  let bytes = 2;
+  for (const x of Object.values(all).sort((a, b) => String(b.at).localeCompare(String(a.at)))) {
+    bytes += Buffer.byteLength(JSON.stringify([x.url, x]));
+    if (bytes > TRIAGE_KEEP_BYTES) break;
+    keep.push([x.url, x]);
+  }
+  return Object.fromEntries(keep);
+}
 async function saveTriage<T extends TriageEntry>(entry: T): Promise<T> {
   const all: Record<string, StoredTriage> = (await store.getSetting("triageResults")) || {};
   all[entry.url] = entry;
-  const keep = Object.values(all).sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, 500);
-  await store.setSetting("triageResults", Object.fromEntries(keep.map((x) => [x.url, x])));
+  await store.setSetting("triageResults", keptTriage(all));
   return entry;
 }
 export async function triagePr(ref: string, repoHint = ""): Promise<TriageResult> {
@@ -122,7 +133,7 @@ export async function triagePr(ref: string, repoHint = ""): Promise<TriageResult
       return saveTriage(entry);
     } catch (e) {
       await postTriageStatus(repo, sha, "error", `Triage failed: ${(e as Error).message}`, pr.url).catch(() => {});
-      await saveTriage({ ...base, error: (e as Error).message, at: new Date().toISOString() });
+      await saveTriage({ ...base, error: (e as Error).message.slice(0, 500), at: new Date().toISOString() });
       throw e;
     }
   })().finally(() => triageRuns.delete(urlGuess));
