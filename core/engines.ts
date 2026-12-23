@@ -296,7 +296,7 @@ function findFileLineInDiff(file: string, diff: string): number {
       curLine = 0;
       continue;
     }
-    if (l.startsWith("+++ ")) {
+    if (curLine === 0 && l.startsWith("+++ ")) {
       const target = l.slice(4).replace(/^b\//, "").trim();
       inFile = target === file;
       continue;
