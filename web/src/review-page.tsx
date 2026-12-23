@@ -412,11 +412,11 @@ export function ReviewPage({ forgeUrls = {}, org = "", pr, repo: repoHint, force
     }
     const { pr: p, blast: b, review: v } = r;
     const repoName = repoLabel(repoFromUrl(p.url, forgeUrls));
-    const [vl] = VERDICT[v.verdict] ?? VERDICT.comment;
+    const vl = v.verdict ? VERDICT[v.verdict][0] : "";
     const cleanSum = sanitizeSummary(v.summary);
     updateSeo({
       title: `PR #${p.number}: ${p.title} (${repoName}) · CodeOtter`,
-      description: `Verdict: ${vl} · Quality ${v.scores?.quality ?? 0}/100 · Blast Radius ${b.score}/100 · ${p.changedFiles} files (+${p.additions}/-${p.deletions})${cleanSum ? ` — ${cleanSum}` : ""}`,
+      description: `${vl ? `Verdict: ${vl} · ` : ""}Quality ${v.scores?.quality ?? 0}/100 · Blast Radius ${b.score}/100 · ${p.changedFiles} files (+${p.additions}/-${p.deletions})${cleanSum ? ` — ${cleanSum}` : ""}`,
       image: `${location.origin}/og.svg?pr=${encodeURIComponent(p.url)}`,
       type: "article",
     });
@@ -433,7 +433,7 @@ export function ReviewPage({ forgeUrls = {}, org = "", pr, repo: repoHint, force
 
   const { pr: p, blast: b, review: v0, pending } = r;
   const v = { ...v0, findings: Array.isArray(v0.findings) ? v0.findings : [], walkthrough: Array.isArray(v0.walkthrough) ? v0.walkthrough.filter((w) => w && typeof w.file === "string") : [], scores: Object.assign({ quality: 0, correctness_risk: 0, test_coverage: 0, readability: 0, pr_hygiene: 0 }, v0.scores ?? {}) };
-  const [vl, vt] = VERDICT[v.verdict] ?? VERDICT.comment;
+  const verdict = v.verdict ? VERDICT[v.verdict] : null;
   const e = effort(b.score, b.lines);
   const repo = repoFromUrl(p.url, forgeUrls);
   const walkthroughList = v.walkthrough.length
@@ -567,9 +567,9 @@ export function ReviewPage({ forgeUrls = {}, org = "", pr, repo: repoHint, force
           <span>#{p.number} {p.title}</span>
           {pending?.narrative && pending?.scores ? (
             <Pill><span className="inline-flex items-center gap-1.5"><Loader2 className="size-3 animate-spin text-brand" /> Reviewing in progress…</span></Pill>
-          ) : (
-            <Pill tone={vt}>{vl}</Pill>
-          )}
+          ) : verdict ? (
+            <Pill tone={verdict[1]}>{verdict[0]}</Pill>
+          ) : null}
         </h3>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm text-muted-foreground">
           <span>{repoLabel(repo)} · {p.author.login} wants to merge <InlineCode>{p.headRefName}</InlineCode> into <InlineCode>{p.baseRefName}</InlineCode></span>

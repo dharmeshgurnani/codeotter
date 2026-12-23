@@ -48,7 +48,7 @@ export type Review = {
   };
   review: {
     summary: string;
-    verdict: "approve" | "comment" | "request_changes";
+    verdict?: "approve" | "comment" | "request_changes";
     scores: { quality: number; correctness_risk: number; test_coverage: number; readability: number; pr_hygiene: number };
     findings: Finding[];
     walkthrough: { file: string; change: string }[];

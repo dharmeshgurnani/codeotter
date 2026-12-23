@@ -271,7 +271,7 @@ function ReviewedList({ board, go, reviewUrl, repo }: ListProps) {
       ]}
       empty="No reviews yet."
       rows={rows.map((r: Review) => {
-        const [vl, vt] = VERDICT[r.review.verdict] ?? VERDICT.comment;
+        const verdict = r.review.verdict ? VERDICT[r.review.verdict] : null;
         const e = effort(r.blast.score, r.blast.lines);
         return {
           id: r.pr.url,
@@ -286,7 +286,7 @@ function ReviewedList({ board, go, reviewUrl, repo }: ListProps) {
             effort: <span title={e.label}><Pill tone={effortTone(e.n)}>{e.n}/5</Pill></span>,
             quality: <Pill tone={tone(r.review.scores.quality)}>{r.review.scores.quality}/100</Pill>,
             blast: <Pill tone={tone(r.blast.score, true)}>{r.blast.score}/100</Pill>,
-            verdict: <Pill tone={vt}>{vl}</Pill>,
+            verdict: verdict ? <Pill tone={verdict[1]}>{verdict[0]}</Pill> : null,
           },
           actions: <ProviderLink url={r.pr.url} forgeUrls={board.forgeUrls} />,
         };

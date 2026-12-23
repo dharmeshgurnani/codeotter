@@ -82,7 +82,7 @@ export function checkSummary(r: Publishable, annotated: number): CheckOutput {
   const gates = r.gates || [];
   const blocked = gates.filter((g) => g.mode === "block" && failing(g, r.overrides));
   const overrides = (r.overrides || []).filter((o) => gates.some((g) => g.id === o.check && !g.pass));
-  const verdict = VERDICT_TEXT[r.review?.verdict] || "Reviewed";
+  const verdict = VERDICT_TEXT[r.review?.verdict || ""] || "Reviewed";
   const title = clip(conclusion === "failure" ? `Failed: ${blocked.map((g) => g.label).join(", ")}` : `${verdict}${overrides.length ? ` · ${overrides.length} overridden` : ""}`, 200);
   const findings = (r.review?.findings || []).filter((f) => !f.dismissed).length;
   const gateRow = (g: Gate) => {

@@ -57,7 +57,7 @@ export type ReviewScoreKey = Exclude<ScoreKey, "blast_radius">;
 export type Scores = Record<ReviewScoreKey, number>;
 export interface Judgement {
   summary: string;
-  verdict: Verdict;
+  verdict?: Verdict;
   scores: Scores;
   blastRadius?: number;
   findings: Finding[];
@@ -227,21 +227,36 @@ export async function scoreWithSystemOne(pr: PullRequest, diff: string, c: S1Con
 
 const S1_FINDING_MIN = 0.7;
 const S1_FINDING_CHECK = "The review comment points to a concrete problem in this code change (a bug, broken or missing behaviour, a security issue, or a missing test for changed logic). Answer no for questions, guesses, style or naming preferences, and comments the code change does not support.";
-export async function verifyFindingsWithSystemOne(findings: Finding[], s1: S1Config): Promise<(Finding & { confidence: number })[]> {
+const S1_SEVERITY: [Severity, string][] = [
+  ["nit", "Nitpick: style, naming or wording"],
+  ["low", "Low: a minor problem with little effect"],
+  ["medium", "Medium: a defect or a missing test that should be fixed before merging"],
+  ["high", "High: a bug, security issue, data loss or crash"],
+];
+const S1_LEARNED_CHECK = "The review comment raises something one of the repository team learnings says not to flag.";
+export async function verifyFindingsWithSystemOne(findings: Finding[], s1: S1Config, learnings: string[] = []): Promise<(Finding & { confidence: number })[]> {
   const kept: (Finding & { confidence: number })[] = [];
+  const rules = learnings.map((l, i) => `${i + 1}. ${l}`).join("\n").slice(0, Math.floor((s1.contextChars || 4000) / 4));
+  const questions: S1Questions = {
+    finding_valid: { type: "noul", instructions: S1_FINDING_CHECK },
+    severity: { type: "score", instructions: "Rate how severe the problem the review comment names is.", criteria: S1_SEVERITY.map(([, level]) => level) },
+    ...(rules ? { learned_rule: { type: "noul", instructions: S1_LEARNED_CHECK } } : {}),
+  };
   for (const f of findings) {
     const [comment, ...hunk] = String(f.detail || "").split("\n\n");
-    const room = Math.max(400, (s1.contextChars || 4000) - comment.length - f.file.length - 400);
-    const state = { file: f.file, review_comment: comment, code_change: hunk.join("\n\n").slice(0, room) };
+    const room = Math.max(400, (s1.contextChars || 4000) - comment.length - f.file.length - rules.length - 400);
+    const state = { file: f.file, review_comment: comment, code_change: hunk.join("\n\n").slice(0, room), ...(rules ? { repository_team_learnings: rules } : {}) };
     let a: S1Answers;
     try {
-      a = await askSystemOne(state, { finding_valid: { type: "noul", instructions: S1_FINDING_CHECK } }, s1);
+      a = await askSystemOne(state, questions, s1);
     } catch (err) {
       throw new Error(`System One model ${s1.provider}/${s1.model} failed while checking review comments: ${(err as Error).message}`);
     }
     const yes = Number(a?.finding_valid?.noul);
-    if (!Number.isFinite(yes)) throw new Error(`System One model ${s1.provider}/${s1.model} did not answer the review comment check`);
-    if (yes >= S1_FINDING_MIN) kept.push({ ...f, confidence: Math.round(yes * 100) / 100 });
+    const level = Number(a?.severity?.score);
+    const learned = rules ? Number(a?.learned_rule?.noul) : 0;
+    if (![yes, level, learned].every(Number.isFinite)) throw new Error(`System One model ${s1.provider}/${s1.model} did not answer the review comment check`);
+    if (yes >= S1_FINDING_MIN && learned < 0.5) kept.push({ ...f, severity: S1_SEVERITY[Math.max(0, Math.min(S1_SEVERITY.length - 1, Math.round(level)))][0], confidence: Math.round(yes * 100) / 100 });
   }
   return kept.sort((x, y) => y.confidence - x.confidence);
 }
@@ -469,7 +484,7 @@ export async function judge(pr: PullRequest, diff: string, c: LlmConfig, r: Revi
   const reviewed = perHunk ? incrementalCtx?.deltaDiff || diff : diff;
   const ruleOf = (f: unknown) => { const i = Number((f as { rule?: unknown } | null)?.rule); return Number.isInteger(i) && i >= 1 && i <= learnings.length ? ruleId(learnings[i - 1]) : ""; };
   const accept = (out: Record<string, unknown>): Judgement => {
-    if (!/[\p{L}\p{N}]/u.test(str(out.summary, 100))) throw new Error(`${c.provider}/${c.model} returned a review without a summary`);
+    if (!perHunk && !/[\p{L}\p{N}]/u.test(str(out.summary, 100))) throw new Error(`${c.provider}/${c.model} returned a review without a summary`);
     const scores = (unpacked(out.scores) || {}) as Record<string, unknown>;
     const missing = wanted.filter((k) => scores[k] === null || scores[k] === "" || !Number.isFinite(Number(scores[k])));
     if (missing.length) throw new Error(`${c.provider}/${c.model} returned no usable scores for: ${missing.join(", ")}`);
@@ -486,8 +501,8 @@ export async function judge(pr: PullRequest, diff: string, c: LlmConfig, r: Revi
     findings = findings.map(({ analyzer, ...f }) => (analyzer && analyzers.some((a) => a.analyzer === analyzer && a.file === f.file) ? { ...f, analyzer } : f));
     if (!perHunk) findings = findings.slice(0, r.maxFindings);
     return {
-      summary: str(out.summary, 2500),
-      verdict: isVerdict(out.verdict) ? out.verdict : "comment",
+      summary: perHunk ? "" : str(out.summary, 2500),
+      ...(perHunk ? {} : { verdict: isVerdict(out.verdict) ? out.verdict : "comment" }),
       scores: Object.fromEntries(scoreKeys.slice(0, 5).map((k) => [k, n(scores[k])])) as Scores,
       ...(wanted.length ? { blastRadius: n(scores.blast_radius) } : {}),
       findings,
@@ -501,7 +516,7 @@ export async function judge(pr: PullRequest, diff: string, c: LlmConfig, r: Revi
     c: { ...c, temperature: r.temperature },
     submit: { scores: wanted, checks: checkDefs, rules: learnings.length > 0 },
     accept, ...access, files,
-    codereviewer: { hunks: perHunk ? splitHunks(reviewed) : [], learnings },
+    codereviewer: { hunks: perHunk ? splitHunks(reviewed) : [] },
   });
   if (perHunk || !(r.reflectMin > 0) || !review.findings.length) return review;
   const findings = await reflectFindings(pr, diff, c, r, review.findings);

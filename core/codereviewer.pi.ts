@@ -22,8 +22,8 @@ export async function hunkComments(hunks: Hunk[], c: LlmConfig, signal?: AbortSi
   return hunks.map((_, i) => String((comments || []).find((x) => (x?.index ?? 0) === i)?.comment || "").trim());
 }
 
-export interface CodeReviewerInput { hunks: Required<Hunk>[]; learnings: string[] }
-export function codeReviewerStream(c: LlmConfig, { hunks, learnings }: CodeReviewerInput, signal?: AbortSignal): AssistantMessageEventStream {
+export interface CodeReviewerInput { hunks: Required<Hunk>[] }
+export function codeReviewerStream(c: LlmConfig, { hunks }: CodeReviewerInput, signal?: AbortSignal): AssistantMessageEventStream {
   const out = createAssistantMessageEventStream();
   const message: AssistantMessage = {
     role: "assistant", content: [], api: "codereviewer", provider: c.provider, model: c.model, stopReason: "toolUse", timestamp: Date.now(),
@@ -49,12 +49,7 @@ export function codeReviewerStream(c: LlmConfig, { hunks, learnings }: CodeRevie
           seen.add(comment.toLowerCase());
           const first = comment.split(/(?<=[.!?])\s/)[0];
           const title = first.length > 90 ? `${first.slice(0, 87)}…` : first;
-          const dismissed = learnings.map((l) => l.toLowerCase()).some((rule) => rule.includes(title.toLowerCase().slice(0, 40)) || (rule.includes(`[${h.file.toLowerCase()}]`) && rule.includes(first.toLowerCase().slice(0, 24))));
-          if (dismissed) continue;
-          findings.push({
-            file: h.file, title, detail: `${comment}\n\n${h.header}\n${h.diff.trim()}`,
-            severity: /bug|wrong|incorrect|leak|crash|null|undefined|security|inject|unsafe|race|deadlock|error/i.test(comment) ? "medium" : "low",
-          });
+          findings.push({ file: h.file, title, detail: `${comment}\n\n${h.header}\n${h.diff.trim()}` });
         }
       }
       out.push({ type: "text_end", contentIndex: 0, content: text.text, partial: message });
@@ -62,8 +57,6 @@ export function codeReviewerStream(c: LlmConfig, { hunks, learnings }: CodeRevie
       const call: ToolCall = {
         type: "toolCall", id: "submit", name: "submit_review",
         arguments: {
-          summary: `CodeOtter reviewed ${hunks.length} diff hunks across ${files.length} changed files. Found ${findings.length} actionable observation(s).`,
-          verdict: findings.length ? "comment" : "approve",
           findings,
           walkthrough: files.map((file) => ({ file, change: `${hunks.filter((h) => h.file === file).length} hunk(s) reviewed` })),
         },
