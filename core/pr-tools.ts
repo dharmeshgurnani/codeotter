@@ -379,13 +379,14 @@ if (IS_SERVER) setInterval(async () => {
   commandPolling = true;
   try {
     const seen = (await store.getSetting("commandsSeen")) || {};
+    const mark = (repo: string, value: string) => store.updateSetting("commandsSeen", (s) => (s?.[repo] === value ? s : { ...(s || {}), [repo]: value }));
     for (const repo of await repos()) {
       const rc = await reviewConfig(repo);
       if (!rc.commands && !rc.overrides) {
-        if (seen[repo] !== "off") { seen[repo] = "off"; await store.setSetting("commandsSeen", seen); }
+        if (seen[repo] !== "off") await mark(repo, "off");
         continue;
       }
-      if (seen[repo] === "off") { seen[repo] = new Date().toISOString(); await store.setSetting("commandsSeen", seen); continue; }
+      if (seen[repo] === "off") { await mark(repo, new Date().toISOString()); continue; }
       if (webhookHealthy(forgeId(repo) || "github") && Date.now() - (lastCatchUp[forgeId(repo) || "github"] || 0) < CATCH_UP_EVERY) continue;
       const since = seen[repo] || new Date(Date.now() - 5 * 60e3).toISOString();
       let list;
@@ -406,8 +407,7 @@ if (IS_SERVER) setInterval(async () => {
         if (command.cmd !== "override" && !(await commenterTrusted(repo, c).catch(() => false))) continue;
         await runCommand(repo, c, command).catch((e) => console.warn(`[commands] ${repo} /${command.cmd}: ${e.message}`));
       }
-      seen[repo] = latest;
-      await store.setSetting("commandsSeen", seen);
+      await store.updateSetting("commandsSeen", (s) => (Date.parse(s?.[repo] || "") >= Date.parse(latest) ? s : { ...(s || {}), [repo]: latest }));
     }
   } catch (e) {
     console.warn(`[commands] ${(e as Error).message}`);

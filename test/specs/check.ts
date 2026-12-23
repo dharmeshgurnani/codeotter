@@ -63,8 +63,9 @@ const neverSettles = (module: string, variant: string, label: string) => expectS
 
 await ensureJar();
 
-holds("ReviewQueue", "", "every commit the queue records was reviewed, and the newest commit is reviewed or out of tries");
+holds("ReviewQueue", "", "every commit the queue records was reviewed, the newest commit of an open pull request is reviewed or out of tries, and the poll prunes only closed pull requests, once per recorded review");
 breaks("ReviewQueue", "Before248", "HeadNotSkipped", "the queue as it was before #248 is caught");
+breaks("ReviewQueue", "Before277", "FinalPerRecord", "the queue as it was before #277, which wrote back the records a failed review had read, is caught");
 
 holds("WebhookDelivery", "", "only signed deliveries enqueue, a remembered id enqueues once and was routed, and only the queue reviews, after the answer");
 holds("WebhookDelivery", "Restart", "a delivery id in the store does not enqueue again after a restart");
