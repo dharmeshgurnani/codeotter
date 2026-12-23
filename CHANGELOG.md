@@ -14,6 +14,7 @@
 - **The header logo and the sign-in page links work from the keyboard.** The mobile logo, the sign-in page logo and "Settings / System / Auth providers" are now real links: Tab reaches them and Enter opens them (#315).
 - **The first terminal review links the GitHub repository, once.** When a review finishes and stdout is a terminal, `codeotter review` prints "CodeOtter is free and open source. Star it to follow releases: https://github.com/dharmeshgurnani/CodeOtter". It prints once per `CODEOTTER_HOME` (an empty `star-line-shown` file records it), never in CI, with `--json`, `--fail-on-gate` or `codeotter ci`, or in `codeotter mcp` output, and not at all with `CODEOTTER_HIDE_ATTRIBUTION=1`. Nothing is sent over the network ([CLI configuration](https://docs.codeotter.io/docs/cli#configuration), #264).
 - **The summary of a running review is the model's own.** While the self-check or System One's check of CodeReviewer comments runs, the review page no longer replaces the summary with progress text (#305).
+- **Onboarding and the review page load with skeletons.** The setup wizard and its repository list show skeletons instead of "Loading setup wizard..." and "Discovering repositories...", and the review page skeleton no longer carries a loading note (#314).
 
 ## 0.14.0 (2026-12-21)
 
