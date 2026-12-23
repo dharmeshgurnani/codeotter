@@ -5,6 +5,7 @@ import { bodyLimit } from "hono/body-limit";
 import { createMiddleware } from "hono/factory";
 import { APP_URL } from "../config.ts";
 import { gate as decide, requestOrg } from "../access.ts";
+import type { SessionUser } from "../access.ts";
 import { actorOf, withActor } from "../audit.ts";
 import { parseDiff } from "../diff.ts";
 import { isMcpToken, mcpTokenUser } from "../mcp-tokens.ts";
@@ -15,11 +16,8 @@ import type { Env } from "./middleware.ts";
 
 export const mcpRoutes = new Hono<Env>();
 
-function bearerOrSession(c: Context): string | undefined {
-  const auth = c.req.header("authorization") || "";
-  const m = /^Bearer\s+(\S+)$/i.exec(auth.trim());
-  return m ? m[1] : session(c);
-}
+const bearer = (c: Context): string | undefined => /^Bearer\s+(\S+)$/i.exec((c.req.header("authorization") || "").trim())?.[1];
+const mcpUser = (u: SessionUser): SessionUser => ({ id: u.id, name: u.name, email: "", role: u.role, avatar: u.avatar, token: "" });
 
 const checkOrigin = createMiddleware(async (c, next) => {
   const origin = c.req.header("origin");
@@ -42,16 +40,16 @@ const checkOrigin = createMiddleware(async (c, next) => {
 });
 
 const mcpGate = createMiddleware<Env>(async (c, next) => {
-  const token = bearerOrSession(c);
-  if (isMcpToken(token)) {
-    const user = await mcpTokenUser(token);
+  const token = bearer(c);
+  if (token !== undefined) {
+    const user = isMcpToken(token) ? await mcpTokenUser(token) : null;
     if (!user || !user.role) return c.json({ error: "Invalid or revoked MCP token", login: false }, 401);
-    c.set("viewer", { user, role: user.role, ok: true });
+    c.set("viewer", { user: mcpUser(user), role: user.role, ok: true });
     return withActor(actorOf(user), next);
   }
-  const g = await decide(token, "review");
+  const g = await decide(session(c), "review");
   if (!g.ok) return c.json(g.refusal, 403);
-  c.set("viewer", g);
+  c.set("viewer", { ...g, user: g.user && mcpUser(g.user) });
   await withActor(actorOf(g.user), next);
 });
 
