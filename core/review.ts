@@ -17,7 +17,7 @@ import type { AgentEntry, AgentLog } from "./agent.pi.ts";
 import { fetchRepoFiles } from "./repo-files.ts";
 import type { RepoFiles } from "./repo-files.ts";
 import { formatReviewComment, formatScoresComment } from "./comments.ts";
-import { findingPrompt, hunkAt, promptDetails } from "./fix.ts";
+import { fence, findingPrompt, hunkAt, promptDetails } from "./fix.ts";
 import { repoOf } from "./views.ts";
 import { filterDiff } from "./repo-rules.ts";
 import { analysisFailed, ANALYZER_IDS, changedLines, redactDeep, runAnalyzers } from "./analyzers.ts";
@@ -641,12 +641,7 @@ export async function postInlineSuggestionsOnPr(r: InlineTarget, repo = repoOf(r
         `🦦 **CodeOtter [${String(f.severity || "low").toUpperCase()}]**${f.analyzer ? ` · ${f.analyzer}` : ""} — ${heading} (\`${f.file}:L${targetLine}\`)`,
         ...(explanation ? ["", explanation] : []),
         ...(f.suggestion
-          ? [
-              "",
-              f.startLine && isForgeRepo(repo) && !forgeOf(repo).multiLineSuggestions ? `Replaces lines ${f.startLine}-${targetLine}:\n\`\`\`` : "```suggestion",
-              String(f.suggestion).replace(/\r?\n$/, ""),
-              "```",
-            ]
+          ? ["", f.startLine && isForgeRepo(repo) && !forgeOf(repo).multiLineSuggestions ? `Replaces lines ${f.startLine}-${targetLine}:\n${fence(String(f.suggestion))}` : fence(String(f.suggestion), "suggestion")]
           : []),
         ...(withPrompts ? ["", promptDetails(findingPrompt({ repo, pr: r.pr, guide: r.guide }, { ...f, hunk: rawF.hunk }))] : []),
       ];
@@ -737,13 +732,7 @@ export async function postInlineSuggestionsOnPr(r: InlineTarget, repo = repoOf(r
         "",
         `#### \`${c.path}:L${c.line}\` — **${c.finding.title || "Suggested fix"}** (\`${String(c.finding.severity || "low").toUpperCase()}\`)`,
         ...(c.finding.detail ? [String(c.finding.detail).split("\n\n@@")[0].trim()] : []),
-        ...(c.finding.suggestion
-          ? [
-              "```suggestion",
-              String(c.finding.suggestion).replace(/\r?\n$/, ""),
-              "```",
-            ]
-          : []),
+        ...(c.finding.suggestion ? [fence(String(c.finding.suggestion), "suggestion")] : []),
       ]),
     ].join("\n");
     await ghAsApp(repo, "pr", "comment", r.pr.url, "--body", fallbackBody);

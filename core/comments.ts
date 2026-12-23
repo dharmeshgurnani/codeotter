@@ -3,7 +3,7 @@ import { APP_URL, attribution } from "./config.ts";
 import { HOTSPOTS } from "./diff.ts";
 import { issueLabel } from "./context.ts";
 import { deriveSuggestionFromDetail, S1_SCORES } from "./engines.ts";
-import { allFindingsPrompt, promptDetails } from "./fix.ts";
+import { allFindingsPrompt, fence, promptDetails } from "./fix.ts";
 import { relatedCount } from "./related.ts";
 import { effort, gateStatus, repoOf, VERDICT } from "./views.ts";
 import type { BlastRadius, ChangedFile, OutsideImpact } from "./diff.ts";
@@ -251,13 +251,7 @@ export function formatReviewComment(r: ReviewCommentInput, { agentPrompts = fals
               "",
               `${idx + 1}. **[${String(f.severity || "low").toUpperCase()}] \`${f.file}${f.line ? `:L${f.line}` : ""}\`** — **${f.title}**`,
               ...(explanation ? [`   ${explanation}`] : []),
-              ...(f.suggestion
-                ? [
-                    "```suggestion",
-                    String(f.suggestion).replace(/\r?\n$/, ""),
-                    "```",
-                  ]
-                : []),
+              ...(f.suggestion ? [fence(String(f.suggestion), "suggestion")] : []),
             ];
           }),
           ...(prompt ? ["", prompt] : []),

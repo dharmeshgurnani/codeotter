@@ -17,7 +17,7 @@ export interface AgentPrompts { all: string; findings: string[] }
 
 // <agent-prompts>
 const HUNK_LINES = 40;
-const fence = (text: string, lang = "") => {
+export const fence = (text: string, lang = "") => {
   const ticks = "`".repeat(Math.max(3, ...[...text.matchAll(/`+/g)].map((m) => m[0].length + 1)));
   return `${ticks}${lang}\n${text.replace(/\r?\n$/, "")}\n${ticks}`;
 };
