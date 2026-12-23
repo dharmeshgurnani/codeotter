@@ -101,6 +101,23 @@ test("a review: the model reads a file, then submits; the log holds every step",
   assert.ok(updates.some((u) => "delta" in u && u.delta === "look."), "text arrives as it is written");
 });
 
+test("Gemini's thought signature on a tool call goes back with that call on the next step", async () => {
+  const files = await open();
+  const signed = { google: { thought_signature: "sig-A" } };
+  const gemini = new Response([
+    { choices: [{ index: 0, delta: { role: "assistant", tool_calls: [{ index: 0, id: "function-call-1", type: "function", extra_content: signed, function: { name: "read", arguments: JSON.stringify({ path: "src/use.ts" }) } }] }, finish_reason: null }] },
+    { choices: [{ index: 0, delta: {}, finish_reason: "tool_calls" }] },
+  ].map((d) => `data: ${JSON.stringify(d)}\n\n`).join("") + "data: [DONE]\n\n", { headers: { "content-type": "text/event-stream" } });
+  serve(() => gemini, (b) => {
+    const replayed = JSON.stringify(b.messages.find((m) => m.role === "assistant"));
+    return replayed.includes('"extra_content":{"google":{"thought_signature":"sig-A"}}')
+      ? openAiStream([], [{ name: "submit_review", arguments: good }])
+      : Response.json({ error: { message: "Function call is missing a thought_signature in functionCall parts." } }, { status: 400 });
+  });
+  assert.equal((await run({ files })).verdict, "request_changes");
+  assert.equal(bodies.length, 2);
+});
+
 test("calls written as text: bare JSON, a fenced block, Qwen's <tool_call>, lists as JSON strings", async () => {
   const names = { names: ["read", "submit_review"], final: "submit_review", finalKeys: ["summary", "findings"] };
   assert.deepEqual(textToolCalls('<tool_call>\n{"name":"read","arguments":{"path":"a"}}\n</tool_call>', names), [{ name: "read", arguments: { path: "a" } }]);

@@ -44,6 +44,42 @@ async function asEventStream(res: Response): Promise<Response> {
   return reply(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`);
 }
 
+type Signatures = Map<string, unknown>;
+function keepSignatures(res: Response, seen: Signatures): Response {
+  if (!res.body) return res;
+  const decoder = new TextDecoder();
+  const ids = new Map<number, string>();
+  let rest = "";
+  const scan = (text: string) => {
+    const lines = (rest + text).split("\n");
+    rest = lines.pop() ?? "";
+    for (const line of lines) {
+      if (!line.startsWith("data:") || !line.includes("tool_calls")) continue;
+      let chunk: unknown;
+      try { chunk = JSON.parse(line.slice(5)); } catch { continue; }
+      for (const choice of isRecord(chunk) && Array.isArray(chunk.choices) ? chunk.choices : []) {
+        const calls = isRecord(choice) && isRecord(choice.delta) && Array.isArray(choice.delta.tool_calls) ? choice.delta.tool_calls : [];
+        calls.forEach((call: unknown, n: number) => {
+          if (!isRecord(call)) return;
+          const index = typeof call.index === "number" ? call.index : n;
+          if (typeof call.id === "string" && call.id) ids.set(index, call.id);
+          const id = ids.get(index);
+          if (id && isRecord(call.extra_content)) seen.set(id, call.extra_content);
+        });
+      }
+    }
+  };
+  const body = res.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+    transform(bytes, out) { scan(decoder.decode(bytes, { stream: true })); out.enqueue(bytes); },
+    flush() { scan(`${decoder.decode()}\n`); },
+  }));
+  return new Response(body, { status: res.status, statusText: res.statusText, headers: res.headers });
+}
+const withSignatures = (messages: unknown[], seen: Signatures): unknown[] => !seen.size ? messages : messages.map((m) =>
+  isRecord(m) && m.role === "assistant" && Array.isArray(m.tool_calls)
+    ? { ...m, tool_calls: m.tool_calls.map((tc: unknown) => (isRecord(tc) && typeof tc.id === "string" && seen.has(tc.id) ? { ...tc, extra_content: seen.get(tc.id) } : tc)) }
+    : m);
+
 interface Wire { fetch: typeof fetch; failure: () => unknown }
 function wire(key: string, label: string, errorLabel: string, base: string, provider: string, timeoutMs: number, convert: (res: Response) => Promise<Response>, retryBody: (status: number, reply: string, body: string) => string = () => ""): Wire {
   let failure: unknown;
@@ -85,11 +121,11 @@ const CLAUDE_4_PLUS = /(^|\/)claude-(opus|sonnet|haiku|fable)-\d/;
 const OUTPUT_TOKENS = 16000;
 const LOCAL_OUTPUT_TOKENS = 3000;
 
-function shapeRequest(payload: unknown, c: LlmConfig): unknown {
+function shapeRequest(payload: unknown, c: LlmConfig, seen: Signatures): unknown {
   if (!isRecord(payload)) return undefined;
   if (c.api === "anthropic") return { ...payload, ...(/^claude-(opus|sonnet|fable)-5/.test(c.model) ? { output_config: { effort: "high" } } : {}) };
   const { max_completion_tokens: _a, max_tokens: _b, store: _c, ...rest } = payload;
-  if (Array.isArray(rest.messages)) rest.messages = rest.messages.map((m: unknown) => (isRecord(m) && Array.isArray(m.content) && m.content.every((p: unknown) => isRecord(p) && p.type === "text") ? { ...m, content: m.content.map((p: { text?: unknown }) => String(p.text ?? "")).join("\n") } : m));
+  if (Array.isArray(rest.messages)) rest.messages = withSignatures(rest.messages, seen).map((m: unknown) => (isRecord(m) && Array.isArray(m.content) && m.content.every((p: unknown) => isRecord(p) && p.type === "text") ? { ...m, content: m.content.map((p: { text?: unknown }) => String(p.text ?? "")).join("\n") } : m));
   const max = CLAUDE_4_PLUS.test(c.model) || PROVIDERS[c.provider]?.maxTokens ? OUTPUT_TOKENS : c.local ? LOCAL_OUTPUT_TOKENS : 0;
   return { ...rest, ...(max ? { max_tokens: max } : {}), ...(c.local ? { dry_multiplier: 0.8 } : {}) };
 }
@@ -118,12 +154,13 @@ export function modelRun(c: LlmConfig): ModelRun {
   };
   const api = anthropic ? anthropicMessagesApi() : openAICompletionsApi();
   let last: Wire | undefined;
+  const signatures: Signatures = new Map();
   return {
     model,
     failure: () => last?.failure(),
     async stream(context, options = {}, retries = 0) {
       const base = c.local ? `http://127.0.0.1:${await ensureSidecar(c.local)}/v1` : c.baseUrl.replace(/\/+$/, "");
-      last = wire(`llm:${c.provider}`, label, anthropic ? "Anthropic" : "LLM", base, c.provider, anthropic ? 600000 : isLocalServer(c) ? 900000 : 180000, anthropic ? async (r) => r : asEventStream, withoutRefused);
+      last = wire(`llm:${c.provider}`, label, anthropic ? "Anthropic" : "LLM", base, c.provider, anthropic ? 600000 : isLocalServer(c) ? 900000 : 180000, anthropic ? async (r) => r : async (r) => keepSignatures(await asEventStream(r), signatures), withoutRefused);
       const signals = [options.signal, c.signal].filter((s): s is AbortSignal => !!s);
       return api.streamSimple({ ...model, baseUrl: base }, context, {
         ...options,
@@ -134,7 +171,7 @@ export function modelRun(c: LlmConfig): ModelRun {
         fetch: last.fetch,
         identity: { attribution: null },
         maxRetries: retries,
-        onPayload: (payload) => shapeRequest(payload, c),
+        onPayload: (payload) => shapeRequest(payload, c, signatures),
       });
     },
   };
