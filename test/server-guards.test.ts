@@ -5,10 +5,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { serverBlocks } from "./helpers/server-blocks.ts";
-import { makeForge, type ForgeConfig } from "../core/forges.ts";
-import { PROVIDERS } from "../core/providers.ts";
+import type { ForgeConfig } from "../core/forges.ts";
 import type { LlmConfig } from "../core/models.ts";
 import { anthropicStream, openAiStream } from "./helpers/llm-stream.ts";
+import { tempHome } from "./helpers/home.ts";
 
 type PrRef = { repo: string; number: number; selfHosted: boolean };
 type RepoIds = { OWNER_RE: RegExp; REPO_RE: RegExp; parsePrUrl: (value: unknown) => PrRef | null; validPrUrl: (value: string) => boolean; cleanRepo: (value: string, org?: string) => string; prUrlFor: (repo: string, n: number) => string };
@@ -19,6 +19,10 @@ type Account = { id: string; role: string; email?: string };
 type AskModel = (prompt: string, c: Record<string, unknown>) => Promise<string>;
 type StoredReview = { pr: { url: string; number: number; title: string }; review: unknown; blast: unknown; at: string };
 type FileStore = { init(): Promise<void>; put(r: StoredReview): Promise<void>; all(): Promise<StoredReview[]>; get(url: string): Promise<StoredReview | null>; setSetting(key: string, value: unknown): Promise<void>; getSetting(key: string): Promise<unknown> };
+
+const askHome = tempHome("codeotter-ask-");
+const { makeForge } = await import("../core/forges.ts");
+const { PROVIDERS } = await import("../core/providers.ts");
 
 test("server guards", async (ctx) => {
 
@@ -186,8 +190,6 @@ ctx.diagnostic("owner may do everything, admin everything but owner pages, nobod
 }
 ctx.diagnostic("gate: bootstrap owner, 403 with login flag once an account exists, first sign-in is owner, recovery mode");
 
-const askHome = mkdtempSync(join(tmpdir(), "codeotter-ask-"));
-process.env.CODEOTTER_HOME = askHome;
 const { askModel } = await import("../core/models.ts");
 const { resetOutbound } = await import("../core/outbound.ts");
 const realFetch = globalThis.fetch;

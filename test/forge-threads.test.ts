@@ -1,13 +1,13 @@
 // Review threads on the forge adapters.
 import assert from "node:assert/strict";
 import { createHmac, timingSafeEqual, randomBytes } from "node:crypto";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { test } from "node:test";
-import { countReactions, makeForge, secretMatches } from "../core/forges.ts";
 import type { ForgeComment, ForgeConfig, ThreadComment } from "../core/forges.ts";
 import { serverBlocks } from "./helpers/server-blocks.ts";
+import { tempHome } from "./helpers/home.ts";
+
+tempHome("codeotter-forge-threads-");
+const { countReactions, makeForge, secretMatches } = await import("../core/forges.ts");
 
 type Body = Record<string, unknown>;
 type Sent = { method: string; url: string; auth?: string; body?: Body };
@@ -18,7 +18,6 @@ const REPLY = "<!-- codeotter:reply -->\nFair point, the rate comes from config.
 const ids = (threads: ThreadComment[][]) => threads.map((t) => t.map((c) => c.id));
 
 test("Forge review threads and replies", async (ctx) => {
-  process.env.CODEOTTER_HOME = mkdtempSync(join(tmpdir(), "codeotter-threads-"));
   const realFetch = globalThis.fetch;
   let routes: Route[] = [];
   let sent: Sent[] = [];

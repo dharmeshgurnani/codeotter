@@ -3,7 +3,11 @@ import assert from "node:assert";
 import { createHmac, timingSafeEqual, randomBytes } from "node:crypto";
 import { test } from "node:test";
 import { serverBlocks } from "./helpers/server-blocks.ts";
-import { countReactions, makeForge, secretMatches, type ForgeConfig } from "../core/forges.ts";
+import type { ForgeConfig } from "../core/forges.ts";
+import { tempHome } from "./helpers/home.ts";
+
+tempHome("codeotter-thread-replies-");
+const { countReactions, makeForge, secretMatches } = await import("../core/forges.ts");
 
 type Headers = Record<string, string | undefined>;
 interface Api {

@@ -1,8 +1,11 @@
 // Pull request comment commands.
 import assert from "node:assert";
 import { serverBlock } from "./helpers/server-blocks.ts";
-import { makeForge } from "../core/forges.ts";
 import { test } from "node:test";
+import { tempHome } from "./helpers/home.ts";
+
+tempHome("codeotter-pr-commands-");
+const { makeForge } = await import("../core/forges.ts");
 
 type Commands = {
   parseCommand: typeof import("../core/pr-tools.ts").parseCommand;

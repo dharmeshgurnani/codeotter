@@ -1,8 +1,11 @@
 // Review requests and merge times per git server.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { makeForge, ownReview } from "../core/forges.ts";
 import type { ForgeConfig } from "../core/forges.ts";
+import { tempHome } from "./helpers/home.ts";
+
+tempHome("codeotter-review-requests-");
+const { makeForge, ownReview } = await import("../core/forges.ts");
 
 type Route = [url: string, reply: (url: string) => unknown];
 

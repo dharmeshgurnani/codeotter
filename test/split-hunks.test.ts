@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { splitHunks } from "../core/diff.ts";
+import { tempHome } from "./helpers/home.ts";
+
+tempHome("codeotter-split-hunks-");
+const { splitHunks } = await import("../core/diff.ts");
 
 test("splitHunks keeps '--- ' and '++ ' content lines inside hunks", () => {
   const diff = [

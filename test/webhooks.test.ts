@@ -3,8 +3,12 @@ import assert from "node:assert";
 import { createHmac, timingSafeEqual, randomBytes } from "node:crypto";
 import { test } from "node:test";
 import { serverBlocks } from "./helpers/server-blocks.ts";
-import { makeForge, secretMatches, type ForgeConfig } from "../core/forges.ts";
-import { skipReason } from "../core/repo-rules.ts";
+import type { ForgeConfig } from "../core/forges.ts";
+import { tempHome } from "./helpers/home.ts";
+
+tempHome("codeotter-webhooks-");
+const { makeForge, secretMatches } = await import("../core/forges.ts");
+const { skipReason } = await import("../core/repo-rules.ts");
 
 type Headers = Record<string, string | undefined>;
 type Failure = { sha?: string; at: number; tries: number; error?: string };

@@ -1,8 +1,11 @@
 // Bitbucket and Azure DevOps adapters.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { makeForge, diffLines, fileDiff, diffStats, secretMatches } from "../core/forges.ts";
 import type { ForgeComment, ForgeConfig } from "../core/forges.ts";
+import { tempHome } from "./helpers/home.ts";
+
+tempHome("codeotter-forge-adapters-");
+const { makeForge, diffLines, fileDiff, diffStats, secretMatches } = await import("../core/forges.ts");
 
 type Body = {
   state?: string;

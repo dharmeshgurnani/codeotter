@@ -2,9 +2,12 @@
 import assert from "node:assert/strict";
 import { createHmac, timingSafeEqual, randomBytes } from "node:crypto";
 import { test } from "node:test";
-import { makeForge, oauthEndpoints, repoFromUrl, secretMatches } from "../core/forges.ts";
 import type { ForgeComment, ForgeConfig } from "../core/forges.ts";
 import { serverBlocks } from "./helpers/server-blocks.ts";
+import { tempHome } from "./helpers/home.ts";
+
+tempHome("codeotter-gitlab-");
+const { makeForge, oauthEndpoints, repoFromUrl, secretMatches } = await import("../core/forges.ts");
 
 type Body = Record<string, unknown> & { body?: string; position?: Record<string, unknown>; state?: string; name?: string; token?: string };
 type Sent = { method: string; url: string; auth?: string; redirect?: RequestInit["redirect"]; body?: Body };

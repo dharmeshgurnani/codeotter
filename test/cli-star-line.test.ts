@@ -8,7 +8,10 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { reviewAnswer, startStrictOpenAI } from "./helpers/openai-strict.ts";
-import { inCi, STAR_LINE, STAR_LINE_MARKER } from "../tui/star-line.ts";
+import { tempHome } from "./helpers/home.ts";
+
+tempHome("codeotter-cli-star-line-");
+const { inCi, STAR_LINE, STAR_LINE_MARKER } = await import("../tui/star-line.ts");
 
 const PRELOAD = `data:text/javascript,${encodeURIComponent([
   'import { appendFileSync } from "node:fs";',
