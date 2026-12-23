@@ -19,6 +19,7 @@ permissions:
 jobs:
   sync-docs-site:
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     steps:
       - name: Trigger the docs site sync
         env:

@@ -424,11 +424,7 @@ export async function startOrPollReview(ref: string, force: boolean, repo?: stri
 
       const needLlmForScores = runScores && !s1.enabled;
       const llmTask = (runLlm || needLlmForScores) && llmReady
-        ? Promise.all([analysisTask, sandboxTask, filesTask]).then(([analysis, sandbox, { files, note }]) => { if (analysis) live.analyzers = analysis.runs; return judge(live.pr, diff, c, rc, guide, !s1.enabled, gitHistory, (partial) => {
-            if (runLlm) {
-              live.review = { ...live.review, ...partial, scores: live.review.scores };
-            }
-          }, linkedIssues, learnings, incrementalCtx, outsideImpact, acceptedFixes, s1.enabled ? [] : checks, analysis?.results || [], sandbox, { files, note, log: entry.log, secrets: analysis?.secrets || [] }).then((j) => redactDeep(j, analysis?.secrets || [])); }).then(({ blastRadius: llmBlast, checks: llmChecks, ...nav }): Judgement => {
+        ? Promise.all([analysisTask, sandboxTask, filesTask]).then(([analysis, sandbox, { files, note }]) => { if (analysis) live.analyzers = analysis.runs; return judge(live.pr, diff, c, rc, guide, !s1.enabled, gitHistory, linkedIssues, learnings, incrementalCtx, outsideImpact, acceptedFixes, s1.enabled ? [] : checks, analysis?.results || [], sandbox, { files, note, log: entry.log, secrets: analysis?.secrets || [] }).then((j) => redactDeep(j, analysis?.secrets || [])); }).then(({ blastRadius: llmBlast, checks: llmChecks, ...nav }): Judgement => {
             if (llmChecks) {
               live.gates = llmChecks;
               live.pending.gates = false;
@@ -454,9 +450,7 @@ export async function startOrPollReview(ref: string, force: boolean, repo?: stri
         const proposed = review.findings;
         live.pending.narrative = true;
         live.review = { ...live.review, findings: [] };
-        const kept = (await verifyFindingsWithSystemOne(proposed, s1, (done, total, k) => {
-          live.review = { ...live.review, summary: `System One checked ${done} of ${total} CodeReviewer comments; kept ${k}.` };
-        })).slice(0, rc.maxFindings || REVIEW_DEFAULTS.maxFindings);
+        const kept = (await verifyFindingsWithSystemOne(proposed, s1)).slice(0, rc.maxFindings || REVIEW_DEFAULTS.maxFindings);
         live.pending.narrative = false;
         review = {
           ...review,
@@ -767,7 +761,11 @@ export async function syncPrComments(r: CommentTarget, repo = repoOf(r.pr), { po
     const raw = isForgeRepo(repo) ? JSON.stringify(await forgeOf(repo).comments(repo, r.pr.number)) : await ghAsync(["api", "--paginate", "--slurp", `repos/${repo}/issues/${r.pr.number}/comments?per_page=100`]).then((s) => JSON.stringify(JSON.parse(s).flat()));
     const parsed: unknown = JSON.parse(raw);
     if (Array.isArray(parsed)) existingComments = parsed as typeof existingComments;
-  } catch (e) { if (isForgeRepo(repo)) throw e; }
+  } catch (e) {
+    if (isForgeRepo(repo)) throw e;
+    r.commentError = [r.commentError, `Listing PR comments: ${(e as Error).message}`].filter(Boolean).join("; ");
+    return [];
+  }
 
   const upsert = async (marker: string, body: string, label: string): Promise<string> => {
     const mine = (c: (typeof existingComments)[number]) => isForgeRepo(repo)
