@@ -63,12 +63,15 @@ describe("JsonForm", () => {
     expect(onAction).toHaveBeenCalledWith("providers", "testgitea", "gitea");
   });
 
-  it("moves a slider one step per wheel notch, within its bounds", () => {
+  it("moves a focused slider one step per wheel notch, within its bounds, and leaves an unfocused one to scroll the page", () => {
     const range: Section = { id: "repo", title: "Review", fields: [{ key: "maxFindings", label: "Max findings", type: "range", min: 3, max: 12, step: 1 }] };
     const onChange = vi.fn();
     const { rerender } = render(<JsonForm sections={[range]} values={{ repo: { maxFindings: 8 } }} saved={{}} busy="" onChange={onChange} onAction={() => {}} />);
     const slider = screen.getByLabelText("Max findings");
-    fireEvent.wheel(slider, { deltaY: -100 });
+    expect(fireEvent.wheel(slider, { deltaY: -100 })).toBe(true);
+    expect(onChange).not.toHaveBeenCalled();
+    slider.focus();
+    expect(fireEvent.wheel(slider, { deltaY: -100 })).toBe(false);
     expect(onChange).toHaveBeenLastCalledWith("repo", { maxFindings: 9 });
     fireEvent.wheel(slider, { deltaY: 100 });
     expect(onChange).toHaveBeenLastCalledWith("repo", { maxFindings: 7 });

@@ -260,7 +260,7 @@ function Range({ id, f, value, onChange }: { id?: string; f: Field; value: numbe
     const el = ref.current;
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
-      if (el.disabled || e.deltaY === 0) return;
+      if (el.disabled || e.deltaY === 0 || document.activeElement !== el) return;
       e.preventDefault();
       const step = f.step ?? 1;
       const min = f.min ?? 0;
