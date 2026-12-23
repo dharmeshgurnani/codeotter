@@ -40,7 +40,7 @@ const serve = (...replies: ((body: Body) => Response)[]) => {
     return replies[Math.min(bodies.length, replies.length) - 1](body);
   };
 };
-const run = (access: AgentAccess = {}, c: LlmConfig = llm) => judge(pr, diff, c, rules, null, false, null, null, [], [], null, null, [], [], [], null, access);
+const run = (access: AgentAccess = {}, c: LlmConfig = llm) => judge(pr, diff, c, rules, null, false, null, [], [], null, null, [], [], [], null, access);
 const tools = (entries: AgentEntry[]) => entries.flatMap((e) => (e.type === "tool" ? [`${e.name}:${e.status}`] : []));
 
 const repo = join(home, "repo");
