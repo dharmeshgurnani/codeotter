@@ -113,10 +113,10 @@ test("calls written as text: bare JSON, a fenced block, Qwen's <tool_call>, list
   }
 });
 
-test("findings past Max findings are dropped, most severe kept", async () => {
+test("findings past Max findings are dropped, in the order the model gave", async () => {
   const many = Array.from({ length: 15 }, (_, i) => ({ ...good.findings[0], title: `Finding ${i}` }));
   serve(() => openAiStream([], [{ name: "submit_review", arguments: { ...good, findings: many } }]));
-  const j = await judge(pr, diff, llm, { ...rules, maxFindings: 4 }, null, false, null, null, [], [], null, null, [], [], [], null, {});
+  const j = await judge(pr, diff, llm, { ...rules, maxFindings: 4 }, null, false, null, [], [], null, null, [], [], [], null, {});
   assert.deepEqual(j.findings.map((f) => f.title), ["Finding 0", "Finding 1", "Finding 2", "Finding 3"]);
 });
 
