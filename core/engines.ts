@@ -273,7 +273,7 @@ Comments:
 ${list}
 
 Diff since the comments:
-${compressDiff(deltaDiff, Math.min(60000, llm.contextChars || Infinity)).diff}`, { ...llm, temperature: 0 });
+${compressDiff(deltaDiff, Math.max(0, Math.min(60000, llm.contextChars ? llm.contextChars - list.length - 1000 : Infinity))).diff}`, { ...llm, temperature: 0 });
   let out: { fixed?: unknown };
   try {
     out = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1));
@@ -396,27 +396,34 @@ const PROFILE_PROMPT: Record<ReviewSettings["profile"], string> = {
   balanced: "",
   assertive: "Profile: assertive. Report every real problem, including low-severity issues and nitpicks (style, naming, readability, missing tests, docs); use the full findings budget when the diff warrants it.",
 };
+const CONTEXT_SHARE = { guide: 0.25, incremental: 0.2, outside: 0.1, issues: 0.1, learnings: 0.08, history: 0.07, analyzers: 0.06, sandbox: 0.06, paths: 0.05, accepted: 0.03 };
 export function prompt(pr: PullRequest, diff: string, c: LlmConfig, r: ReviewSettings = REVIEW_DEFAULTS, guide: Guide | null = null, wantScores = true, gitHistory: GitHistory | null | undefined = null, linkedIssues: LinkedIssue[] = [], learnings: string[] = [], incrementalCtx: IncrementalContext | null = null, outsideImpact: OutsideImpact | null = null, accepted: string[] = [], checks: GateDef[] = [], analyzers: AnalyzerResult[] = [], sandbox: SandboxRun | null = null, files = false): string {
-  const diffBudget = Math.min(r.diffChars, c.contextChars ? Math.floor(c.contextChars * (files ? 0.7 : 1)) : Infinity);
+  const total = c.contextChars ? Math.floor(c.contextChars * (files ? 0.7 : 1)) : Infinity;
+  const fit = (block: string, part: keyof typeof CONTEXT_SHARE): string => {
+    const room = Math.floor((total * CONTEXT_SHARE[part]) / 2);
+    return block.length > room ? `${block.slice(0, room)}\n(cut to fit the context size)\n` : block;
+  };
   const checksBlock = checks.length
     ? `\nRepository pre-merge checks (answer each from the diff and description in "checks": true = yes, false = no):\n${checks.map((g) => `- ${g.id}: ${g.q}`).join("\n")}\n`
     : "";
   const related = (outsideImpact?.relatedFormatted || "").slice(0, c.contextChars ? Math.floor(c.contextChars / 10) : 6000);
-  const outsideBlock = [outsideImpact?.formatted, related].filter(Boolean).map((b) => `\n${b}\n`).join("");
+  const outsideBlock = fit([outsideImpact?.formatted, related].filter(Boolean).map((b) => `\n${b}\n`).join(""), "outside");
   const issueBlock = linkedIssues?.length
-    ? `\nLinked Issues & Requirements (MANDATORY: explicitly verify whether the pull request diff fulfills all requirements and acceptance criteria described in these linked issues, and flag any unfulfilled or partially met requirement in findings):\n${linkedIssues
+    ? fit(`\nLinked Issues & Requirements (MANDATORY: explicitly verify whether the pull request diff fulfills all requirements and acceptance criteria described in these linked issues, and flag any unfulfilled or partially met requirement in findings):\n${linkedIssues
         .map((iss) => `Issue ${issueLabel(iss)} (${iss.repo}, ${iss.state}): ${iss.title}${iss.labels?.length ? ` [${iss.labels.join(", ")}]` : ""}\n${(iss.body || "(no body provided)").slice(0, 1200)}`)
-        .join("\n\n")}\n`
+        .join("\n\n")}\n`, "issues")
     : "";
   const learningsBlock = learnings?.length
-    ? `\nRepository Team Learnings (Never flag these dismissed patterns; follow every rule. A finding raised because a learning asks for it carries that learning's number as "rule"):\n${learnings.map((l, i) => `${i + 1}. ${l}`).join("\n")}\n`
+    ? fit(`\nRepository Team Learnings (Never flag these dismissed patterns; follow every rule. A finding raised because a learning asks for it carries that learning's number as "rule"):\n${learnings.map((l, i) => `${i + 1}. ${l}`).join("\n")}\n`, "learnings")
     : "";
-  const incrementalBlock = incrementalCtx?.promptBlock ? `\n${incrementalCtx.promptBlock}\n` : "";
+  const incrementalBlock = incrementalCtx?.promptBlock ? fit(`\n${incrementalCtx.promptBlock}\n`, "incremental") : "";
   const acceptedBlock = accepted?.length
-    ? `\nFixes this team accepted from earlier reviews (look for the same kinds of problems):\n${accepted.slice(-10).map((a) => `- ${a}`).join("\n")}\n`
+    ? fit(`\nFixes this team accepted from earlier reviews (look for the same kinds of problems):\n${accepted.slice(-10).map((a) => `- ${a}`).join("\n")}\n`, "accepted")
     : "";
-  const pathBlock = pathInstructionBlock(r.pathInstructions, diffFiles(diff));
-  return `You are CodeOtter, a strict senior staff code reviewer. Review this pull request using the repository's review guidelines (AGENTS.md / CLAUDE.md), the repository team learnings, the linked issues and acceptance criteria, the git commit history, the outside-diff call graph context, and the code diff.${files ? " Use read, grep and list on the reviewed commit to confirm a problem before you report it: callers, types, tests, the rest of a changed file." : ""} Finish by calling submit_review once with the fields below (if you cannot call tools, reply with ONLY that JSON object):
+  const pathBlock = fit(pathInstructionBlock(r.pathInstructions, diffFiles(diff)), "paths");
+  const historyBlock = gitHistory?.formatted ? fit(`\nGit Change History (commits in this PR and recent target branch history):\n${gitHistory.formatted.slice(0, 4000)}\n`, "history") : "";
+  const guideBlock = guide ? fit(`\nRepository Review Guidelines from ${guide.file} (MANDATORY: verify all code changes and commits against these rules and flag any violation in findings):\n${guide.text}\n`, "guide") : "";
+  const head = `You are CodeOtter, a strict senior staff code reviewer. Review this pull request using the repository's review guidelines (AGENTS.md / CLAUDE.md), the repository team learnings, the linked issues and acceptance criteria, the git commit history, the outside-diff call graph context, and the code diff.${files ? " Use read, grep and list on the reviewed commit to confirm a problem before you report it: callers, types, tests, the rest of a changed file." : ""} Finish by calling submit_review once with the fields below (if you cannot call tools, reply with ONLY that JSON object):
 {"summary":"…","verdict":"approve|comment|request_changes",
 ${wantScores ? ` "scores":{"quality":0-100,"correctness_risk":0-100 (100 = very risky),"test_coverage":0-100,"readability":0-100,"pr_hygiene":0-100 (title, description, scope, commit focus),"blast_radius":0-100 (100 = system-wide or critical-path impact)},\n` : ""} "findings":[{"severity":"blocker|major|minor|nit|high|medium|low","file":"path","line":42,"title":"short","detail":"specific line/behaviour and fix (cite AGENTS.md/CLAUDE.md rule, linked issue #number or ticket key requirement, or commit if relevant)","suggestion":"optional exact replacement code"${learnings?.length ? ',"rule":"optional number of the team learning this finding enforces"' : ""}}],
  "walkthrough":[{"file":"path","change":"concise summary of change in this file"}]${checks.length ? `,\n "checks":{${checks.map((g) => `"${g.id}":true|false`).join(",")}}` : ""}}
@@ -426,8 +433,10 @@ PR #${pr.number}: ${pr.title}
 Author: ${pr.author.login}  Base: ${pr.baseRefName} <- Head: ${pr.headRefName}${pr.headSha ? ` (${pr.headSha.slice(0, 7)})` : ""}  Files: ${pr.changedFiles}  +${pr.additions} -${pr.deletions}
 Description:
 ${(pr.body || "(none)").slice(0, c.contextChars ? Math.min(3000, Math.floor(c.contextChars / 10)) : 3000)}
-${outsideBlock}${incrementalBlock}${issueBlock}${checksBlock}${pathBlock}${learningsBlock}${acceptedBlock}${analyzerPrompt(analyzers)}${sandboxPrompt(sandbox)}${gitHistory?.formatted ? `\nGit Change History (commits in this PR and recent target branch history):\n${gitHistory.formatted.slice(0, 4000)}\n` : ""}${guide ? `\nRepository Review Guidelines from ${guide.file} (MANDATORY: verify all code changes and commits against these rules and flag any violation in findings):\n${guide.text}\n` : ""}
-Diff${diff.length > diffBudget ? " (over budget: highest-priority files first, the rest named at the end)" : ""}:
+${outsideBlock}${incrementalBlock}${issueBlock}${checksBlock}${pathBlock}${learningsBlock}${acceptedBlock}${fit(analyzerPrompt(analyzers), "analyzers")}${fit(sandboxPrompt(sandbox), "sandbox")}${historyBlock}${guideBlock}
+`;
+  const diffBudget = Math.max(0, Math.min(r.diffChars, total - head.length - 100));
+  return `${head}Diff${diff.length > diffBudget ? " (over budget: highest-priority files first, the rest named at the end)" : ""}:
 ${compressDiff(diff, diffBudget).diff}`;
 }
 
@@ -440,7 +449,7 @@ Findings:
 ${list}
 
 Diff:
-${compressDiff(diff, Math.min(r.diffChars, c.contextChars || Infinity)).diff}`, { ...c, temperature: 0 });
+${compressDiff(diff, Math.max(0, Math.min(r.diffChars, c.contextChars ? c.contextChars - list.length - 1000 : Infinity))).diff}`, { ...c, temperature: 0 });
   let out: { scores?: unknown };
   try {
     out = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1));
