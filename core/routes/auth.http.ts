@@ -10,7 +10,7 @@ import { PB_URL, store } from "../store.net.ts";
 import type { AuthResult } from "../store.net.ts";
 import { forgetGithubRepos } from "../git.ts";
 import { guardedFetch } from "../outbound.net.ts";
-import { ENTRA_TENANT_RE, entraTenant, LOGIN_PROVIDERS, oauthFlows } from "../settings-pages.ts";
+import { ENTRA_TENANT_RE, entraTenant, LOGIN_PROVIDERS, rememberOAuthFlow, takeOAuthFlow } from "../settings-pages.ts";
 import { admit, currentUser, NOT_INVITED, SSO_PB, ssoEmail, ssoRequired, userView } from "../access.ts";
 import { actorOf, audit } from "../audit.ts";
 import { cookie, own, session } from "./middleware.http.ts";
@@ -60,18 +60,15 @@ auth.get("/api/auth/start", async (c) => {
   const provider = m.oauth2?.enabled && m.oauth2.providers.find((p) => p.name === spec.pb);
   if (!provider) throw new Error(`${spec.label} sign-in is not configured: open Admin / Auth providers`);
   const back = c.req.query("back") || "/";
-  for (const [key, flow] of oauthFlows) if (flow.expires < Date.now()) oauthFlows.delete(key);
-  if (oauthFlows.size >= 1000) throw new Error("Too many pending sign-ins; try again later");
   const key = randomBytes(32).toString("hex");
-  oauthFlows.set(key, { provider: spec.pb, state: provider.state, codeVerifier: provider.codeVerifier, back: /^\/(?![\/\\])/.test(back) ? back : "/", expires: Date.now() + 600000 });
+  rememberOAuthFlow(key, { provider: spec.pb, state: provider.state, codeVerifier: provider.codeVerifier, back: /^\/(?![\/\\])/.test(back) ? back : "/", expires: Date.now() + 600000 });
   cookie(c, "pr_oauth", key, 600);
   return c.json({ url: provider.authURL + encodeURIComponent(`${APP_URL}/auth/callback`) });
 });
 
 auth.get("/auth/callback", async (c) => {
   const key = getCookie(c, "pr_oauth") || "";
-  const flow = oauthFlows.get(key);
-  oauthFlows.delete(key);
+  const flow = takeOAuthFlow(key);
   cookie(c, "pr_oauth", "", 0);
   const fail = (msg: string) => c.redirect(`/login?login_error=${encodeURIComponent(msg)}`, 302);
   const q = c.req.query();

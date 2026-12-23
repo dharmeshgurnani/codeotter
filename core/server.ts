@@ -2,7 +2,8 @@
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { CODEOTTER_HOME, forgeOrigin, FORGES, IS_SERVER, OWNER_RE, PORT, REPO, ROOT } from "./config.ts";
+import { CODEOTTER_HOME, forgeOrigin, FORGES, IS_SERVER, OWNER_RE, PORT, REPO, ROOT, setForgeConfig } from "./config.ts";
+import type { ForgeSettings } from "./config.ts";
 import { PROVIDERS } from "./providers.ts";
 import { stopSidecars } from "./local-models.net.ts";
 import { PB_URL, store } from "./store.net.ts";
@@ -55,10 +56,11 @@ applyGithubToken(await store.getSetting("githubToken"));
 for (const [id, f] of Object.entries(FORGES)) {
   const saved = await store.getSetting(id);
   if (!isRecord(saved)) continue;
-  if (!f.fixed) f.url = forgeOrigin(saved.url);
-  f.token = String(saved.token || "");
-  if ("user" in saved) f.user = String(saved.user || "");
-  if (Array.isArray(saved.orgs)) f.orgs = saved.orgs.filter((o): o is string => typeof o === "string" && AZURE_ORG_RE.test(o));
+  const next: ForgeSettings = { token: String(saved.token || "") };
+  if (!f.fixed) next.url = forgeOrigin(saved.url);
+  if ("user" in saved) next.user = String(saved.user || "");
+  if (Array.isArray(saved.orgs)) next.orgs = saved.orgs.filter((o): o is string => typeof o === "string" && AZURE_ORG_RE.test(o));
+  setForgeConfig(id, next);
 }
 const origins = Object.values(FORGES).map((f) => f.url).filter(Boolean);
 if (new Set(origins).size !== origins.length) throw new Error("Each provider must use a separate server origin");

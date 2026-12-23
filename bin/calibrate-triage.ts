@@ -191,7 +191,7 @@ async function main(): Promise<void> {
     const { REPO_RE } = await import("../core/config.ts");
     const { modelReady, RUNTIMES, S1_PROVIDERS } = await import("../core/providers.ts");
     const { s1ConfigFrom } = await import("../core/models.ts");
-    const { downloadModel, downloads, sidecars, stopSidecar } = await import("../core/local-models.net.ts");
+    const { downloadModel, downloadState, sidecars, stopSidecar } = await import("../core/local-models.net.ts");
     const { TRIAGE_STOP } = await import("../core/review.ts");
     const step = Number(o.step ?? TRIAGE_STOP.step);
     if (!(step >= 1 && step <= 100)) fail("--step must be between 1 and 100");
@@ -214,7 +214,7 @@ async function main(): Promise<void> {
       if (!modelReady(c.local) && o.download) {
         console.error(`Downloading ${c.local.label} (${c.local.sizeMB} MB)`);
         await downloadModel(c.local);
-        const error = downloads.get(c.local.id)?.error;
+        const error = downloadState(c.local.id)?.error;
         if (error) fail(`Download failed: ${error}`);
         c = config();
       }

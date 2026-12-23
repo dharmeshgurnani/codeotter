@@ -5,7 +5,7 @@ import { serveStatic } from "@hono/node-server/serve-static";
 import { existsSync, readFileSync } from "node:fs";
 import { extname, join } from "node:path";
 import { APP_URL, OWNER_RE, ROOT, VERSION } from "../config.ts";
-import { HF_AVATARS, HF_LOGO } from "../providers.ts";
+import { HF_AVATARS, HF_LOGO, rememberAvatar } from "../providers.ts";
 import { PB_URL, pbHealthy, SCORES, store } from "../store.net.ts";
 import { validPrUrl } from "../git.ts";
 import { esc, renderHome, repoOf, VERDICT } from "../views.ts";
@@ -27,7 +27,6 @@ site.get("/healthz", async (c) => {
   return c.json({ ok: true, version: VERSION, storage: { kind: PB_URL ? "pocketbase" : "files", ok: storage } });
 });
 
-const HF_AVATAR_MAX = 500;
 site.get("/api/hf-avatar", gate("review"), async (c) => {
   const owner = (c.req.query("owner") || "").trim();
   let target = own(HF_AVATARS, owner.toLowerCase()) || "";
@@ -40,7 +39,7 @@ site.get("/api/hf-avatar", gate("review"), async (c) => {
           const av = j && typeof j === "object" && "avatarUrl" in j ? j.avatarUrl : undefined;
           if (av && typeof av === "string" && /^https:\/\/[\w.-]+\.huggingface\.co\//.test(av)) {
             target = av;
-            if (Object.keys(HF_AVATARS).length < HF_AVATAR_MAX) HF_AVATARS[owner.toLowerCase()] = av;
+            rememberAvatar(owner, av);
             break;
           }
         }

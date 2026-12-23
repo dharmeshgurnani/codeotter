@@ -7,7 +7,7 @@ import { delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "no
 import { parseDiff } from "./diff-parse.ts";
 import type { DiffHunk } from "./diff-parse.ts";
 import { runtimeDir } from "./providers.ts";
-import { downloadFile, downloads, findPython, sha256File, TAR } from "./local-models.net.ts";
+import { clearDownload, downloadFile, downloadState, findPython, setDownload, sha256File, TAR } from "./local-models.net.ts";
 
 export const ANALYZER_IDS = ["gitleaks", "semgrep", "trivy"] as const;
 export type AnalyzerId = (typeof ANALYZER_IDS)[number];
@@ -110,12 +110,13 @@ const errMessage = (e: unknown): string => (e instanceof Error ? e.message : Str
 export async function installAnalyzer(id: AnalyzerId): Promise<void> {
   const a = ANALYZERS[id];
   const key = `analyzer:${id}`;
-  if (downloads.get(key)?.active) return;
+  if (downloadState(key)?.active) return;
   const dir = analyzerDir(id);
   mkdirSync(dir, { recursive: true });
   if (a.install.kind === "pip") {
     const st = { active: true, done: 0, total: 0, error: "", label: `Installing ${a.install.pkg}` };
-    downloads.set(key, st);
+    setDownload(key, st);
+    let error = "";
     try {
       const sys = findPython();
       if (!sys) throw new Error("Python 3.10+ is needed and was not found on PATH (set PR_SCORER_PYTHON)");
@@ -125,20 +126,20 @@ export async function installAnalyzer(id: AnalyzerId): Promise<void> {
       await exec(py, ["-m", "pip", "install", "--quiet", a.install.pkg], { timeoutMs: 1800000, env: toolEnv() }).then(must);
       if (!existsSync(installedBin(id))) throw new Error(`${a.install.pkg} installed no ${a.bin} executable`);
     } catch (e) {
-      st.error = errMessage(e);
-    } finally {
-      st.active = false;
+      error = errMessage(e);
     }
+    setDownload(key, { ...st, active: false, error });
     return;
   }
   const asset = a.install.assets[platform];
-  if (!asset) { downloads.set(key, { active: false, done: 0, total: 0, error: `No ${a.label} build for ${platform}` }); return; }
+  if (!asset) { setDownload(key, { active: false, done: 0, total: 0, error: `No ${a.label} build for ${platform}` }); return; }
   const archive = join(dir, asset.file);
   await downloadFile(`${a.install.source}${asset.file}`, archive, key);
-  const st = downloads.get(key)!;
-  if (st.error) { rmSync(archive, { force: true }); return; }
-  st.active = true;
-  st.label = "Verifying";
+  const fetched = downloadState(key);
+  if (!fetched || fetched.error) { rmSync(archive, { force: true }); return; }
+  const st = { ...fetched, active: true, label: "Verifying" };
+  setDownload(key, st);
+  let error = "";
   try {
     const got = await sha256File(archive);
     if (got !== asset.sha256) throw new Error(`Checksum mismatch for ${asset.file}: expected ${asset.sha256.slice(0, 12)}…, got ${got.slice(0, 12)}…`);
@@ -146,15 +147,15 @@ export async function installAnalyzer(id: AnalyzerId): Promise<void> {
     if (!existsSync(installedBin(id))) for (const d of readdirSync(dir)) { const inner = join(dir, d, `${a.bin}${EXE}`); if (existsSync(inner)) renameSync(inner, installedBin(id)); }
     if (!existsSync(installedBin(id))) throw new Error(`${asset.file} did not contain ${a.bin}`);
   } catch (e) {
-    st.error = errMessage(e);
+    error = errMessage(e);
   } finally {
     rmSync(archive, { force: true });
-    st.active = false;
   }
+  setDownload(key, { ...st, active: false, error });
 }
 export function removeAnalyzer(id: AnalyzerId): void {
   rmSync(analyzerDir(id), { recursive: true, force: true });
-  downloads.delete(`analyzer:${id}`);
+  clearDownload(`analyzer:${id}`);
 }
 
 export type SpawnFn = (cmd: string, args: string[], opts: SpawnOptions) => ChildProcess;
