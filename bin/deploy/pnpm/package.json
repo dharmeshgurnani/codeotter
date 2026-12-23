@@ -1,0 +1,7 @@
+{
+  "name": "codeotter-image-pnpm",
+  "private": true,
+  "dependencies": {
+    "pnpm": "10.20.0"
+  }
+}
