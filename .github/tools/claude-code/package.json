@@ -1,0 +1,7 @@
+{
+  "name": "codeotter-ci-claude-code",
+  "private": true,
+  "dependencies": {
+    "@anthropic-ai/claude-code": "2.1.357"
+  }
+}
