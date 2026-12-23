@@ -253,10 +253,12 @@ export async function ensureSidecar(m: LocalModel): Promise<number> {
   if (sc.proc && sc.id === m.id && sc.ready) { sc.lastUse = Date.now(); return sc.port; }
   if (sc.starting && sc.id === m.id) return sc.starting;
   stopSidecar(m.kind);
-  const bin = await ensureRuntime(m.runtime);
-  if (!modelReady(m)) throw new Error(`${m.label} is not downloaded: open Settings / Local models`);
   sc.id = m.id;
-  sc.starting = (async () => {
+  let starting: Promise<number> | null = null;
+  starting = (async () => {
+    const bin = await ensureRuntime(m.runtime);
+    if (!modelReady(m)) throw new Error(`${m.label} is not downloaded: open Settings / Local models`);
+    if (sc.starting !== starting) throw new Error(`${m.label} start was replaced by another model`);
     const proc = spawn(bin, sidecarArgs(m, bin, sc.port), { stdio: ["ignore", "pipe", "pipe"], windowsHide: true, cwd: RUNTIMES[m.runtime].kind === "python" ? import.meta.dirname : runtimeDir(m.runtime) });
     sc.proc = proc;
     let log = "";
@@ -265,10 +267,10 @@ export async function ensureSidecar(m: LocalModel): Promise<number> {
     proc.on("error", (e) => { log = `${log}\n${e.message}`.slice(-4000); if (sc.proc === proc) Object.assign(sc, { proc: null, ready: false, starting: null }); });
     proc.on("exit", () => { if (sc.proc === proc) Object.assign(sc, { proc: null, ready: false, starting: null }); });
     for (let i = 0; i < 300; i++) {
-      if (!sc.proc) throw new Error(`Local model runtime exited: ${log.trim().split("\n").pop() || "no output"}`);
+      if (sc.proc !== proc) throw new Error(`Local model runtime exited: ${log.trim().split("\n").pop() || "no output"}`);
       try {
         const h = (await (await fetch(`http://127.0.0.1:${sc.port}/health`, { redirect: "error", signal: AbortSignal.timeout(2000) })).json()) as { status?: string; device?: string };
-        if (h.status === "ok") {
+        if (h.status === "ok" && sc.proc === proc) {
           sc.ready = true; sc.device = h.device || (m.runtime === "llama" ? ((gpuIndex ?? 0) >= 0 ? `Vulkan${gpuIndex}` : "cpu") : ""); sc.lastUse = Date.now(); sc.starting = null;
           if (sc.device) store.getSetting("runtimeDevices").then((d) => store.setSetting("runtimeDevices", { ...(d || {}), [m.runtime]: { device: sc.device, model: m.id } })).catch(() => {});
           return sc.port;
@@ -276,10 +278,12 @@ export async function ensureSidecar(m: LocalModel): Promise<number> {
       } catch {}
       await new Promise((r) => setTimeout(r, 1000));
     }
-    stopSidecar(m.kind);
+    if (sc.proc === proc) stopSidecar(m.kind);
     throw new Error("Local model runtime did not become ready in time");
   })();
-  return sc.starting;
+  sc.starting = starting;
+  starting.catch(() => { if (sc.starting === starting) stopSidecar(m.kind); });
+  return starting;
 }
 setInterval(() => { for (const k of ["s1", "llm"] as const) { const sc = sidecars[k]; if (sc.proc && sc.ready && Date.now() - sc.lastUse > 15 * 60e3) stopSidecar(k); } }, 60e3).unref();
 process.on("exit", stopSidecars);
