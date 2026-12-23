@@ -4,9 +4,9 @@
 
 # 🦦 CodeOtter
 
-### Self-hosted AI code review that scores every pull request.
+### AI pull request review that runs on a local model. No API key, no per-seat bill.
 
-**6 scores from 0 to 100 · 9 yes/no merge gates · local models or bring your own keys · $0 per seat**
+**Self-hosted · GitHub, GitLab, Gitea, Forgejo, Bitbucket, Azure DevOps · 6 scores from 0 to 100 · 9 merge gates**
 
 <p>
   <a href="#-deploy-in-one-click"><strong>Deploy</strong></a> &middot;
