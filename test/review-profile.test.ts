@@ -80,7 +80,7 @@ test("review profile", async (ctx) => {
       const url = String(input);
       const get = (init.method || "GET") === "GET";
       if (!get) sent.push({ url, body: String(init.body || "") });
-      const json = url.endsWith("/api/v1/user") ? { id: 1, login: "bot" } : get && url.includes("/comments") ? [] : { id: 9 };
+      const json = url.endsWith("/api/v1/user") ? { id: 1, login: "bot" } : get && (url.includes("/comments") || url.includes("/reviews")) ? [] : { id: 9 };
       return new Response(JSON.stringify(json), { status: 200, headers: { "content-type": "application/json" } });
     }) as typeof fetch;
     const record = {
