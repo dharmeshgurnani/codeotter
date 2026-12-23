@@ -174,9 +174,12 @@ test("related repositories on Forgejo and Gitea: cached clones and git grep", { 
     assert.equal((await impact(["gitea~acme/web"])).related[0].status, "failed");
     assert.equal(elsewhere.ok + elsewhere.refused, 0, "a redirect is not followed");
     gitea.mode = "hang";
+    clones.CLONE_LIMITS.fetchMs = 1000;
     const started = Date.now();
     assert.equal((await impact(["gitea~acme/ops"], ["totalPrice"], { ...budget, perRepoMs: 300 })).related[0].status, "timeout");
     assert.ok(Date.now() - started < 5000);
+    await new Promise((r) => setTimeout(r, 1500));
+    clones.CLONE_LIMITS.fetchMs = defaults.fetchMs;
     gitea.mode = "git";
     resetOutbound();
     await impact(["gitea~acme/web"]);
@@ -213,8 +216,31 @@ test("related repositories on Forgejo and Gitea: cached clones and git grep", { 
     clones.CLONE_LIMITS.totalBytes = total - 1;
     await clones.pruneClones();
     assert.deepEqual([existsSync(dir(gitea, "acme/web")), existsSync(dir(forgejo, "acme/shop"))], [false, true], "over the total: least recently used first");
+    clones.CLONE_LIMITS.totalBytes = defaults.totalBytes;
     assert.deepEqual(at(await impact(["gitea~acme/web"])).length, 3, "cloned again when needed");
     ctx.diagnostic("bounds: size per clone, total size, idle time; an oversized repository is not fetched again");
+
+    push(gitea, "acme/one", { "one.ts": "totalPrice(5);\n" });
+    push(gitea, "acme/two", { "two.ts": "totalPrice(6);\n" });
+    clones.CLONE_LIMITS.repoBytes = 1e6;
+    clones.CLONE_LIMITS.totalBytes = 1.5e6;
+    const both = await impact(["gitea~acme/one", "gitea~acme/two"]);
+    assert.deepEqual(both.related.map((r) => r.status).sort(), ["failed", "ok"], "concurrent clones cannot together exceed the total");
+    assert.match(both.related.find((r) => r.status === "failed")?.error || "", /No room for another clone/);
+    const late = both.related.find((r) => r.status === "failed")?.repo || "";
+    assert.equal((await impact([late])).related[0].status, "ok", "a finished fetch releases its reservation");
+    clones.CLONE_LIMITS.totalBytes = 1.5e6;
+    assert.equal((await impact(["gitea~acme/gone"])).related[0].status, "failed");
+    gitea.mode = "hang";
+    clones.CLONE_LIMITS.fetchMs = 1000;
+    await assert.rejects(clones.searchClone({ ...src, url: `${gitea.origin}/acme/slow.git` }, service, "totalPrice", 5), /Not cloned within/);
+    clones.CLONE_LIMITS.fetchMs = defaults.fetchMs;
+    gitea.mode = "git";
+    push(gitea, "acme/three", { "three.ts": "totalPrice(7);\n" });
+    const three = (await impact(["gitea~acme/three"])).related[0];
+    assert.equal(three.status, "ok", `failed and timed-out fetches release theirs: ${three.error}`);
+    Object.assign(clones.CLONE_LIMITS, defaults);
+    ctx.diagnostic("budget: a fetch reserves its maximum size first and releases it when the fetch ends");
   } finally {
     for (const s of [gitea, forgejo, elsewhere]) s.close();
     rmSync(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });

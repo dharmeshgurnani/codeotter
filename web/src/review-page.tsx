@@ -20,6 +20,7 @@ import { Pill } from "./App";
 import { Badge, DataTable } from "@/components/data-table";
 import { type Finding, type Review, repoFromUrl, repoLabel, VERDICT, effort, effortTone, tone } from "./types";
 import { ReviewSkeleton } from "@/components/skeletons";
+import { Link } from "@/components/link";
 
 const InlineCode = ({ children }: { children: React.ReactNode }) => <code className="rounded-[5px] bg-neutral-100 px-1.5 py-px font-mono text-[12.5px]">{children}</code>;
 const H4 = ({ children }: { children: React.ReactNode }) => <h4 className="mt-5 mb-2 text-[15px] font-semibold first:mt-0">{children}</h4>;
@@ -284,7 +285,7 @@ function FindingBody({ f }: { f: Finding }) {
 }
 
 const NO_ENTRIES: AgentEntry[] = [];
-export function ReviewPage({ forgeUrls = {}, org = "", pr, repo: repoHint, force, onDone }: { forgeUrls?: Record<string, string>; org?: string; pr: string; repo: string; force: string; onDone: () => void }) {
+export function ReviewPage({ forgeUrls = {}, org = "", pr, repo: repoHint, force, onDone, go, canManageRules = false }: { forgeUrls?: Record<string, string>; org?: string; pr: string; repo: string; force: string; onDone: () => void; go?: (p: string) => void; canManageRules?: boolean }) {
   const [r, setR] = useState<Review | null>(null);
   const [err, setErr] = useState("");
   const [descExpanded, setDescExpanded] = useState(false);
@@ -417,7 +418,7 @@ export function ReviewPage({ forgeUrls = {}, org = "", pr, repo: repoHint, force
       {entries.length ? <div className="rounded-[10px] border border-border bg-[#0d1117] p-5"><AgentTranscript entries={entries} running={false} /></div> : null}
     </div>
   );
-  if (!r) return <ReviewSkeleton note="Loading pull request metadata…" />;
+  if (!r) return <ReviewSkeleton />;
 
   const { pr: p, blast: b, review: v0, pending } = r;
   const v = { ...v0, findings: Array.isArray(v0.findings) ? v0.findings : [], walkthrough: Array.isArray(v0.walkthrough) ? v0.walkthrough.filter((w) => w && typeof w.file === "string") : [], scores: Object.assign({ quality: 0, correctness_risk: 0, test_coverage: 0, readability: 0, pr_hygiene: 0 }, v0.scores ?? {}) };
@@ -717,9 +718,11 @@ export function ReviewPage({ forgeUrls = {}, org = "", pr, repo: repoHint, force
               {fixPr.url && fixPr.url.startsWith("https://") && (
                 <a href={fixPr.url} target="_blank" rel="noreferrer" className="text-xs font-medium text-brand hover:underline">Fix PR →</a>
               )}
-              <a href="/settings/repos" className="text-xs font-medium text-brand hover:underline">
-                Manage rules in Settings →
-              </a>
+              {go && canManageRules && (
+                <Link path="/settings/repos" go={go} className="text-xs font-medium text-brand hover:underline">
+                  Manage rules in Settings →
+                </Link>
+              )}
             </div>
           </div>
 

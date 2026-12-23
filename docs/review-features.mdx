@@ -27,7 +27,7 @@ While a review runs, the transcript shows what the [review agent](/docs/dual-eng
 | Balanced (default) | The review as it was before profiles | 8 | 5 |
 | Assertive | Nitpicks included | 12 | 3 |
 
-The profile sets the default **Max findings** and **Self-check** and the model's instructions. A Max findings or Self-check value you moved off the profile's default is kept as set.
+The profile sets the default **Max findings** and **Self-check** and the model's instructions. A Max findings or Self-check value you moved off the profile's default is kept as set. A review keeps at most Max findings, whatever the model returns.
 
 **Minimum severity to post** (Nit, Low, Medium or High) filters what CodeOtter publishes: the posted review summary and the inline suggestions carry only findings at or above the minimum. The review page still shows all of them.
 
@@ -192,4 +192,4 @@ Every finished review records an event: the language model's input and output to
 
 The report shows totals (reviews, pull requests, findings, acceptance rate, tokens, cost and review time), review volume per day (per week for 90 days), a per-repository table, review times, findings by severity and gate failures.
 
-**Review times** lists, per repository, the pull requests merged in the period with the median time from opening to the first review and to merge. They come from the repository's 50 most recently merged pull requests (one list request per repository, cached for ten minutes). Time to first review needs dated reviews, which only GitHub's list carries. Bitbucket Cloud reports no merge time, so its last update stands in. A repository whose server cannot be read shows *unavailable*. Events are stored in a PocketBase `analytics` collection, or in `analytics.jsonl` in file-storage mode.
+**Review times** lists, per repository, the pull requests merged in the period with the median time from opening to the first review and to merge. They come from the repository's 50 most recently merged pull requests (one list request per repository, cached for ten minutes). Time to first review needs dated reviews, which only GitHub's list carries. Bitbucket Cloud reports no merge time, so its last update stands in. A repository whose server cannot be read shows *unavailable*. Events are stored in a PocketBase `analytics` collection, or in `analytics.jsonl` in file-storage mode, and kept for 180 days (`CODEOTTER_ANALYTICS_DAYS`, at least 90).
