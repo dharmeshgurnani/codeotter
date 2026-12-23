@@ -23,6 +23,7 @@ import type { ProviderDef } from "./providers.ts";
 import type { LocalModel } from "./local-models.ts";
 import type { ReviewSettings } from "./context.ts";
 import { CONFIG_FILE, rulesAsText } from "./repo-rules.ts";
+import { oauthEndpoints } from "./forges.ts";
 import type { TrackerSettings } from "./trackers.ts";
 import { createMcpToken, mcpTokens, revokeMcpToken } from "./mcp-tokens.ts";
 import { AT_RISK, queueSetting, SLA_MAX, slaHoursOf } from "./review-next.ts";
@@ -130,9 +131,7 @@ export function oauthProvider(id: string, current: Partial<OAuthProviderConfig> 
   }
   const url = FORGES[id].url;
   if (!url) throw new Error(`Set the ${spec.label} server under Admin / Git providers first`);
-  if (spec.pb === "gitlab") return { ...base, displayName: spec.label, pkce: true, authURL: `${url}/oauth/authorize`, tokenURL: `${url}/oauth/token`, userInfoURL: `${url}/api/v4/user` };
-  return { ...base, displayName: spec.label, pkce: true,
-    authURL: `${url}/login/oauth/authorize`, tokenURL: `${url}/login/oauth/access_token`, userInfoURL: id === "gitea" ? `${url}/api/v1/user` : `${url}/login/oauth/userinfo` };
+  return { ...base, displayName: spec.label, pkce: true, ...oauthEndpoints(spec.pb, url) };
 }
 const oidcUrl = (value: string, what: string): URL => {
   let u: URL;

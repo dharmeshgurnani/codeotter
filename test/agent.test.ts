@@ -40,7 +40,7 @@ const serve = (...replies: ((body: Body) => Response)[]) => {
     return replies[Math.min(bodies.length, replies.length) - 1](body);
   };
 };
-const run = (access: AgentAccess = {}, c: LlmConfig = llm) => judge(pr, diff, c, rules, null, false, null, null, [], [], null, null, [], [], [], null, access);
+const run = (access: AgentAccess = {}, c: LlmConfig = llm) => judge(pr, diff, c, rules, null, false, null, [], [], null, null, [], [], [], null, access);
 const tools = (entries: AgentEntry[]) => entries.flatMap((e) => (e.type === "tool" ? [`${e.name}:${e.status}`] : []));
 
 const repo = join(home, "repo");
@@ -111,6 +111,13 @@ test("calls written as text: bare JSON, a fenced block, Qwen's <tool_call>, list
     assert.equal((await run({ log })).findings.length, 1);
     assert.deepEqual(tools(log.entries), ["submit_review:ok"]);
   }
+});
+
+test("findings past Max findings are dropped, in the order the model gave", async () => {
+  const many = Array.from({ length: 15 }, (_, i) => ({ ...good.findings[0], title: `Finding ${i}` }));
+  serve(() => openAiStream([], [{ name: "submit_review", arguments: { ...good, findings: many } }]));
+  const j = await judge(pr, diff, llm, { ...rules, maxFindings: 4 }, null, false, null, [], [], null, null, [], [], [], null, {});
+  assert.deepEqual(j.findings.map((f) => f.title), ["Finding 0", "Finding 1", "Finding 2", "Finding 3"]);
 });
 
 test("a server that refuses tools is asked again without them", async () => {

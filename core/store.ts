@@ -77,6 +77,7 @@ export interface BaseStore {
   hasReviewUnder(field: "url" | "repo", prefix: string): Promise<boolean>;
   addEvent(e: AnalyticsEvent): Promise<void>;
   events(since: string): Promise<AnalyticsEvent[]>;
+  trimEvents(before: string): Promise<number>;
 }
 export interface PbStore extends BaseStore {
   getOAuth(): Promise<OAuthConfig>;
@@ -175,6 +176,17 @@ const fileStore: BaseStore = {
       if (!line.trim()) return [];
       try { const e: unknown = JSON.parse(line); return isEvent(e) && e.at >= since ? [e] : []; } catch { return []; }
     }).sort((a, b) => b.at.localeCompare(a.at));
+  },
+  trimEvents: async (before) => {
+    isoSince(before);
+    if (!existsSync(ANALYTICS)) return 0;
+    const lines = readFileSync(ANALYTICS, "utf8").split("\n").filter((line) => line.trim());
+    const keep = lines.filter((line) => { try { const e: unknown = JSON.parse(line); return isEvent(e) && e.at >= before; } catch { return false; } });
+    if (keep.length === lines.length) return 0;
+    const tmp = `${ANALYTICS}.${process.pid}.tmp`;
+    writeFileSync(tmp, keep.map((line) => `${line}\n`).join(""));
+    replaceFile(tmp, ANALYTICS);
+    return lines.length - keep.length;
   },
 };
 // </file-store>
@@ -348,12 +360,22 @@ const pbStore: PbStore = {
   async events(since) {
     const filter = encodeURIComponent(`at>="${isoSince(since).replace("T", " ")}"`);
     const out: AnalyticsEvent[] = [];
-    for (let page = 1; page <= 100; page++) {
-      const r = await pb(`collections/analytics/records?perPage=500&page=${page}&sort=-at&filter=${filter}`);
+    for (let page = 1; ; page++) {
+      const r = await pb(`collections/analytics/records?perPage=500&page=${page}&sort=-at&fields=data&filter=${filter}`);
       out.push(...pbItems(r).map((i) => i.data).filter(isEvent));
       if (page >= (Number(isObj(r) && r.totalPages) || 1)) break;
     }
     return out;
+  },
+  async trimEvents(before) {
+    const filter = encodeURIComponent(`at<"${isoSince(before).replace("T", " ")}"`);
+    let dropped = 0;
+    for (let i = 0; i < 50; i++) {
+      const old = pbItems(await pb(`collections/analytics/records?perPage=200&fields=id&skipTotal=1&filter=${filter}`));
+      if (!old.length) break;
+      for (const x of old) { await pb(`collections/analytics/records/${encodeURIComponent(String(x.id))}`, { method: "DELETE" }); dropped++; }
+    }
+    return dropped;
   },
   getOAuth: async () => {
     const c = await pb("collections/users");

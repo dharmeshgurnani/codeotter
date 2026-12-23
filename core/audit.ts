@@ -27,7 +27,7 @@ export const actorOf = (user: { id: string; name: string } | null | undefined): 
 export const orgOfRepo = (repo: string) => (repo.includes("/") ? repo.split("/")[0] : "");
 
 export const MASK = "••••";
-const SECRET_KEY = /secret|token|passw|pem|key/i;
+const SECRET_KEY = /secret|token|passw|pem|key(?!words?$)/i;
 const NOISE_KEY = /^(webhookUrl|webhookStatus|forwardStatus|forwardStatusText|callback|llmStatus|status|noGuides|edited|loaded\w*)$/;
 type Scalar = string | number | boolean;
 const clip = (s: string, n = 160) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
@@ -122,7 +122,7 @@ export const auditFilter = (q: { action?: unknown; actor?: unknown; org?: string
 });
 export async function exportAudit(q: Omit<AuditQuery, "page" | "perPage">): Promise<string> {
   const items: AuditEntry[] = [];
-  for (let page = 1; page <= 100; page++) {
+  for (let page = 1; ; page++) {
     const r = await auditStore.list({ ...q, page, perPage: 500 });
     items.push(...r.items);
     if (items.length >= r.total || !r.items.length) break;

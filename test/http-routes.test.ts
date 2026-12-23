@@ -1,6 +1,6 @@
 // HTTP routes through app.request().
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -81,14 +81,16 @@ test("http routes", async (ctx) => {
   ctx.diagnostic("onboarding status lists the hosted language model providers");
 
   {
+    writeFileSync(join(home, "analytics.jsonl"), `${JSON.stringify({ kind: "dismissed", url: "https://github.com/acme/api/pull/1", repo: "acme/api", at: new Date(Date.now() - 400 * 864e5).toISOString(), count: 1 })}\n`);
     const post = await app.request("/api/learnings?org=acme", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ prUrl: "https://github.com/acme/api/pull/3", title: "noise" }) });
     assert.equal(post.status, 200);
     const [status, body] = await json(await app.request("/api/analytics?org=acme&days=7"));
     assert.equal(status, 200);
     const totals = (body.sections as { id: string; items?: { label: string; hint?: string }[] }[]).find((s) => s.id === "totals");
     assert.equal(totals?.items?.find((i) => i.label === "Acceptance rate")?.hint, "0 applied · 0 posted · 1 dismissed");
+    assert.ok(!readFileSync(join(home, "analytics.jsonl"), "utf8").includes("/pull/1\""), "events older than the retention window are trimmed");
   }
-  ctx.diagnostic("analytics reads events from the JSON-file store");
+  ctx.diagnostic("analytics reads events from the JSON-file store and trims old ones");
 
   {
     const res = await app.request("/api/hf-avatar?owner=qwen");

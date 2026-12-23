@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { DitherCanvas } from "@/components/dither-canvas";
 import { toast } from "sonner";
 import { KeyRound, Loader2 } from "lucide-react";
+import { Link } from "@/components/link";
 
 type Showcase = {
   headline: string;
@@ -86,10 +87,10 @@ export function LoginPage({ error, onLogin, go }: { error: string; onLogin: (pro
   return (
     <div className="grid min-h-svh grid-cols-1 bg-white lg:grid-cols-[minmax(420px,5fr)_7fr]">
       <div className="flex flex-col px-5 py-6 sm:px-14 sm:py-8">
-        <a className="flex items-center gap-2.5 no-underline cursor-pointer" onClick={() => go("/")}>
+        <Link path="/" go={go} className="flex items-center gap-2.5 no-underline cursor-pointer">
           <img src="/codeotter-icon.svg" alt="CodeOtter" className="size-7 rounded-[7px] shadow-xs" />
           <span className="text-[15px] font-semibold text-neutral-900">CodeOtter</span>
-        </a>
+        </Link>
         <div className="flex flex-1 flex-col justify-center py-10 sm:py-16">
           <div className="w-full max-w-[380px]">
             <h1 className="text-[28px] font-semibold tracking-tight text-neutral-900">Sign in</h1>
@@ -108,7 +109,7 @@ export function LoginPage({ error, onLogin, go }: { error: string; onLogin: (pro
             </button>)}
             {reason && (
               <p className="mt-4 text-sm text-neutral-500">
-                {reason}{!d?.configured && d?.signInAvailable && <> Set it up under <a className="text-brand" onClick={() => go("/settings/oauth")}>Settings / System / Auth providers</a>.</>}
+                {reason}{!d?.configured && d?.signInAvailable && <> Set it up under <Link path="/settings/oauth" go={go} className="text-brand">Settings / System / Auth providers</Link>.</>}
               </p>
             )}
             <p className="mt-8 text-xs leading-relaxed text-neutral-500">Only your public profile and email are requested. Reviews run on the model you configure; nothing is sent anywhere else.</p>

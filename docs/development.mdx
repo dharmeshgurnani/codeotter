@@ -63,11 +63,11 @@ Every call to a git server, model provider or issue tracker goes through `core/o
 
 | Key | Service |
 | --- | --- |
-| `github` | GitHub REST and the `gh` CLI |
+| `github` | GitHub REST, the `gh` CLI and GitHub Projects (with or without its own token) |
 | `<kind>:<origin>` | Forgejo, Gitea, GitLab, Bitbucket, Bitbucket Data Center, Azure DevOps (e.g. `gitlab:https://gitlab.com`) |
 | `llm:<provider>` | The language model provider |
 | `s1:<provider>` | The decision model (System One) provider |
-| `tracker:<host>` | Jira, Linear, or GitHub Projects with its own token |
+| `tracker:<host>` | Jira and Linear |
 
 Per key:
 

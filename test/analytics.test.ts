@@ -40,7 +40,12 @@ test("analytics: metering, cost and the scoped report", async (ctx) => {
     if (p === "/api/collections/reviews/records") return ok({ items: [], totalPages: 1 });
     if (p === "/api/collections/settings/records" && method === "GET") { const k = /key="([^"]+)"/.exec(filter)?.[1] || ""; return ok({ items: k in settings ? [{ id: k, key: k, value: settings[k] }] : [] }); }
     if (p.startsWith("/api/collections/settings/records")) { settings[String(body.key)] = body.value; return ok({}); }
-    if (p === "/api/collections/analytics/records" && method === "POST") { events.push(body); return ok({}); }
+    if (p === "/api/collections/analytics/records" && method === "POST") { events.push({ id: `e${events.length + 1}`, ...body }); return ok({}); }
+    if (p.startsWith("/api/collections/analytics/records/") && method === "DELETE") { const i = events.findIndex((e) => e.id === p.split("/").pop()); if (i >= 0) events.splice(i, 1); return new Response(null, { status: 204 }); }
+    if (p === "/api/collections/analytics/records" && filter.startsWith("at<")) {
+      const before = /at<"([^"]+)"/.exec(filter)?.[1] || "";
+      return ok({ items: events.filter((e) => String(e.at).replace("T", " ") < before).map((e) => ({ id: e.id })) });
+    }
     if (p === "/api/collections/analytics/records") {
       const since = /at>="([^"]+)"/.exec(filter)?.[1] || "";
       const items = events.filter((e) => String(e.at).replace("T", " ") >= since).sort((a, b) => String(b.at).localeCompare(String(a.at)));
@@ -86,10 +91,11 @@ test("analytics: metering, cost and the scoped report", async (ctx) => {
     run("acme/secret", 2, ago(5), { findings: { high: 3, medium: 0, low: 0, nit: 0 } }),
     run("other/tool", 3, ago(1)),
     run("acme/api", 9, ago(24 * 40)),
+    run("acme/api", 8, ago(24 * 200)),
     { kind: "posted", url: "https://github.com/acme/api/pull/1", repo: "acme/api", at: ago(3), count: 2 },
     { kind: "dismissed", url: "https://github.com/acme/secret/pull/2", repo: "acme/secret", at: ago(4), count: 1 },
   ];
-  events.push(...seed.map((e) => ({ kind: e.kind, repo: e.repo, url: e.url, at: e.at, data: e })));
+  events.push(...seed.map((e, i) => ({ id: `s${i}`, kind: e.kind, repo: e.repo, url: e.url, at: e.at, data: e })));
 
   const { initializeCore } = await import("../core/server.ts");
   const { app } = await import("../core/app.ts");
@@ -155,8 +161,10 @@ test("analytics: metering, cost and the scoped report", async (ctx) => {
     const last = events.at(-1) as Json;
     assert.equal(last.kind, "dismissed");
     assert.equal(last.repo, "acme/api");
+    assert.ok(!events.some((e) => String(e.url).endsWith("/pull/8")), "events older than the retention window are deleted");
+    assert.ok(events.some((e) => String(e.url).endsWith("/pull/9")), "events inside the retention window are kept");
     assert.equal(stat((await get("/api/analytics?org=acme&days=7", "tdev")).body, "Acceptance rate")?.hint, "3 applied · 6 posted · 1 dismissed");
     assert.deepEqual(totals([]), { reviews: 0, prs: 0, findings: 0, posted: 0, accepted: 0, dismissed: 0, tokens: 0, cost: 0, unpriced: 0, durationMs: 0 });
   }
-  ctx.diagnostic("dismissing a finding into a learning records a dismissed outcome");
+  ctx.diagnostic("dismissing a finding into a learning records a dismissed outcome and trims old events");
 });

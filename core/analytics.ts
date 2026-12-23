@@ -1,5 +1,6 @@
 // Review-run and suggestion events, and the Analytics report.
 import { store } from "./store.ts";
+import { ANALYTICS_DAYS } from "./config.ts";
 import { mergedPrs, repoLabel } from "./git.ts";
 import { duration } from "./review-next.ts";
 import type { PullRequest } from "./forges.ts";
@@ -76,7 +77,16 @@ export function reviewEvent(r: ReviewRecord, repo: string, durationMs: number, u
     posted, accepted: r.acceptedFixes?.length || 0,
   };
 }
-export const recordEvent = (e: AnalyticsEvent): Promise<void> => store.addEvent(e).catch((err: Error) => console.warn(`[analytics] ${err.message}`));
+let appended = 0;
+export const trimEvents = ({ days = ANALYTICS_DAYS, now = Date.now() } = {}) => store.trimEvents(new Date(now - days * DAY).toISOString());
+export async function recordEvent(e: AnalyticsEvent): Promise<void> {
+  try {
+    await store.addEvent(e);
+    if (appended++ % 200 === 0) await trimEvents();
+  } catch (err) {
+    console.warn(`[analytics] ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
 export const recordOutcome = (kind: OutcomeEvent["kind"], url: string, repo: string, count = 1) =>
   recordEvent({ kind, url, repo, at: new Date().toISOString(), count });
 
