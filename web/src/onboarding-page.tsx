@@ -1148,7 +1148,7 @@ export function OnboardingPage({
                       </span>
                     }
                     rows={[
-                      ...(searchTerm && !repoChoices.some((c) => c.id.toLowerCase() === searchTerm.toLowerCase()) ? [{ id: searchTerm, label: searchTerm, org: searchTerm.split("/")[0] || "", add: () => handleAddFromSearch() }] : []),
+                      ...(searchTerm && !repoChoices.some((c) => c.id.toLowerCase() === searchTerm.toLowerCase()) ? [{ id: searchTerm, label: searchTerm, org: "", add: () => handleAddFromSearch() }] : []),
                       ...filteredRepos.map((r) => ({ ...r, add: () => addRepo(r.id) })),
                     ].map((r) => ({
                       id: r.id,
