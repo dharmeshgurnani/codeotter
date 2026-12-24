@@ -3,7 +3,7 @@ import { existsSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import type { chromium, Page } from "../../../web/node_modules/@playwright/test/index.d.ts";
+import type { chromium, Page } from "../../../web/e2e/server.ts";
 import { ROOT } from "./instance.ts";
 import type { Run } from "./instance.ts";
 
