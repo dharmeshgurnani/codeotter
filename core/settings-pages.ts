@@ -1,13 +1,13 @@
 // Every settings page as JSON.
 import { randomBytes } from "node:crypto";
 import { existsSync, rmSync } from "node:fs";
-import { APP_URL, FORGE_API, FORGE_IDS, forgeOrigin, FORGES, REPO_RE } from "./config.ts";
-import { contextNote, listModels, LOCAL, LOCAL_LLM, LOCAL_S1, modelCache, modelIcon, modelPath, modelReady, providerIcon, PROVIDERS, runtimeAssets, runtimeBin, RUNTIMES, S1_PROVIDERS } from "./providers.ts";
-import { downloadModel, downloads, ensureRuntime, findPython, localStatus, sidecars, stopSidecar, venvPython } from "./local-models.net.ts";
+import { APP_URL, FORGE_API, FORGE_IDS, forgeOrigin, FORGES, REPO_RE, setForgeConfig } from "./config.ts";
+import { clearModelCache, contextNote, listModels, LOCAL, LOCAL_LLM, LOCAL_S1, modelIcon, modelPath, modelReady, providerIcon, PROVIDERS, runtimeAssets, runtimeBin, RUNTIMES, S1_PROVIDERS } from "./providers.ts";
+import { clearDownload, downloadModel, downloadState, ensureRuntime, findPython, localStatus, sidecars, stopSidecar, venvPython } from "./local-models.net.ts";
 import { PB_URL, store } from "./store.net.ts";
 import { applyGithubToken, appPostingActive, cleanRepo, forgeApi, forgeId, forgeOf, ghAsync, ghHasLogin, isForgeRepo, nativeRepo, repoLabel, repos, repositoryChoices } from "./git.ts";
 import { askModel, askSystemOne, llmConfig, s1Config } from "./models.ts";
-import { getRepoAccepted, getRepoLearnings, guideCache, guideFiles, normalizeLearningList, PROMOTE_AFTER, repoConfigFile, REVIEW_DEFAULTS, reviewConfig, RULE_MIN_FIX_RATE, RULE_MIN_SAMPLES, storedReview } from "./context.ts";
+import { clearGuideCache, getRepoAccepted, getRepoLearnings, guideFiles, normalizeLearningList, PROMOTE_AFTER, repoConfigFile, REVIEW_DEFAULTS, reviewConfig, RULE_MIN_FIX_RATE, RULE_MIN_SAMPLES, storedReview } from "./context.ts";
 import { repoRules, ruleAction } from "./learned.ts";
 import type { RuleAction, RuleRow } from "./learned.ts";
 import { TRIAGE_STOP, triageConfig } from "./review.ts";
@@ -110,7 +110,17 @@ export const LOGIN_PROVIDERS: Record<string, LoginProvider> = {
   ...Object.fromEntries(FORGE_IDS.filter((id) => FORGES[id].pb).map((id) => [id, { label: FORGES[id].signInLabel || FORGES[id].label, pb: FORGES[id].pb || "" }])),
   sso: { label: "SSO", pb: SSO_PB },
 };
-export const oauthFlows = new Map<string, OAuthFlow>();
+const oauthFlows = new Map<string, OAuthFlow>();
+export function rememberOAuthFlow(key: string, flow: OAuthFlow): void {
+  for (const [k, f] of oauthFlows) if (f.expires < Date.now()) oauthFlows.delete(k);
+  if (oauthFlows.size >= 1000) throw new Error("Too many pending sign-ins; try again later");
+  oauthFlows.set(key, flow);
+}
+export function takeOAuthFlow(key: string): OAuthFlow | undefined {
+  const flow = oauthFlows.get(key);
+  oauthFlows.delete(key);
+  return flow;
+}
 const ENTRA = "https://login.microsoftonline.com";
 export const ENTRA_TENANT_RE = /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+)$/i;
 export const entraTenant = (p: { authURL?: string } | null | undefined) => (String(p?.authURL || "").match(/^https:\/\/login\.microsoftonline\.com\/([^/]+)\/oauth2\//) || [])[1] || "";
@@ -181,8 +191,8 @@ export const FORGE_CONNECTIONS: Record<string, ForgeConnection> = Object.fromEnt
           for (const o of next.orgs) if (!AZURE_ORG_RE.test(o)) throw new Error(`Not an Azure DevOps organization name: ${o}`);
         }
         await store.setSetting(id, next);
-        Object.assign(f, next);
-        guideCache.clear();
+        setForgeConfig(id, next);
+        clearGuideCache();
         return;
       }
       const nextUrl = forgeOrigin(v.url);
@@ -195,9 +205,8 @@ export const FORGE_CONNECTIONS: Record<string, ForgeConnection> = Object.fromEnt
       const token = nextUrl ? String(v.token || (nextUrl === f.url ? f.token : "")) : "";
       await store.setSetting(id, { url: nextUrl, token });
       await store.setSetting(`${id}Origin`, nextUrl);
-      f.url = nextUrl;
-      f.token = token;
-      guideCache.clear();
+      setForgeConfig(id, { url: nextUrl, token });
+      clearGuideCache();
     },
     async test() {
       return { ok: true, reply: await FORGE_API[id].test() };
@@ -600,7 +609,7 @@ export const SETTINGS_PAGES: Record<string, SettingsPage> = {
         const apiKey = String(v.apiKey || (prev.provider === v.provider && (v.baseUrl || "") === (prev.baseUrl || "") ? prev.apiKey : "") || "");
         await store.setSetting("llm", spec.local ? { provider } : { provider, model: String(v.model || ""), baseUrl: String(v.baseUrl || ""), apiKey });
         if (spec.local && sidecars.llm.id && sidecars.llm.id !== spec.local.id) stopSidecar("llm");
-        modelCache.clear();
+        clearModelCache();
       }
       if (body.s1) {
         const v = rec(body.s1);
@@ -611,7 +620,7 @@ export const SETTINGS_PAGES: Record<string, SettingsPage> = {
         const apiKey = String(v.apiKey || (prev.provider === v.provider && (v.baseUrl || "") === (prev.baseUrl || "") ? prev.apiKey : "") || "");
         await store.setSetting("s1", provider === "none" ? { provider: "none" } : S1_PROVIDERS[provider].local ? { provider } : { provider, model: String(v.model || ""), baseUrl: String(v.baseUrl || ""), apiKey, ...(Number(v.contextChars) > 0 ? { contextChars: Math.round(Number(v.contextChars)) } : {}) });
         if (S1_PROVIDERS[provider]?.local && sidecars.s1.id && sidecars.s1.id !== provider) stopSidecar("s1");
-        modelCache.clear();
+        clearModelCache();
       }
     },
     actions: {
@@ -1236,7 +1245,7 @@ SETTINGS_PAGES.models = {
     };
     const row = (m: LocalModel): Row => {
       const st = localStatus(m);
-      const d = downloads.get(m.id);
+      const d = downloadState(m.id);
       const active = m.kind === "s1" ? s1.provider === m.id : llm.provider === `local_${m.id}`;
       const label = m.label.replace(" (local)", "");
       const pct = st.state === "downloading" && d?.total ? Math.round((d.done / d.total) * 100) : undefined;
@@ -1313,7 +1322,7 @@ SETTINGS_PAGES.models = {
       const m = LOCAL[String(body?.item)];
       if (!m) throw new Error("Unknown model");
       const haveModel = modelReady(m);
-      if (!haveModel && !downloads.get(m.id)?.active) downloadModel(m);
+      if (!haveModel && !downloadState(m.id)?.active) downloadModel(m);
       ensureRuntime(m.runtime).catch(() => {});
       return { message: haveModel ? `Installing the ${m.runtime} runtime…` : `Downloading ${m.label} (${m.sizeMB} MB)…` };
     },
@@ -1324,7 +1333,7 @@ SETTINGS_PAGES.models = {
       if (sidecars[m.kind].id && sidecars[m.kind].id !== m.id) stopSidecar(m.kind);
       if (m.kind === "s1") await store.setSetting("s1", { provider: m.id });
       else await store.setSetting("llm", { provider: `local_${m.id}` });
-      modelCache.clear();
+      clearModelCache();
       return { message: `${m.label} is now the ${m.kind === "s1" ? "System One" : "language"} model.` };
     },
     async delete(body) {
@@ -1333,7 +1342,7 @@ SETTINGS_PAGES.models = {
       if (sidecars[m.kind].id === m.id) stopSidecar(m.kind);
       rmSync(modelPath(m), { force: true, recursive: true });
       rmSync(`${modelPath(m)}.part`, { force: true });
-      downloads.delete(m.id);
+      clearDownload(m.id);
       if (m.kind === "s1") { const s1 = (await store.getSetting("s1")) || {}; if (s1.provider === m.id) await store.setSetting("s1", { provider: "none" }); }
       else { const l = (await store.getSetting("llm")) || {}; if (l.provider === `local_${m.id}`) await store.setSetting("llm", { provider: "minimax" }); }
       return { message: `${m.label} deleted.` };
@@ -1349,7 +1358,7 @@ SETTINGS_PAGES.analyzers = {
     const rows = ANALYZER_IDS.map((id): Row => {
       const a = ANALYZERS[id];
       const { bin, source } = analyzerBin(id);
-      const d = downloads.get(`analyzer:${id}`);
+      const d = downloadState(`analyzer:${id}`);
       const pct = d?.active && d.total ? Math.round((d.done / d.total) * 100) : undefined;
       const status: CellObject = d?.active
         ? { text: d.label || `Downloading${pct !== undefined ? ` ${pct}%` : ""}`, tone: "warn", ...(pct !== undefined ? { progress: pct } : {}) }

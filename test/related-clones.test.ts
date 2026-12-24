@@ -88,7 +88,7 @@ test("related repositories on Forgejo and Gitea: cached clones and git grep", { 
   try {
     const rel = await import("../core/related.ts");
     const clones = await import("../core/clones.ts");
-    const { FORGES } = await import("../core/config.ts");
+    const { setForgeConfig } = await import("../core/config.ts");
     const { resetOutbound } = await import("../core/outbound.net.ts");
     const defaults = { ...clones.CLONE_LIMITS };
     clones.setCloneSpawn((cmd, args, opts) => { calls.push({ args, cwd: String(opts.cwd), env: opts.env || {}, shell: opts.shell }); return spawn(cmd, args, opts); });
@@ -184,12 +184,12 @@ test("related repositories on Forgejo and Gitea: cached clones and git grep", { 
     resetOutbound();
     await impact(["gitea~acme/web"]);
     assert.ok(existsSync(dir(gitea, "acme/web")));
-    FORGES.gitea.token = "revoked";
+    setForgeConfig("gitea", { token: "revoked" });
     assert.match((await impact(["gitea~acme/web"])).related[0].error || "", /Gitea refused the access token/);
     assert.ok(gitea.refused > 0 && !existsSync(dir(gitea, "acme/web")), "no source left once the token is refused");
-    FORGES.gitea.token = "";
+    setForgeConfig("gitea", { token: "" });
     assert.match((await impact(["gitea~acme/web"])).related[0].error || "", /access token/);
-    FORGES.gitea.token = "gitea-secret-token";
+    setForgeConfig("gitea", { token: "gitea-secret-token" });
     ctx.diagnostic("isolation: missing, damaged, unreachable, redirecting, hanging and refused repositories fail alone");
 
     const noise = (kb: number) => Array.from({ length: kb * 16 }, () => Math.random().toString(36).slice(2).padEnd(63, "q").slice(0, 63)).join("\n");

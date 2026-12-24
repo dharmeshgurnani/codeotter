@@ -159,7 +159,8 @@ async function fileAt(repo: string, file: string, ref: string): Promise<string |
 
 const GUIDE_FILES = ["AGENTS.md", "CLAUDE.md"];
 const GUIDE_CHARS = 20000;
-export const guideCache = new Map<string, { files: string[]; at: number }>();
+const guideCache = new Map<string, { files: string[]; at: number }>();
+export const clearGuideCache = (): void => guideCache.clear();
 export async function guideFiles(repo: string, ref = ""): Promise<string[]> {
   const cacheKey = `${repo}@${ref}`;
   const hit = guideCache.get(cacheKey);

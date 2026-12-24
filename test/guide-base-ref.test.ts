@@ -36,9 +36,9 @@ test("guides are never read from the default branch when a base ref is given", a
     rmSync(home, { recursive: true, force: true });
   });
 
-  const { guideFor, guideCache, clearRepoConfigCache } = await import("../core/context.ts");
+  const { guideFor, clearGuideCache, clearRepoConfigCache } = await import("../core/context.ts");
   const repo = "acme/shop";
-  const reset = (f: Record<string, string>) => { guideCache.clear(); clearRepoConfigCache(); calls.length = 0; files = f; };
+  const reset = (f: Record<string, string>) => { clearGuideCache(); clearRepoConfigCache(); calls.length = 0; files = f; };
   const unpinned = () => calls.filter((a) => /\/contents\/[^?]+$/.test(String(a[1])));
 
   reset({ ":AGENTS.md": "Main rules." });

@@ -47,7 +47,10 @@ export interface Sidecar { proc: ChildProcess | null; id: string | null; port: n
 
 const errMessage = (e: unknown): string => (e as Error).message;
 
-export const downloads = new Map<string, DownloadState>();
+const downloads = new Map<string, DownloadState>();
+export const downloadState = (key: string): Readonly<DownloadState> | undefined => downloads.get(key);
+export const setDownload = (key: string, st: DownloadState): void => { downloads.set(key, st); };
+export const clearDownload = (key: string): void => { downloads.delete(key); };
 export const sha256File = (path: string): Promise<string> => new Promise((res, rej) => {
   const h = createHash("sha256");
   createReadStream(path).on("data", (d) => h.update(d)).on("error", rej).on("end", () => res(h.digest("hex")));

@@ -31,7 +31,7 @@ export function forgeOrigin(value: unknown): string {
   return u.origin;
 }
 const envList = (v: string | undefined) => String(v || "").split(",").map((x) => x.trim()).filter(Boolean);
-export const FORGES: Record<string, ForgeConfig> = {
+const forges: Record<string, ForgeConfig> = {
   forgejo: { kind: "gitea", label: "Forgejo", pb: "oidc", url: forgeOrigin(process.env.FORGEJO_URL || ""), token: process.env.FORGEJO_TOKEN || "" },
   gitea: { kind: "gitea", label: "Gitea", pb: "gitea", url: forgeOrigin(process.env.GITEA_URL || ""), token: process.env.GITEA_TOKEN || "" },
   bitbucket: { kind: "bitbucket", label: "Bitbucket", pb: "bitbucket", fixed: true, url: "https://bitbucket.org", token: process.env.BITBUCKET_TOKEN || "", user: process.env.BITBUCKET_USER || "" },
@@ -39,8 +39,13 @@ export const FORGES: Record<string, ForgeConfig> = {
   azure: { kind: "azure", label: "Azure DevOps", pb: "microsoft", signInLabel: "Microsoft", fixed: true, url: "https://dev.azure.com", token: process.env.AZURE_DEVOPS_TOKEN || "", orgs: envList(process.env.AZURE_DEVOPS_ORGS) },
   gitlab: { kind: "gitlab", label: "GitLab", pb: "gitlab", url: forgeOrigin(process.env.GITLAB_URL || ""), token: process.env.GITLAB_TOKEN || "" },
 };
-export const FORGE_IDS = Object.keys(FORGES);
-export const FORGE_API: Record<string, Forge> = Object.fromEntries(FORGE_IDS.map((id) => [id, makeForge(id, FORGES[id])]));
+export const FORGES: Readonly<Record<string, Readonly<ForgeConfig>>> = forges;
+export type ForgeSettings = Partial<Pick<ForgeConfig, "url" | "token" | "user" | "orgs">>;
+export function setForgeConfig(id: string, next: ForgeSettings): void {
+  Object.assign(forges[id], next);
+}
+export const FORGE_IDS = Object.keys(forges);
+export const FORGE_API: Record<string, Forge> = Object.fromEntries(FORGE_IDS.map((id) => [id, makeForge(id, forges[id])]));
 export const forgeActive = (id: string): boolean => (FORGES[id].fixed ? !!FORGES[id].token : !!FORGES[id].url);
 export const VERSION: string = (JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as { version: string }).version;
 const release = { at: 0, version: "", url: "" };
