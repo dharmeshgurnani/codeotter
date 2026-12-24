@@ -66,6 +66,14 @@ assert.strictEqual(tight.deletionHunks, 2);
 assert(tight.diff.includes("2 hunk(s) that only remove lines are not shown."));
 ctx.diagnostic("over budget, deletion-only hunks rank below added code and are counted");
 
+const hugeAdd = `diff --git a/src/huge.ts b/src/huge.ts\n--- a/src/huge.ts\n+++ b/src/huge.ts\n@@ -1,1 +1,401 @@\n ctx\n${[...Array(400)].map((_, i) => `+added ${"a".repeat(30)} ${i}`).join("\n")}`;
+const cut = compressDiff([hugeAdd, bigRemoval].join("\n"), 4000);
+assert(cut.diff.includes("(src/huge.ts cut at the diff budget)"));
+assert(!cut.diff.includes(`-${"r".repeat(30)} 0`), "no removals after a file cut at the budget");
+assert(cut.diff.includes("Deleted files:\nsrc/old.ts (lines removed only)"), "lists kept after a file cut at the budget");
+assert(cut.diff.includes("1 hunk(s) that only remove lines are not shown."));
+ctx.diagnostic("a file cut at the budget leaves no room for removals");
+
 for (const f of parseDiff(r.diff)) for (const h of f.parts.filter((p) => typeof p === "object")) {
   assert.strictEqual(h.lines.filter((l) => l[0] !== "+").length, h.oldN);
   assert.strictEqual(h.lines.filter((l) => l[0] !== "-").length, h.newN);

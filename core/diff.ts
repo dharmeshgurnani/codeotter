@@ -249,7 +249,7 @@ export function compressDiff(diff: string, maxChars: number): CompressedDiff {
     const text = `${e.head}${part}\n(${e.blocks.length - n} more hunk(s) in ${e.name} not shown)`;
     shown.push(text); used += text.length + 1; partial.push(e.name);
   }
-  if (!shown.length && omitted.length) { const e = omitted.shift()!; shown.push(`${e.text.slice(0, budget)}\n(${e.name} cut at the diff budget)`); }
+  if (!shown.length && omitted.length) { const e = omitted.shift()!; shown.push(`${e.text.slice(0, budget)}\n(${e.name} cut at the diff budget)`); used = budget; }
   for (const [e, i] of whole) {
     for (const b of e.removals) {
       if (used + b.length + 1 > budget) continue;
