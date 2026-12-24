@@ -45,12 +45,34 @@ assert(r.diff.indexOf("src/a.ts") < r.diff.indexOf("scripts/tool.py") || !r.diff
 ctx.diagnostic("main language first, lockfile omitted and named");
 
 assert(r.deleted.includes("src/legacy.ts"));
-assert(r.deleted.includes("src/old.ts (lines removed only)"));
-assert(r.diff.includes("Deleted files:\nsrc/old.ts (lines removed only)\nsrc/legacy.ts") || r.diff.includes("Deleted files:\nsrc/legacy.ts"), "deleted list present");
-assert(!r.diff.includes("-removed only"), "deletion-only hunk in a kept file dropped");
-assert(r.diff.includes("+y"), "mixed hunk kept");
-assert.strictEqual(r.deletionHunks, 2);
-ctx.diagnostic("deletions summarised");
+assert(r.diff.includes("Deleted files:\nsrc/legacy.ts"), "deleted list present");
+assert(r.diff.includes("-removed only"), "deletion-only hunk in a kept file shown while budget remains");
+assert(r.diff.includes("diff --git a/src/old.ts b/src/old.ts") && r.diff.includes("-gone2"), "file with removed lines only shown while budget remains");
+assert(!r.deleted.includes("src/old.ts (lines removed only)"));
+assert(r.diff.indexOf("+y") < r.diff.indexOf("-removed only"), "added hunks before deletion-only hunks");
+assert.strictEqual(r.deletionHunks, 0);
+assert(!r.diff.includes("only remove lines are not shown"));
+ctx.diagnostic("deletion-only hunks kept while budget remains");
+
+const removedLines = (n: number) => [...Array(n)].map((_, i) => `-${"r".repeat(30)} ${i}`).join("\n");
+const bigRemoval = `diff --git a/src/old.ts b/src/old.ts\n--- a/src/old.ts\n+++ b/src/old.ts\n@@ -10,81 +10,1 @@\n ctx\n${removedLines(80)}`;
+const bigMixed = `diff --git a/src/mix.ts b/src/mix.ts\n--- a/src/mix.ts\n+++ b/src/mix.ts\n@@ -1,2 +1,2 @@\n ctx\n-x\n+y\n@@ -20,81 +20,1 @@\n ctx\n${removedLines(80)}`;
+const tight = compressDiff([file("src/a.ts", 40), file("src/b.ts", 40), bigRemoval, bigMixed].join("\n"), 4000);
+assert(tight.diff.length <= 4000);
+assert(tight.diff.includes("+new line 0 in src/a.ts") && tight.diff.includes("+y"), "added code first");
+assert(!tight.diff.includes(`-${"r".repeat(30)} 0`), "removals dropped when the budget is spent");
+assert(tight.deleted.includes("src/old.ts (lines removed only)"));
+assert.strictEqual(tight.deletionHunks, 2);
+assert(tight.diff.includes("2 hunk(s) that only remove lines are not shown."));
+ctx.diagnostic("over budget, deletion-only hunks rank below added code and are counted");
+
+const hugeAdd = `diff --git a/src/huge.ts b/src/huge.ts\n--- a/src/huge.ts\n+++ b/src/huge.ts\n@@ -1,1 +1,401 @@\n ctx\n${[...Array(400)].map((_, i) => `+added ${"a".repeat(30)} ${i}`).join("\n")}`;
+const cut = compressDiff([hugeAdd, bigRemoval].join("\n"), 4000);
+assert(cut.diff.includes("(src/huge.ts cut at the diff budget)"));
+assert(!cut.diff.includes(`-${"r".repeat(30)} 0`), "no removals after a file cut at the budget");
+assert(cut.diff.includes("Deleted files:\nsrc/old.ts (lines removed only)"), "lists kept after a file cut at the budget");
+assert(cut.diff.includes("1 hunk(s) that only remove lines are not shown."));
+ctx.diagnostic("a file cut at the budget leaves no room for removals");
 
 for (const f of parseDiff(r.diff)) for (const h of f.parts.filter((p) => typeof p === "object")) {
   assert.strictEqual(h.lines.filter((l) => l[0] !== "+").length, h.oldN);

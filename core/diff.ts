@@ -209,34 +209,38 @@ export function compressDiff(diff: string, maxChars: number): CompressedDiff {
   const files = parseDiff(diff).filter((f) => f.parts.length);
   let deletionHunks = 0;
   const deleted: string[] = [];
-  interface Entry { name: string; head: string; blocks: string[]; text: string; added: number; removed: number; }
+  interface Entry { name: string; head: string; blocks: string[]; removals: string[]; text: string; added: number; removed: number; }
   const entries: Entry[] = [];
+  const removedOnly: Entry[] = [];
+  const block = (h: DiffHunk): string => [`@@ -${h.old},${h.oldN} +${h.new},${h.newN} @@${h.heading}`, ...h.lines].join("\n").trimEnd();
   for (const f of files) {
     const name = f.file;
     const hunks = hunksOf(f);
     if (f.parts.some((p) => typeof p === "string" && (p.startsWith("deleted file mode") || p === "+++ /dev/null"))) { deleted.push(name); continue; }
     const kept = hunks.filter((h) => h.lines.some((l) => l[0] === "+"));
-    deletionHunks += hunks.length - kept.length;
+    const removals = hunks.filter((h) => !kept.includes(h)).map(block);
+    deletionHunks += removals.length;
     const head = f.parts.filter((p): p is string => typeof p === "string");
-    if (hunks.length && !kept.length) { deleted.push(`${name} (lines removed only)`); continue; }
-    const blocks = kept.map((h) => [`@@ -${h.old},${h.oldN} +${h.new},${h.newN} @@${h.heading}`, ...h.lines].join("\n").trimEnd());
+    if (hunks.length && !kept.length) { removedOnly.push({ name, head: head.join("\n"), blocks: [], removals, text: "", added: 0, removed: 0 }); continue; }
+    const blocks = kept.map(block);
     const text = [...head, ...blocks].join("\n").trimEnd();
     const added = kept.reduce((n, h) => n + h.lines.filter((l) => l[0] === "+").length, 0);
-    entries.push({ name, head: head.join("\n"), blocks, text, added, removed: kept.reduce((n, h) => n + h.lines.filter((l) => l[0] === "-").length, 0) });
+    entries.push({ name, head: head.join("\n"), blocks, removals, text, added, removed: kept.reduce((n, h) => n + h.lines.filter((l) => l[0] === "-").length, 0) });
   }
   const weight = new Map<string, number>();
   for (const e of entries) if (!NON_CODE_RE.test(e.name) && !GENERATED_RE.test(e.name)) weight.set(extOf(e.name), (weight.get(extOf(e.name)) || 0) + e.added);
   const main = [...weight].sort((a, b) => b[1] - a[1])[0]?.[0];
   const rank = (e: Entry): number => GENERATED_RE.test(e.name) ? 3 : NON_CODE_RE.test(e.name) ? 2 : extOf(e.name) === main ? 0 : 1;
   entries.sort((a, b) => rank(a) - rank(b) || b.text.length - a.text.length);
-  const listRoom = Math.min(Math.floor(maxChars * 0.15), 120 + 60 * (entries.length + deleted.length));
+  const listRoom = Math.min(Math.floor(maxChars * 0.15), 120 + 60 * (entries.length + deleted.length + removedOnly.length));
   const budget = maxChars - listRoom;
   const shown: string[] = [];
   const omitted: Entry[] = [];
   let used = 0;
   const partial: string[] = [];
+  const whole = new Map<Entry, number>();
   for (const e of entries) {
-    if (used + e.text.length + 1 <= budget) { shown.push(e.text); used += e.text.length + 1; continue; }
+    if (used + e.text.length + 1 <= budget) { whole.set(e, shown.length); shown.push(e.text); used += e.text.length + 1; continue; }
     const room = Math.min(budget - used, Math.floor(budget / 2)) - e.head.length - 80;
     let part = "";
     let n = 0;
@@ -245,7 +249,22 @@ export function compressDiff(diff: string, maxChars: number): CompressedDiff {
     const text = `${e.head}${part}\n(${e.blocks.length - n} more hunk(s) in ${e.name} not shown)`;
     shown.push(text); used += text.length + 1; partial.push(e.name);
   }
-  if (!shown.length && omitted.length) { const e = omitted.shift()!; shown.push(`${e.text.slice(0, budget)}\n(${e.name} cut at the diff budget)`); }
+  if (!shown.length && omitted.length) { const e = omitted.shift()!; shown.push(`${e.text.slice(0, budget)}\n(${e.name} cut at the diff budget)`); used = budget; }
+  for (const [e, i] of whole) {
+    for (const b of e.removals) {
+      if (used + b.length + 1 > budget) continue;
+      shown[i] += `\n${b}`; used += b.length + 1; deletionHunks--;
+    }
+  }
+  for (const e of removedOnly) {
+    let text = e.head;
+    for (const b of e.removals) {
+      if (used + text.length + b.length + 2 > budget) continue;
+      text += `\n${b}`; deletionHunks--;
+    }
+    if (text === e.head) { deleted.push(`${e.name} (lines removed only)`); continue; }
+    shown.push(text); used += text.length + 1;
+  }
   let tail = "";
   if (deleted.length) tail += `\n\nDeleted files:\n${deleted.join("\n")}`;
   if (omitted.length) tail += `\n\nAlso changed, not shown (over the diff budget):\n${omitted.map((e) => `${e.name} +${e.added} -${e.removed}`).join("\n")}`;
