@@ -75,16 +75,17 @@ breaks("WebhookDelivery", "InlineReview", "OnlyQueueReviews", "a review outside 
 breaks("WebhookDelivery", "Before410", "RememberedWasRouted", "the webhook handling before #410, which kept the id of a failed routing, is caught");
 breaks("WebhookDelivery", "Before411", "RepeatNeverEnqueued", "the webhook handling before #411, which kept ids in memory only, is caught");
 
-holds("OutboundBreaker", "", "an open breaker admits nothing, one probe runs at a time and frees its slot, starts are spaced and pauses hold");
-holds("OutboundBreaker", "Reopens", "the same when an old call closes the breaker and it opens again while the probe still runs");
+holds("OutboundBreaker", "", "an open breaker admits nothing, one probe runs at a time and frees its slot, starts are spaced, and waiting calls obey a breaker or pause that came meanwhile");
+holds("OutboundBreaker", "Reopens", "the same when old calls end during the cool-down and the probe, and the breaker opens again");
 breaks("OutboundBreaker", "LateOpen", "OpensAtLimit", "a breaker that opens one failure late is caught");
 breaks("OutboundBreaker", "NoFailFast", "OpenAdmitsNothing", "a call let through before the cool-down ends is caught");
 breaks("OutboundBreaker", "ManyProbes", "OneProbe", "a second probe is caught");
 breaks("OutboundBreaker", "StuckProbe", "ProbeSlotIsFreed", "a refused probe that keeps its slot is caught");
 breaks("OutboundBreaker", "ShorterPause", "PauseHolds", "a shorter pause that replaces a longer one is caught");
 breaks("OutboundBreaker", "NoSpacing", "SpacedStarts", "a pause that ignores reserved starts is caught");
-breaks("OutboundBreaker", "FindingSentWhileOpen", "NothingSentWhileOpen", "known: a call that was waiting when the breaker opened is still sent");
-breaks("OutboundBreaker", "FindingSentWhilePaused", "NothingSentWhilePaused", "known: a call that was waiting when a Retry-After came is still sent");
+breaks("OutboundBreaker", "Before408", "NothingSentWhileOpen", "a breaker not checked again after a wait, as before #408, is caught");
+breaks("OutboundBreaker", "Before409", "NothingSentWhilePaused", "a pause not checked again after a wait, as before #409, is caught");
+breaks("OutboundBreaker", "OldResults", "CoolDownHolds", "a call sent before the breaker opened that closes it during the cool-down is caught");
 
 holds("SandboxCleanup", "", "the container and temp tree of every run are removed, the tree last; none runs after an exit and the next start removes what is left");
 holds("SandboxCleanup", "QuickCreate", "an exit leaves no container, without the next start, when Docker creates one within the pause");
