@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { defaultRepo, FORGE_API, FORGE_IDS, FORGES, OWNER_RE, REPO_RE } from "./config.ts";
-import { PB_URL, store } from "./store.net.ts";
+import { store } from "./store.net.ts";
 import { guarded, guardedFetch } from "./outbound.net.ts";
 import { FIX_BRANCH_RE, MERGED_MAX, ownReview } from "./forges.forge.ts";
 import type { ApiOptions, GitFetch, PullRequest, StackedOps } from "./forges.forge.ts";
@@ -459,19 +459,8 @@ export async function repositoryChoices(owner = ""): Promise<string[]> {
       githubOwner,
       githubApp?.owner,
       defaultRepo().split("/")[0],
-      "dharmeshgurnani",
-    ].filter(Boolean));
+    ].filter((o): o is string => !!o && OWNER_RE.test(o) && !isForgeRepo(o)));
 
-    if (PB_URL) {
-      try {
-        const users = await store.users();
-        for (const u of users) {
-          if (u.username && OWNER_RE.test(u.username)) ownersToTry.add(u.username);
-          const namePart = u.name?.trim().split(/\s+/)[0];
-          if (namePart && OWNER_RE.test(namePart)) ownersToTry.add(namePart);
-        }
-      } catch {}
-    }
     for (const o of ownersToTry) {
       for (const ep of ["users", "orgs"]) {
         try {
