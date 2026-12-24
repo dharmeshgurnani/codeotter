@@ -2,7 +2,8 @@
 import { defineConfig } from "@playwright/test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
+import { SERVER, serverEnv } from "./e2e/server.ts";
 
 const port = 4790;
 const home = mkdtempSync(join(tmpdir(), "codeotter-e2e-"));
@@ -14,9 +15,9 @@ export default defineConfig({
   reporter: process.env.CI ? [["list"], ["junit", { outputFile: "test-results/e2e.xml" }]] : "list",
   use: { baseURL: `http://127.0.0.1:${port}`, trace: "retain-on-failure", channel: "chromium" },
   webServer: {
-    command: `node ${resolve(import.meta.dirname, "..", "core", "server.ts")}`,
+    command: `node ${SERVER}`,
     url: `http://127.0.0.1:${port}/healthz`,
     reuseExistingServer: false,
-    env: { CODEOTTER_HOME: home, PB_URL: "", PORT: String(port), REPO: "acme/shop", CODEOTTER_UPDATE_CHECK: "0", GH_TOKEN: "", LLM_API_KEY: "", ANTHROPIC_API_KEY: "", OPENAI_API_KEY: "" },
+    env: serverEnv(home, port),
   },
 });
