@@ -111,7 +111,7 @@ const l = load();
 await l.commentsSince("acme/shop", "2026-10-04T10:00:00.000Z");
 await l.commentsSince("forgejo~acme/shop", "2026-10-04T10:00:00.000Z");
 assert.strictEqual(l.calls[0][2], "repos/acme/shop/issues/comments?since=2026-10-04T10%3A00%3A00.000Z&sort=created&direction=asc&per_page=100&page=1");
-assert.strictEqual(l.calls[1][1], "repos/acme/shop/issues/comments?since=2026-10-04T10%3A00%3A00.000Z&limit=50");
+assert.strictEqual(l.calls[1][1], "repos/acme/shop/issues/comments?since=2026-10-04T10%3A00%3A00.000Z&limit=50&page=1");
 ctx.diagnostic("comments listed since the last poll");
 
 const edited = Array.from({ length: 100 }, (_, i) => ({ id: i + 1, body: "🦦 CodeOtter scores", created_at: "2026-10-01T00:00:00Z" }));

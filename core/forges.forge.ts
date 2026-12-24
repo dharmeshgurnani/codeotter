@@ -493,7 +493,7 @@ function gitea(id: string, f: AuthedConfig): Forge {
     },
     singleLineSuggestions: true,
     setBody: (repo, n, body) => api(`${r(repo)}/pulls/${n}`, { method: "PATCH", body: { body } }),
-    commentsSince: async (repo, since) => (await api<GiteaComment[] | null>(`${r(repo)}/issues/comments?since=${enc(since)}&limit=50`) || []).map(toComment),
+    commentsSince: async (repo, since) => (await list<GiteaComment>(`${r(repo)}/issues/comments?since=${enc(since)}`)).map(toComment),
     async trusted(repo, c) {
       const login = String(c.user?.login || "");
       if (!/^[\w][\w.-]*$/.test(login)) return false;
@@ -733,10 +733,10 @@ function bitbucket(id: string, f: AuthedConfig): Forge {
     },
     async commentsSince(repo, since) {
       const q = enc(`state="OPEN" AND updated_on>${new Date(since).toISOString()}`);
-      const prs = await list<BbPull>(`${r(repo)}/pullrequests?q=${q}&sort=-updated_on`, 30);
+      const prs = await list<BbPull>(`${r(repo)}/pullrequests?q=${q}&sort=-updated_on`, Infinity);
       const out: ForgeComment[] = [];
       for (const p of prs) {
-        const cs = await list<BbComment>(`${r(repo)}/pullrequests/${p.id}/comments?q=${enc(`created_on>${new Date(since).toISOString()}`)}`, 200);
+        const cs = await list<BbComment>(`${r(repo)}/pullrequests/${p.id}/comments?q=${enc(`created_on>${new Date(since).toISOString()}`)}`, Infinity);
         out.push(...cs.filter((c) => !c.deleted).map((c) => toComment(c, p.id)));
       }
       return out;
@@ -1029,7 +1029,7 @@ function bitbucketdc(id: string, f: AuthedConfig): Forge {
     },
     async commentsSince(repo, since) {
       const t = Date.parse(since);
-      const prs = (await list<DcPull>(`${r(repo)}/pull-requests?state=OPEN&order=NEWEST`, 1000)).filter((p) => Number(p.updatedDate) > t);
+      const prs = (await list<DcPull>(`${r(repo)}/pull-requests?state=OPEN&order=NEWEST`, Infinity)).filter((p) => Number(p.updatedDate) > t);
       const out: ForgeComment[] = [];
       for (const p of prs) out.push(...(await comments(repo, p.id)).filter((c) => Date.parse(c.created_at) > t));
       return out;
@@ -1392,7 +1392,12 @@ function azure(id: string, f: AuthedConfig): Forge {
     },
     async commentsSince(repo, since) {
       const t = Date.parse(since);
-      const prs = (await api<AzList<AzPull> | null>(`${g(repo)}/pullrequests?searchCriteria.status=active&$top=200`))?.value || [];
+      const prs: AzPull[] = [];
+      for (let skip = 0; ; skip += 100) {
+        const rows = (await api<AzList<AzPull> | null>(`${g(repo)}/pullrequests?searchCriteria.status=active&$top=100&$skip=${skip}`))?.value || [];
+        prs.push(...rows);
+        if (rows.length < 100) break;
+      }
       const out: ForgeComment[] = [];
       for (const p of prs) {
         for (const th of await threads(repo, p.pullRequestId)) {
@@ -1687,7 +1692,7 @@ function gitlab(id: string, f: AuthedConfig): Forge {
     setBody: (repo, n, body) => api(`${p(repo)}/merge_requests/${n}`, { method: "PUT", body: { description: body } }),
     async commentsSince(repo, since) {
       const t = Date.parse(since);
-      const mrs = await list<GlMr>(`${p(repo)}/merge_requests?state=opened&updated_after=${enc(new Date(t).toISOString())}&order_by=updated_at`, 30);
+      const mrs = await list<GlMr>(`${p(repo)}/merge_requests?state=opened&updated_after=${enc(new Date(t).toISOString())}&order_by=updated_at`, Infinity);
       const out: ForgeComment[] = [];
       for (const m of mrs) out.push(...(await notes(repo, m.iid)).filter((c) => Date.parse(glDate(c.created_at)) > t).map((c) => toComment(c, m.iid)));
       return out;

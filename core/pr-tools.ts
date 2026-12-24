@@ -238,11 +238,10 @@ export async function commenterTrusted(repo: string, c: PrComment): Promise<bool
   if (!isForgeRepo(repo)) return ["OWNER", "MEMBER", "COLLABORATOR"].includes(c.author_association || "");
   return forgeOf(repo).trusted(repo, c as ForgeComment);
 }
-const COMMENT_PAGES = 10;
 async function commentsSince(repo: string, since: string): Promise<PrComment[]> {
   if (isForgeRepo(repo)) return forgeOf(repo).commentsSince(repo, since);
   const out: PrComment[] = [];
-  for (let page = 1; page <= COMMENT_PAGES; page++) {
+  for (let page = 1; ; page++) {
     const rows: unknown = JSON.parse(await ghAsync("api", `repos/${repo}/issues/comments?since=${encodeURIComponent(since)}&sort=created&direction=asc&per_page=100&page=${page}`));
     const batch = Array.isArray(rows) ? (rows as PrComment[]) : [];
     out.push(...batch);
