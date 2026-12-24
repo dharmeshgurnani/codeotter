@@ -6,7 +6,8 @@ CONSTANTS
   Steps, ChildrenSurvive,
   SlowCreate,      \* the daemon may need longer than the pause at exit to create a container
   RemoveOnKill, RemoveTwice, AwaitRemovals, KeepName,
-  CleanOnExit, KillClients, RemoveTwiceOnExit, SweepAtStart
+  CleanOnExit, KillClients, RemoveTwiceOnExit, SweepAtStart, SweepTreesAtStart,
+  Crashes          \* CodeOtter may be killed with no exit handler
 
 VARIABLES pc, step, live, client, container, removal, tree, process
 
@@ -22,7 +23,7 @@ TypeOK ==
   /\ container \in {"none", "creating", "created", "running", "gone"}
   /\ removal \in {"none", "first", "pause", "done"}
   /\ tree \in BOOLEAN
-  /\ process \in {"up", "exiting", "pause", "cleaned", "exited", "restarted"}
+  /\ process \in {"up", "exiting", "pause", "cleaned", "exited", "crashed", "restarted"}
 
 Init ==
   /\ pc = "idle" /\ step = 0 /\ live = FALSE /\ client = "none" /\ container = "none"
@@ -143,17 +144,24 @@ ExitRemovesTree ==
   /\ tree' = IF CleanOnExit THEN FALSE ELSE tree
   /\ UNCHANGED <<pc, step, live, client, container, removal>>
 
-\* CodeOtter starts again and sweepSandboxes() removes what carries its owner label. Assumed: every create is over by then.
+\* SIGKILL or out of memory: no exit handler runs, the docker client and daemon go on.
+Crash ==
+  /\ Crashes /\ Up
+  /\ process' = "crashed"
+  /\ UNCHANGED <<pc, step, live, client, container, removal, tree>>
+
+\* CodeOtter starts again and sweepSandboxes() removes the containers that carry its owner label, then the trees named after it. Assumed: every create is over by then.
 Restart ==
-  /\ process = "exited" /\ container # "creating"
+  /\ process \in {"exited", "crashed"} /\ container # "creating"
   /\ process' = "restarted"
   /\ container' = IF SweepAtStart THEN Removed ELSE container
-  /\ UNCHANGED <<pc, step, live, client, removal, tree>>
+  /\ tree' = IF SweepTreesAtStart THEN FALSE ELSE tree
+  /\ UNCHANGED <<pc, step, live, client, removal>>
 
 Next ==
   \/ MakeTree \/ Checkout \/ StartStep \/ SkipStep \/ StepEnds \/ Kill
   \/ ClientCreates \/ DaemonCreates \/ ClientStarts \/ CommandEnds
-  \/ FirstRemove \/ SecondRemove \/ RemoveTree \/ Exit \/ ExitRemoves \/ ExitRemovesAgain \/ ExitRemovesTree \/ Restart
+  \/ FirstRemove \/ SecondRemove \/ RemoveTree \/ Exit \/ Crash \/ ExitRemoves \/ ExitRemovesAgain \/ ExitRemovesTree \/ Restart
 
 Fairness ==
   /\ WF_vars(Checkout) /\ WF_vars(StartStep \/ SkipStep) /\ WF_vars(Kill)
@@ -170,7 +178,7 @@ TreeOutlivesContainer == Up /\ ~tree => NoContainer
 NoneRunsAfterExit == Exited => container # "running"
 \* Holds without the next start only while a create is quicker than the pause (SlowCreate = FALSE).
 NoneLeftAfterExit == Exited => NoContainer
-NoneLeftAfterRestart == process = "restarted" => NoContainer
+NoneLeftAfterRestart == process = "restarted" => NoContainer /\ ~tree
 ContainerIsRemoved == <>[]NoContainer
 TreeIsRemoved == <>[](~tree)
 ====

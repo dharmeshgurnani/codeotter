@@ -6,6 +6,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, lstatSync, readdirSync, 
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { IS_SERVER } from "./config.ts";
+import { escapeRegExp } from "./regexp.ts";
 import { store } from "./store.net.ts";
 import { askModel, askSystemOne } from "./models.ts";
 import type { LlmConfig, S1Config, S1Questions } from "./models.ts";
@@ -247,7 +248,8 @@ export function stopSandboxes(): void {
   trees.clear();
 }
 process.on("exit", stopSandboxes);
-/** Removes containers that an earlier process of this installation left behind. */
+const TREE_PREFIX = "codeotter-sandbox-";
+/** Removes containers, then checkout trees, that an earlier process of this installation left behind. */
 export async function sweepSandboxes(): Promise<void> {
   if (containerSetup()) return;
   const owner = await sandboxOwner();
@@ -260,13 +262,31 @@ export async function sweepSandboxes(): Promise<void> {
   try {
     listed = await docker(["ps", "-a", "--filter", "label=codeotter.sandbox=1", "--filter", `label=codeotter.owner=${owner}`, "--format", "{{.Names}}"]);
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === "ENOENT") return;
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return sweepTrees(owner);
     throw e;
   }
   const names = lines(listed).filter((n) => /^codeotter-sbx-[0-9a-f]+$/.test(n) && !live.has(n));
-  if (!names.length) return;
-  await docker(["rm", "-f", ...names]);
-  console.log(`[sandbox] removed ${names.length} container(s) left by an earlier run`);
+  if (names.length) {
+    await docker(["rm", "-f", ...names]);
+    console.log(`[sandbox] removed ${names.length} container(s) left by an earlier run`);
+  }
+  sweepTrees(owner);
+}
+function sweepTrees(owner: string): void {
+  const own = new RegExp(`^${escapeRegExp(TREE_PREFIX + owner)}-[A-Za-z0-9]{6}$`);
+  let entries: string[];
+  try { entries = readdirSync(SANDBOX_ROOT).filter((d) => own.test(d)); } catch { return; }
+  let removed = 0;
+  for (const d of entries) {
+    const path = join(SANDBOX_ROOT, d);
+    if (trees.has(path)) continue;
+    try {
+      if (!lstatSync(path).isDirectory()) continue;
+      rmSync(path, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+      removed++;
+    } catch (e) { console.warn(`[sandbox] could not remove ${path}: ${e instanceof Error ? e.message : e}`); }
+  }
+  if (removed) console.log(`[sandbox] removed ${removed} tree(s) left by an earlier run`);
 }
 
 export interface FetchSource { url: string; header: string; ref: string; }
@@ -393,7 +413,8 @@ export async function runSandbox({ settings: s, sha, source, files, llm = null, 
       if (!pick.targets.length) return done("skipped", "The model picked no test target for this change");
     }
     if (signal?.aborted) return done("error", "Cancelled");
-    base = mkdtempSync(join(SANDBOX_ROOT, "codeotter-sandbox-"));
+    const owner = await sandboxOwner();
+    base = mkdtempSync(join(SANDBOX_ROOT, `${TREE_PREFIX}${owner}-`));
     trees.add(base);
     const home = join(base, "home");
     const dir = join(base, "work");
@@ -410,7 +431,6 @@ export async function runSandbox({ settings: s, sha, source, files, llm = null, 
       ...(s.setup ? [{ step: "setup" as const, script: s.setup, args: [], network: s.setupNetwork }] : []),
       { step: "test", script: s.test, args: run.targets, network: false },
     ];
-    const owner = await sandboxOwner();
     let output = "";
     for (const st of steps) {
       if (left() <= 0) { run.output = output.slice(-OUTPUT_KEEP); return done("timeout", `No result within ${s.timeoutSec} s`); }
