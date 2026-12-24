@@ -14,7 +14,7 @@ import { blastRadius } from "./diff.ts";
 import { reviewConfig } from "./context.ts";
 import { judge, scoreWithSystemOne } from "./engines.ts";
 import { startOrPollReview, withoutTranscript } from "./review.ts";
-import { redeliverGitHubFailures, syncForwarders } from "./queue.ts";
+import { loadDeliveries, redeliverGitHubFailures, syncForwarders } from "./queue.ts";
 import { repoOf } from "./views.ts";
 import { AZURE_ORG_RE } from "./settings-pages.ts";
 import { checkRepoScope } from "./access.ts";
@@ -144,6 +144,7 @@ export async function repositoryDiff(repo: string, pr: string) {
 
 if (IS_SERVER) {
   await initializeCore();
+  await loadDeliveries().catch((e) => console.warn(`[webhook] saved delivery ids: ${e.message}`));
   listen(Number(PORT), async () => {
     console.log(`CodeOtter on http://localhost:${PORT} (repo ${REPO || "none"}, model ${(await llmConfig()).model}, store ${PB_URL ? `PocketBase ${PB_URL}` : "scores/"})`);
     syncForwarders().catch((e) => console.warn(`[forwarder] ${e.message}`));

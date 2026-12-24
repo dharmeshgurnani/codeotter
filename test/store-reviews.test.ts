@@ -17,6 +17,7 @@ test("stored reviews: full listing, light guard queries, one-time file import", 
   const settings: Record<string, unknown> = {};
   const rows = [{ id: "r1", url: "https://git.example.com/acme/api/pulls/2", repo: "gitea~acme/api" }];
   const reviewGets: URL[] = [];
+  let deliveries: { id: string; at: string; key: string }[] = [];
   const realFetch = globalThis.fetch;
   globalThis.fetch = async (input, init = {}) => {
     const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
@@ -38,6 +39,15 @@ test("stored reviews: full listing, light guard queries, one-time file import", 
       const page = Number(url.searchParams.get("page") || 1);
       return ok({ items: Array.from({ length: 500 }, (_, i) => ({ data: record(`https://github.com/acme/api/pull/${(page - 1) * 500 + i + 1}`, "2026-01-01T00:00:00Z") })), totalPages: TOTAL / 500 });
     }
+    if (p.startsWith("/api/collections/deliveries/records")) {
+      if (method === "POST") { deliveries.push({ id: `d${deliveries.length}`, ...(JSON.parse(String(init.body)) as { at: string; key: string }) }); return ok({}); }
+      if (method === "DELETE") { deliveries = deliveries.filter((d) => d.id !== p.split("/").at(-1)); return new Response(null, { status: 204 }); }
+      const [, op, at] = /^at(>=|<)"([^"]+)"$/.exec(filter) || [];
+      const hits = deliveries.filter((d) => !op || (op === "<" ? d.at < at : d.at >= at)).sort((a, b) => a.at.localeCompare(b.at));
+      const per = Number(url.searchParams.get("perPage"));
+      const page = Number(url.searchParams.get("page") || 1);
+      return ok({ items: hits.slice((page - 1) * per, page * per), totalItems: hits.length, totalPages: Math.ceil(hits.length / per) });
+    }
     if (p === "/api/collections/users/records") {
       const page = Number(url.searchParams.get("page") || 1);
       const per = Number(url.searchParams.get("perPage") || 30);
@@ -48,7 +58,7 @@ test("stored reviews: full listing, light guard queries, one-time file import", 
   };
   ctx.after(() => { globalThis.fetch = realFetch; rmSync(home, { recursive: true, force: true }); });
 
-  const { store } = await import("../core/store.net.ts");
+  const { deliveryStore, store } = await import("../core/store.net.ts");
   await store.init();
   assert.equal(settings.fileReviewsImported, true);
   const lookups = () => reviewGets.filter((u) => (u.searchParams.get("filter") || "").startsWith("url=")).length;
@@ -57,6 +67,13 @@ test("stored reviews: full listing, light guard queries, one-time file import", 
   await store.init();
   assert.equal(lookups(), first, "a second start does not re-check file-store reviews");
   ctx.diagnostic("file-store reviews are imported once");
+
+  const second = (n: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, n)).toISOString();
+  for (let n = 0; n < 620; n++) await deliveryStore.add({ at: second(n), key: `github:${n}` });
+  assert.equal((await deliveryStore.since(second(10))).length, 610, "delivery ids are read past the first page");
+  assert.equal(await deliveryStore.trim(600, second(5)), 20, "five too old, fifteen above the limit");
+  assert.equal((await deliveryStore.since(second(0)))[0].key, "github:20", "the oldest ids go first");
+  ctx.diagnostic("delivery ids: every page read, trimmed by age and count");
 
   reviewGets.length = 0;
   assert.equal((await store.all()).length, TOTAL, "every page is read, past 40 pages");

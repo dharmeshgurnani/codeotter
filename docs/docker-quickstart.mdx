@@ -187,7 +187,11 @@ Git servers tell CodeOtter about new and changed pull requests with webhooks sen
 
 `APP_URL` is the address your git server can reach. It defaults to `http://localhost:4747` (your `PORT`), and on Render and Railway it defaults to the service's own address. A git server on another machine cannot deliver webhooks to a localhost address. `bin/install.sh` writes `APP_URL=https://<your CODEOTTER_DOMAIN>` when you pass a domain and `http://<server address>:4747` otherwise. The sign-in callback of every provider is `<APP_URL>/auth/callback`.
 
-A delivery is only a nudge: CodeOtter reads the pull request again from the git server. A catch-up poll covers a missed delivery, every 2 minutes for a provider without a recent delivery and every 15 minutes once its webhook is healthy. A provider's dialog under **Settings → System → Git providers** shows its **Last delivery**.
+A delivery is only a nudge: CodeOtter reads the pull request again from the git server. A catch-up poll covers a missed delivery, every 2 minutes for a provider without a recent delivery and every 15 minutes once its webhook is healthy.
+
+A delivery sent again with the same id is ignored, also after a restart: CodeOtter keeps the ids of the last three days, at most 20,000, in the PocketBase `deliveries` collection, or in `deliveries.jsonl` in file-storage mode. An id is saved once the delivery has been handled. If handling fails, for example because PocketBase is unreachable, the log says so and you can redeliver it from the git server.
+
+A provider's dialog under **Settings → System → Git providers** shows its **Last delivery**.
 
 ## Updates and rollback
 
