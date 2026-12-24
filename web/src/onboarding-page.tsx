@@ -1,13 +1,11 @@
 import { useEffect, useState } from "react";
 import { Check, Plus, RotateCw, Search, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Badge, CellView, DataTable } from "@/components/data-table";
+import { CellView, DataTable } from "@/components/data-table";
 import { InfoTip } from "@/components/info-tip";
 import { FormSkeleton, TableSkeleton } from "@/components/skeletons";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { DitherCanvas } from "@/components/dither-canvas";
 import { toast } from "sonner";
-import { GitHubMark, ForgejoMark, GiteaMark, BitbucketMark, AzureDevOpsMark, GitLabMark } from "./login-page";
 import { FORGE_LABELS } from "./types";
 import { storageSet } from "@/lib/storage";
 
@@ -385,129 +383,19 @@ export function OnboardingPage({
                 Select where your onboarded repositories and developer identities live. If you use multiple forges, you can easily connect and configure the rest later in Admin &rarr; OAuth.
               </p>
 
-              <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-3">
-                {[
-                  {
-                    id: "github" as const,
-                    label: "GitHub",
-                    badge: "Cloud / Enterprise",
-                    hint: "Cloud or GitHub Enterprise with 1-click automated App creation",
-                    icon: (
-                      <div className="flex size-7 items-center justify-center rounded-md bg-neutral-900 text-white p-1">
-                        <GitHubMark />
-                      </div>
-                    ),
-                  },
-                  {
-                    id: "gitlab" as const,
-                    label: "GitLab",
-                    badge: "Cloud / Self-Managed",
-                    hint: "gitlab.com or a self-managed instance with an access token, GitLab sign-in",
-                    icon: (
-                      <div className="flex size-7 items-center justify-center rounded-md bg-[#FC6D26] text-white p-1">
-                        <GitLabMark />
-                      </div>
-                    ),
-                  },
-                  {
-                    id: "forgejo" as const,
-                    label: "Forgejo",
-                    badge: "Self-Hosted",
-                    hint: "Self-hosted community forge with REST API & OAuth integration",
-                    icon: (
-                      <div className="flex size-7 items-center justify-center rounded-md bg-[#FF5B00] text-white p-1">
-                        <ForgejoMark />
-                      </div>
-                    ),
-                  },
-                  {
-                    id: "gitea" as const,
-                    label: "Gitea",
-                    badge: "Self-Hosted",
-                    hint: "Self-hosted lightweight Git server with PKCE OAuth sign-in",
-                    icon: (
-                      <div className="flex size-7 items-center justify-center rounded-md bg-[#609926] text-white p-1">
-                        <GiteaMark />
-                      </div>
-                    ),
-                  },
-                  {
-                    id: "bitbucket" as const,
-                    label: "Bitbucket",
-                    badge: "Cloud",
-                    hint: "bitbucket.org with an API or access token, Bitbucket sign-in",
-                    icon: (
-                      <div className="flex size-7 items-center justify-center rounded-md bg-[#0052CC] text-white p-1">
-                        <BitbucketMark />
-                      </div>
-                    ),
-                  },
-                  {
-                    id: "bitbucketdc" as const,
-                    label: "Bitbucket Data Center",
-                    badge: "Self-Hosted",
-                    hint: "Self-hosted Bitbucket with an HTTP access token",
-                    icon: (
-                      <div className="flex size-7 items-center justify-center rounded-md bg-[#0052CC] text-white p-1">
-                        <BitbucketMark />
-                      </div>
-                    ),
-                  },
-                  {
-                    id: "azure" as const,
-                    label: "Azure DevOps",
-                    badge: "Cloud",
-                    hint: "dev.azure.com with a personal access token, Microsoft Entra sign-in",
-                    icon: (
-                      <div className="flex size-7 items-center justify-center rounded-md bg-[#0078D4] text-white p-1">
-                        <AzureDevOpsMark />
-                      </div>
-                    ),
-                  },
-                ].map((p) => {
-                  const isSelected = provider === p.id;
-                  return (
-                    <div
-                      key={p.id}
-                      onClick={() => {
-                        setProvider(p.id);
-                        setTestResult(null);
-                      }}
-                      className={`flex flex-col rounded-xl border transition-all cursor-pointer select-none ${
-                        isSelected
-                          ? "border-neutral-900 bg-neutral-100 ring-1 ring-neutral-900 shadow-xs"
-                          : "border-neutral-200/90 bg-neutral-50 hover:border-neutral-300 shadow-[0_1px_2px_rgba(0,0,0,0.03)]"
-                      }`}
-                    >
-                      <div className="flex items-center justify-between px-4 pt-3 pb-2.5">
-                        <div className="flex items-center gap-2.5">
-                          {p.icon}
-                          <span className="text-[15px] font-semibold text-neutral-900">{p.label}</span>
-                        </div>
-                        <Badge>
-                          {p.badge}
-                        </Badge>
-                      </div>
-                      <div className="mx-1.5 mb-1.5 flex flex-1 flex-col rounded-lg border border-neutral-200 bg-white p-3.5">
-                        <div className="text-xs text-neutral-600 leading-relaxed min-h-[36px]">{p.hint}</div>
-                        <div className="mt-3 flex items-center justify-between border-t border-neutral-100 pt-2.5">
-                          <span className="text-[11px] font-medium text-neutral-500">
-                            {isSelected ? "Active Provider" : "Click to select"}
-                          </span>
-                          <div
-                            className={`flex size-4 items-center justify-center rounded-full border transition-colors ${
-                              isSelected
-                                ? "border-neutral-900 bg-neutral-900 text-white"
-                                : "border-neutral-300 bg-white"
-                            }`}
-                          >
-                            {isSelected && <div className="size-1.5 rounded-full bg-white" />}
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
+              <div className="mt-6">
+                <label htmlFor="onboarding-provider" className="block text-xs font-medium text-neutral-700">Provider</label>
+                <select
+                  id="onboarding-provider"
+                  value={provider}
+                  onChange={(e) => setProvider(e.target.value as ProviderId)}
+                  className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900"
+                >
+                  <option value="github">GitHub</option>
+                  {(["gitlab", "forgejo", "gitea", "bitbucket", "bitbucketdc", "azure"] as const).map((id) => (
+                    <option key={id} value={id}>{FORGE_LABELS[id]}</option>
+                  ))}
+                </select>
               </div>
 
               <div className="mt-6 rounded-xl border border-neutral-200 bg-neutral-50/50 p-5">
@@ -756,173 +644,42 @@ export function OnboardingPage({
               {modelMode === "local" ? (
                 <div className="mt-5 space-y-6">
                   <div>
-                    <div className="mb-2">
-                      <label className="block text-xs font-semibold text-neutral-900">
-                        System 1 Model
-                      </label>
-                      <p className="mt-0.5 text-xs text-neutral-600">
-                        Evaluates calibrated 0–100 scores (Quality, Blast Radius, Risk, Tests) and deterministic pre-merge safety gates.
-                      </p>
-                    </div>
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                      {[
-                        {
-                          id: "kev",
-                          name: "Kev 0.8B (S1)",
-                          maker: "Jared Palmer",
-                          icon: "https://cdn-avatars.huggingface.co/v1/production/uploads/6215ca5692c0ecfba9186921/hrRM50-6XcdWgg2AKpENG.jpeg",
-                          size: "828 MB",
-                          speed: "High Precision",
-                          desc: "Qwen3.5-0.8B decision model. Deeper nuance for complex pull requests.",
-                        },
-{
-                          id: "laya",
-                          name: "Laya typed-decisions",
-                          maker: "Convai Innovations",
-                          icon: "https://cdn-avatars.huggingface.co/v1/production/uploads/1596903074565-noauth.jpeg",
-                          size: "455 MB",
-                          speed: "Instant CPU / GPU",
-                          desc: "421M encoder. Deterministic rubric scoring, safety gates & blast radius evaluation.",
-                        },
-                                              ].map((m) => {
-                        const isSelected = localS1 === m.id;
-                        return (
-                          <div
-                            key={m.id}
-                            onClick={() => setLocalS1(m.id)}
-                            className={`flex flex-col rounded-xl border transition-all cursor-pointer select-none ${
-                              isSelected
-                                ? "border-neutral-900 bg-neutral-100 ring-1 ring-neutral-900 shadow-xs"
-                                : "border-neutral-200/90 bg-neutral-50 hover:border-neutral-300 shadow-[0_1px_2px_rgba(0,0,0,0.03)]"
-                            }`}
-                          >
-                            <div className="flex items-center justify-between px-4 pt-3 pb-2.5">
-                              <div className="flex items-center gap-2.5">
-                                <Avatar className="size-6 shrink-0 rounded-md border border-neutral-200 bg-white">
-                                  <AvatarImage src={m.icon} alt={m.maker} className="object-cover" />
-                                  <AvatarFallback className="rounded-md text-[10px] font-semibold">{m.name.slice(0, 2)}</AvatarFallback>
-                                </Avatar>
-                                <div>
-                                  <span className="text-sm font-semibold text-neutral-900">{m.name}</span>
-                                  {(() => { const info = status?.localModels?.s1.find((x) => x.id === m.id)?.info; return info ? <span className="ml-1.5"><InfoTip text={info} /></span> : null; })()}
-                                  <span className="block text-[11px] text-neutral-500">{m.maker}</span>
-                                </div>
-                              </div>
-                              <div className="flex flex-col items-end">
-                                <Badge>
-                                  {m.size}
-                                </Badge>
-                              </div>
-                            </div>
-                            <div className="mx-1.5 mb-1.5 flex flex-1 flex-col rounded-lg border border-neutral-200 bg-white p-3.5">
-                              <div className="text-xs text-neutral-600 leading-relaxed min-h-[32px]">{m.desc}</div>
-                              <div className="mt-3 flex items-center justify-between border-t border-neutral-100 pt-2.5">
-                                <span className="text-[11px] font-medium text-neutral-500">{m.speed}</span>
-                                <div
-                                  className={`flex size-4 items-center justify-center rounded-full border transition-colors ${
-                                    isSelected
-                                      ? "border-neutral-900 bg-neutral-900 text-white"
-                                      : "border-neutral-300 bg-white"
-                                  }`}
-                                >
-                                  {isSelected && <div className="size-1.5 rounded-full bg-white" />}
-                                </div>
-                              </div>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
+                    <label htmlFor="onboarding-local-s1" className="block text-xs font-semibold text-neutral-900">
+                      System 1 Model
+                      {(() => { const info = status?.localModels.s1.find((m) => m.id === localS1)?.info; return info ? <span className="ml-1.5"><InfoTip text={info} /></span> : null; })()}
+                    </label>
+                    <p className="mt-0.5 text-xs text-neutral-600">
+                      Evaluates calibrated 0–100 scores (Quality, Blast Radius, Risk, Tests) and deterministic pre-merge safety gates.
+                    </p>
+                    <select
+                      id="onboarding-local-s1"
+                      value={localS1}
+                      onChange={(e) => setLocalS1(e.target.value)}
+                      className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900"
+                    >
+                      {status?.localModels.s1.map((m) => (
+                        <option key={m.id} value={m.id}>{m.label} · {m.sizeMB} MB</option>
+                      ))}
+                    </select>
                   </div>
 
                   <div>
-                    <div className="mb-2">
-                      <label className="block text-xs font-semibold text-neutral-900">
-                        Language Model (LLM)
-                      </label>
-                      <p className="mt-0.5 text-xs text-neutral-600">
-                        Writes executive summary, file cohort walkthroughs, and line-anchored actionable comments with committable fixes.
-                      </p>
-                    </div>
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                      {[
-                        {
-                          id: "codereviewer",
-                          name: "CodeReviewer",
-                          maker: "Microsoft Research",
-                          icon: "https://cdn-avatars.huggingface.co/v1/production/uploads/1583646260758-5e64858c87403103f9f1055d.png",
-                          size: "895 MB",
-                          role: "Diff comments & fixes",
-                          desc: "Pre-trained code review model. Writes inline hunk comments and fixes.",
-                        },
-                        {
-                          id: "qwen-coder-1.5b",
-                          name: "Qwen2.5-Coder 1.5B",
-                          maker: "Alibaba Qwen",
-                          icon: "https://cdn-avatars.huggingface.co/v1/production/uploads/6215ca5692c0ecfba9186921/hrRM50-6XcdWgg2AKpENG.jpeg",
-                          size: "1.1 GB",
-                          role: "Fast laptop model",
-                          desc: "Lightweight, fast PR summary and file walkthrough comments.",
-                        },
-                        {
-                          id: "qwen-coder-7b",
-                          name: "Qwen2.5-Coder 7B",
-                          maker: "Alibaba Qwen",
-                          icon: "https://cdn-avatars.huggingface.co/v1/production/uploads/6215ca5692c0ecfba9186921/hrRM50-6XcdWgg2AKpENG.jpeg",
-                          size: "4.7 GB",
-                          role: "Full staff reviewer",
-                          desc: "Comprehensive code critique with committable inline suggestions.",
-                        },
-                      ].map((m) => {
-                        const isSelected = localLlm === m.id;
-                        return (
-                          <div
-                            key={m.id}
-                            onClick={() => setLocalLlm(m.id)}
-                            className={`flex flex-col rounded-xl border transition-all cursor-pointer select-none ${
-                              isSelected
-                                ? "border-neutral-900 bg-neutral-100 ring-1 ring-neutral-900 shadow-xs"
-                                : "border-neutral-200/90 bg-neutral-50 hover:border-neutral-300 shadow-[0_1px_2px_rgba(0,0,0,0.03)]"
-                            }`}
-                          >
-                            <div className="flex items-center justify-between px-4 pt-3 pb-2.5">
-                              <div className="flex items-center gap-2.5">
-                                <Avatar className="size-6 shrink-0 rounded-md border border-neutral-200 bg-white">
-                                  <AvatarImage src={m.icon} alt={m.maker} className="object-cover" />
-                                  <AvatarFallback className="rounded-md text-[10px] font-semibold">{m.name.slice(0, 2)}</AvatarFallback>
-                                </Avatar>
-                                <div>
-                                  <div className="flex items-center gap-1.5">
-                                    <span className="text-sm font-semibold text-neutral-900">{m.name}</span>
-                                  </div>
-                                  <span className="block text-[11px] text-neutral-500">{m.maker}</span>
-                                </div>
-                              </div>
-                              <div className="flex flex-col items-end">
-                                <Badge>
-                                  {m.size}
-                                </Badge>
-                              </div>
-                            </div>
-                            <div className="mx-1.5 mb-1.5 flex flex-1 flex-col rounded-lg border border-neutral-200 bg-white p-3.5">
-                              <div className="text-xs text-neutral-600 leading-relaxed min-h-[32px]">{m.desc}</div>
-                              <div className="mt-3 flex items-center justify-between border-t border-neutral-100 pt-2.5">
-                                <span className="text-[11px] font-medium text-neutral-500">{m.role}</span>
-                                <div
-                                  className={`flex size-4 items-center justify-center rounded-full border transition-colors ${
-                                    isSelected
-                                      ? "border-neutral-900 bg-neutral-900 text-white"
-                                      : "border-neutral-300 bg-white"
-                                  }`}
-                                >
-                                  {isSelected && <div className="size-1.5 rounded-full bg-white" />}
-                                </div>
-                              </div>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
+                    <label htmlFor="onboarding-local-llm" className="block text-xs font-semibold text-neutral-900">
+                      Language Model (LLM)
+                    </label>
+                    <p className="mt-0.5 text-xs text-neutral-600">
+                      Writes executive summary, file cohort walkthroughs, and line-anchored actionable comments with committable fixes.
+                    </p>
+                    <select
+                      id="onboarding-local-llm"
+                      value={localLlm}
+                      onChange={(e) => setLocalLlm(e.target.value)}
+                      className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900"
+                    >
+                      {status?.localModels.llm.map((m) => (
+                        <option key={m.id} value={m.id}>{m.label} · {m.sizeMB} MB</option>
+                      ))}
+                    </select>
                   </div>
                 </div>
               ) : (
