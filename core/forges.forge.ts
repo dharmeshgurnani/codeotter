@@ -1,5 +1,6 @@
 // Git server adapters for everything except GitHub.
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { diffStats } from "./diff-parse.ts";
 import { guardedFetch } from "./outbound.net.ts";
 
 export type ForgeKind = "gitea" | "bitbucket" | "bitbucketdc" | "azure" | "gitlab";
@@ -330,18 +331,6 @@ export function contextOldLines(diff: string): Map<number, number> {
     else if (l.startsWith(" ")) out.set(b++, a++);
   }
   return out;
-}
-export function diffStats(diff: string): PrFile[] {
-  const files = new Map<string, PrFile>();
-  let cur: PrFile | null = null;
-  for (const l of String(diff).split("\n")) {
-    const m = l.match(/^diff --git a\/(.+?) b\/(.+)$/);
-    if (m) { cur = { path: m[2], additions: 0, deletions: 0 }; files.set(cur.path, cur); continue; }
-    if (!cur || l.startsWith("+++") || l.startsWith("---")) continue;
-    if (l.startsWith("+")) cur.additions++;
-    else if (l.startsWith("-")) cur.deletions++;
-  }
-  return [...files.values()];
 }
 const isBinary = (buf: Buffer) => buf.subarray(0, 8000).includes(0);
 

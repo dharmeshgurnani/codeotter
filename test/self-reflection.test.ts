@@ -8,7 +8,7 @@ test("self-check", async (ctx) => {
 type AskModel = (prompt: string, cfg: { temperature?: number }) => Promise<string>;
 type Finding = { severity: string; file: string; line?: number; title: string; detail: string; suggestion?: string; confidence?: number };
 type ReflectFindings = (pr: object, diff: string, c: object, r: object, findings: Finding[]) => Promise<Finding[]>;
-const load = (askModel: AskModel): ReflectFindings => new Function("askModel", `${serverBlocks("dynamic-context", "diff-compression", "reflect")}; return reflectFindings;`)(askModel);
+const load = (askModel: AskModel): ReflectFindings => new Function("askModel", `${serverBlocks("diff-parse", "dynamic-context", "diff-compression", "reflect")}; return reflectFindings;`)(askModel);
 
 const pr = { number: 7, title: "Fix totals" };
 const diff = "diff --git a/a.js b/a.js\n--- a/a.js\n+++ b/a.js\n@@ -1,2 +1,2 @@\n ctx\n-a\n+b";

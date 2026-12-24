@@ -4,10 +4,10 @@ import type { ChildProcess, SpawnOptions } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { parseDiff } from "./diff.ts";
+import { parseDiff } from "./diff-parse.ts";
+import type { DiffHunk } from "./diff-parse.ts";
 import { runtimeDir } from "./providers.ts";
 import { downloadFile, downloads, findPython, sha256File, TAR } from "./local-models.net.ts";
-import type { DiffHunk } from "./diff.ts";
 
 export const ANALYZER_IDS = ["gitleaks", "semgrep", "trivy"] as const;
 export type AnalyzerId = (typeof ANALYZER_IDS)[number];

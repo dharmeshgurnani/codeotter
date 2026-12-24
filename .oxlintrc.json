@@ -10,6 +10,7 @@
     "typescript/ban-ts-comment": "error"
   },
   "overrides": [
+    { "files": ["core/**", "tui/**"], "excludeFiles": ["core/diff-parse.ts"], "rules": { "codeotter/diff-headers": "error" } },
     { "files": ["core/**"], "rules": {
       "codeotter/forge-paths": "error",
       "codeotter/no-classes": "error",

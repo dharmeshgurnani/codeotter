@@ -1,4 +1,5 @@
 // Path filters, path instructions and skip rules.
+import { parseDiff } from "./diff-parse.ts";
 export interface PathInstruction { path: string; instructions: string }
 export interface RepoRules {
   pathInclude: string[];
@@ -73,8 +74,7 @@ const anyGlob = (path: string, globs: string[]) => globs.some((g) => globMatch(p
 export const pathAllowed = (path: string, r: Pick<RepoRules, "pathInclude" | "pathExclude">): boolean =>
   (!r.pathInclude?.length || anyGlob(path, r.pathInclude)) && !anyGlob(path, r.pathExclude || []);
 
-const blockPath = (block: string): string =>
-  (block.match(/^\+\+\+ b\/(.+)$/m) || block.match(/^--- a\/(.+)$/m) || block.match(/^diff --git a\/.+? b\/(.+)$/m) || [])[1]?.trim() || "";
+const blockPath = (block: string): string => parseDiff(block)[0]?.file || "";
 export const diffFiles = (diff: string): string[] => [...new Set(String(diff || "").split(/^(?=diff --git )/m).map(blockPath).filter(Boolean))];
 export function filterDiff(diff: string, r: Pick<RepoRules, "pathInclude" | "pathExclude">): { diff: string; excluded: string[] } {
   if (!r.pathInclude?.length && !r.pathExclude?.length) return { diff, excluded: [] };

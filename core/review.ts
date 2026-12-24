@@ -7,7 +7,8 @@ import { CHECKS_CONTEXT, checksFailed, checksFinished, checksStarted, keptOverri
 import type { CheckOverride, StatusState } from "./merge-checks.ts";
 import { llmConfig, metered, newUsage, s1Config } from "./models.ts";
 import { estimateCost, recordEvent, reviewEvent } from "./analytics.ts";
-import { acceptedSuggestions, blastRadius, dynamicContextFiles, extendDiffContext, extractChangedSymbols, parseDiff, sliceOutsideDiffImpact } from "./diff.ts";
+import { acceptedSuggestions, blastRadius, dynamicContextFiles, extendDiffContext, extractChangedSymbols, sliceOutsideDiffImpact } from "./diff.ts";
+import { parseDiff } from "./diff-parse.ts";
 import { relatedImpact, usableRelated } from "./related.ts";
 import { addRepoAccepted, extractHeadSha, fetchGitHistory, fetchLinkedIssues, getRepoAccepted, getRepoLearnings, effectiveRules, headFileTexts, headRulesRef, prGuide, postable, REVIEW_DEFAULTS, reviewConfig, shaMatch } from "./context.ts";
 import { confirmFixedFindings, deriveSuggestionFromDetail, judge, S1_SCORES, scoreTriage, scoreWithSystemOne, verifyFindingsWithSystemOne } from "./engines.ts";

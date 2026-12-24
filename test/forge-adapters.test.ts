@@ -1,7 +1,8 @@
 // Bitbucket and Azure DevOps adapters.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { makeForge, diffLines, fileDiff, diffStats, secretMatches } from "../core/forges.forge.ts";
+import { makeForge, diffLines, fileDiff, secretMatches } from "../core/forges.forge.ts";
+import { diffStats } from "../core/diff-parse.ts";
 import type { ForgeComment, ForgeConfig } from "../core/forges.forge.ts";
 
 type Body = {

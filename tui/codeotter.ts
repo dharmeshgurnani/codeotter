@@ -5,6 +5,7 @@ import { readFileSync, existsSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import readline from "node:readline";
 import { pathToFileURL } from "node:url";
+import { countLines, parseDiff as readDiff } from "../core/diff-parse.ts";
 import { refusesTemperature } from "../core/sampling.ts";
 import { text, isSeverity } from "./review-output.ts";
 import { clearConnection, clientCommands, connectionFile, maskToken, probeConnection, readConnection, remoteTarget, saveConnection } from "./mcp-connection.ts";
@@ -196,37 +197,11 @@ function takeGitPath(header: string): [string, string] | null {
 }
 
 function parseDiff(diffText: string): DiffFile[] {
-  const files: DiffFile[] = [];
-  let currentFile: DiffFile | null = null;
-  let inHunk = false;
-  const lines = diffText.split("\n");
-
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    if (line.startsWith("diff --git ")) {
-      inHunk = false;
-      const split = takeGitPath(line.slice("diff --git ".length));
-      const target = split && takeGitPath(split[1]);
-      if (target) {
-        currentFile = { path: gitPath(target[0]).replace(/^b\//, ""), additions: 0, deletions: 0 };
-        files.push(currentFile);
-      }
-    } else if (currentFile) {
-      if (line.startsWith("@@")) {
-        inHunk = true;
-        continue;
-      }
-      if (!inHunk && (line.startsWith("+++ ") || line.startsWith("--- "))) {
-        continue;
-      }
-      if (line.startsWith("+")) {
-        currentFile.additions++;
-      } else if (line.startsWith("-")) {
-        currentFile.deletions++;
-      }
-    }
-  }
-  return files;
+  return readDiff(diffText).flatMap((f) => {
+    const head = typeof f.parts[0] === "string" && f.parts[0].startsWith("diff --git ") ? takeGitPath(f.parts[0].slice("diff --git ".length)) : null;
+    const target = head && takeGitPath(head[1]);
+    return target ? [{ path: gitPath(target[0]).replace(/^b\//, ""), additions: countLines(f, "+"), deletions: countLines(f, "-") }] : [];
+  });
 }
 
 function computeBlastRadius(files: DiffFile[], outsideCallers = 0, outsideFiles = 0) {

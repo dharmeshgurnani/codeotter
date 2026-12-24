@@ -2,6 +2,7 @@
 import { store } from "./store.net.ts";
 import { createPrComment, forgeOf, githubStacked, isForgeRepo, readPr } from "./git.ts";
 import { audit, orgOfRepo } from "./audit.ts";
+import { fileHeaderAt, hunksOf, parseDiff } from "./diff-parse.ts";
 import { askModel, llmConfig } from "./models.ts";
 import { headFileTexts, prGuide } from "./context.ts";
 import { deriveSuggestionFromDetail } from "./engines.ts";
@@ -25,21 +26,11 @@ const flat = (x: unknown, max: number) => String(x ?? "").replace(/\s+/g, " ").t
 
 export function hunkAt(diff: string, file: string, line = 0): string {
   if (!diff || !file) return "";
-  const hunks: { header: string; body: string[]; start: number }[] = [];
-  let inFile = false;
-  for (const l of diff.split("\n")) {
-    if (l.startsWith("diff --git")) { inFile = false; continue; }
-    if (l.startsWith("+++ ")) { inFile = l.slice(4).replace(/^b\//, "").trim() === file; continue; }
-    if (l.startsWith("--- ")) continue;
-    if (!inFile) continue;
-    const m = l.match(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
-    if (m) { hunks.push({ header: l, body: [], start: Number(m[1]) }); continue; }
-    if (hunks.length && /^[ +\-\\]/.test(l)) hunks.at(-1)!.body.push(l.replace(/\r$/, ""));
-  }
+  const hunks = parseDiff(diff).filter((f) => f.file === file).flatMap(hunksOf);
   if (!hunks.length) return "";
   const numbered = hunks.map((h) => {
-    let n = h.start;
-    return { ...h, nums: h.body.map((l) => (l.startsWith("-") || l.startsWith("\\") ? n : n++)) };
+    let n = h.new;
+    return { header: h.header, body: h.lines, nums: h.lines.map((l) => (l.startsWith("-") || l.startsWith("\\") ? n : n++)) };
   });
   const hit = (line > 0 && numbered.find((h) => h.nums.length && h.nums[0] <= line && line <= h.nums.at(-1)!)) || numbered[0];
   let from = 0;
@@ -114,15 +105,11 @@ export function parsePatch(patch: string): PatchHunk[] {
   let file = "";
   let cur: PatchHunk | null = null;
   const all = patch.split("\n").map((l) => l.replace(/\r$/, ""));
-  for (const [i, l] of all.entries()) {
+  for (let i = 0; i < all.length; i++) {
+    const l = all[i];
     if (l.startsWith("diff --git")) { cur = null; continue; }
-    if (l.startsWith("--- ") && all[i + 1]?.startsWith("+++ ")) { cur = null; continue; }
-    if (l.startsWith("+++ ") && all[i - 1]?.startsWith("--- ")) {
-      const p = l.slice(4).trim().split("\t")[0];
-      file = p === "/dev/null" ? "" : p.replace(/^b\//, "");
-      cur = null;
-      continue;
-    }
+    const target = fileHeaderAt(all, i);
+    if (target !== null) { file = target; cur = null; i++; continue; }
     const m = l.match(/^@@ -(\d+)(?:,\d+)? \+\d+(?:,\d+)? @@/);
     if (m) {
       cur = { file, oldStart: Number(m[1]), lines: [] };

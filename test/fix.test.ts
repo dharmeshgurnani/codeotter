@@ -103,7 +103,7 @@ test("Fix with AI: prompts, patch check, /fix", async (ctx) => {
       postInlineSuggestionsOnPr: async (r: { review: { findings: Finding[] } }, _repo: string, opts: unknown) => { calls.posted.push({ findings: r.review.findings, opts }); return { posted: r.review.findings.length, mode: "inline_review" }; },
     };
     const names = Object.keys(stubs);
-    const api_ = new Function(...names, `${serverBlocks("agent-prompts", "fix-patch", "fix-command")}; return { fixFindings, openFindings };`)(...names.map((n) => stubs[n])) as Pick<typeof fix, "fixFindings" | "openFindings">;
+    const api_ = new Function(...names, `${serverBlocks("diff-parse", "agent-prompts", "fix-patch", "fix-command")}; return { fixFindings, openFindings };`)(...names.map((n) => stubs[n])) as Pick<typeof fix, "fixFindings" | "openFindings">;
     return { ...api_, calls };
   }
   {

@@ -1,6 +1,8 @@
 // Diff parsing, context, compression and blast radius.
 import { execFileSync } from "node:child_process";
 import { REPO_RE } from "./config.ts";
+import { hunksOf, parseDiff } from "./diff-parse.ts";
+import type { DiffHunk, ParsedDiffFile } from "./diff-parse.ts";
 import { ghAsync, isForgeRepo } from "./git.ts";
 import type { Finding } from "./engines.ts";
 import type { PrFile } from "./forges.forge.ts";
@@ -15,8 +17,6 @@ export interface OutsideImpact {
   related?: RelatedRepoResult[]; relatedCallers?: OutsideCaller[]; relatedFormatted?: string; relatedHidden?: number;
 }
 export interface BlastRadius { score: number; files: number; lines: number; dirs: number; hotspots: string[]; testFiles: number; outsideCallers: number; outsideFiles: number; relatedCallers?: number; relatedRepos?: number; }
-export interface DiffHunk { old: number; oldN: number; new: number; newN: number; heading: string; lines: string[]; }
-export interface ParsedDiffFile { file: string; parts: (string | DiffHunk)[]; }
 export interface DiffContextStats { extended: number; added: number; trimmed: number; }
 export interface CompressedDiff { diff: string; compressed: boolean; omitted: string[]; partial?: string[]; deleted: string[]; deletionHunks: number; }
 export interface Hunk { file: string; header: string; diff: string; }
@@ -50,17 +50,14 @@ export function extractChangedSymbols(diff: string, exportedOnly = false): strin
     "then", "catch", "finally", "try", "new", "this", "super", "typeof", "void"
   ]);
 
-  for (const line of diff.split("\n")) {
-    if ((line.startsWith("+") || line.startsWith("-")) && !line.startsWith("+++") && !line.startsWith("---")) {
-      const code = line.slice(1);
-      if (exportedOnly && !EXPORTED_RE.test(code)) continue;
-      for (const re of defRegexes) {
-        for (const match of code.matchAll(re)) {
-          const sym = match[1];
-          if (sym && sym.length >= 3 && !ignore.has(sym)) {
-            symbols.add(sym);
-          }
-        }
+  for (const line of parseDiff(diff).flatMap(hunksOf).flatMap((h) => h.lines)) {
+    if (line[0] !== "+" && line[0] !== "-") continue;
+    const code = line.slice(1);
+    if (exportedOnly && !EXPORTED_RE.test(code)) continue;
+    for (const re of defRegexes) {
+      for (const match of code.matchAll(re)) {
+        const sym = match[1];
+        if (sym && sym.length >= 3 && !ignore.has(sym)) symbols.add(sym);
       }
     }
   }
@@ -157,22 +154,6 @@ function declName(line: string | undefined): string | null {
   }
   return null;
 }
-export function parseDiff(diff: string): ParsedDiffFile[] {
-  const files: ParsedDiffFile[] = [];
-  let f: ParsedDiffFile | null = null;
-  let h: DiffHunk | null = null;
-  for (const line of String(diff || "").replace(/\r\n?/g, "\n").split("\n")) {
-    if (line.startsWith("diff --git ")) { h = null; f = { file: (line.match(/ b\/(.+)$/) || [])[1] || "", parts: [line] }; files.push(f); continue; }
-    if (!f) { f = { file: "", parts: [] }; files.push(f); }
-    const m = line.match(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(.*)$/);
-    if (m) { h = { old: +m[1], oldN: +(m[2] ?? 1), new: +m[3], newN: +(m[4] ?? 1), heading: m[5], lines: [] }; f.parts.push(h); continue; }
-    if (h && /^[ +\-\\]/.test(line)) { h.lines.push(line); continue; }
-    h = null;
-    if (line.startsWith("+++ ") && !line.endsWith("/dev/null")) f.file = line.slice(4).replace(/^b\//, "").trim();
-    f.parts.push(line);
-  }
-  return files;
-}
 const leadHasDecl = (h: DiffHunk): boolean => {
   const first = h.lines.findIndex((l) => l[0] === "+" || l[0] === "-");
   return h.lines.slice(0, first < 0 ? h.lines.length : first).some((l) => declName(l.slice(1)));
@@ -231,8 +212,8 @@ export function compressDiff(diff: string, maxChars: number): CompressedDiff {
   interface Entry { name: string; head: string; blocks: string[]; text: string; added: number; removed: number; }
   const entries: Entry[] = [];
   for (const f of files) {
-    const name = f.file || (f.parts.find((p): p is string => typeof p === "string" && p.startsWith("--- a/")) || "").slice(6);
-    const hunks = f.parts.filter((p): p is DiffHunk => typeof p === "object");
+    const name = f.file;
+    const hunks = hunksOf(f);
     if (f.parts.some((p) => typeof p === "string" && (p.startsWith("deleted file mode") || p === "+++ /dev/null"))) { deleted.push(name); continue; }
     const kept = hunks.filter((h) => h.lines.some((l) => l[0] === "+"));
     deletionHunks += hunks.length - kept.length;
@@ -289,20 +270,10 @@ export function acceptedSuggestions(findings: Finding[] | null | undefined, befo
 // </accepted>
 
 export function splitHunks(diff: string, maxHunks = 40, maxChars = 2000): Hunk[] {
-  const out: Hunk[] = [];
-  let file = "";
-  let cur: Hunk | null = null;
-  const push = () => { if (cur && cur.diff.trim()) out.push(cur); cur = null; };
-  for (const line of diff.split("\n")) {
-    if (line.startsWith("diff --git")) { push(); file = (line.match(/ b\/(.+)$/) || [])[1] || file; continue; }
-    if (line.startsWith("@@")) { push(); cur = { file, header: line, diff: "" }; continue; }
-    if (!cur) {
-      if (line.startsWith("+++ ")) { const target = line.slice(4).replace(/^b\//, ""); if (target !== "/dev/null") file = target || file; continue; }
-      if (line.startsWith("--- ") || line.startsWith("index ") || line.startsWith("new file") || line.startsWith("deleted file") || line.startsWith("similarity") || line.startsWith("rename ")) continue;
-      continue;
-    }
-    if (cur.diff.length < maxChars) cur.diff += line + "\n";
-  }
-  push();
+  const out = parseDiff(diff).flatMap((f) => hunksOf(f).map((h): Hunk => {
+    let text = "";
+    for (const l of h.lines) if (text.length < maxChars) text += `${l}\n`;
+    return { file: f.file, header: h.header, diff: text };
+  })).filter((h) => h.diff.trim());
   return out.filter((h) => !/\.(lock|min\.js|map|snap)$/.test(h.file)).sort((a, b) => b.diff.length - a.diff.length).slice(0, maxHunks);
 }

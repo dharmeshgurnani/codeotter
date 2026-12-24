@@ -1,7 +1,7 @@
 // CodeOtter's own oxlint rules: AGENTS.md rules that a check can enforce.
 type Loc = { start: { line: number }; end: { line: number } };
 type Comment = { type: "Line" | "Block" | "Shebang"; value: string; loc: Loc };
-type Node = { type: string; value?: unknown; loc?: Loc; superClass?: Node | null; quasis?: { value: { cooked: string | null } }[] };
+type Node = { type: string; value?: unknown; loc?: Loc; superClass?: Node | null; quasis?: { value: { cooked: string | null } }[]; regex?: { pattern: string }; name?: string; callee?: Node; object?: Node; property?: Node; arguments?: Node[] };
 type Context = { filename: string; sourceCode: { text: string; getAllComments: () => Comment[] }; report: (r: { node?: Node; loc?: Loc; message: string }) => void };
 
 const FORGE_PATH = /\/api\/v\d+\/|\/rest\/(\$\{\}|api\/latest\/|build-status\/|search\/)|_apis\/|api\.bitbucket\.org\/2\.0/;
@@ -9,6 +9,10 @@ const FORGE_MESSAGE = "Git server API paths are built only in *.forge.ts files. 
 const COMMENT_MESSAGE = "No code comments. Fix: delete it; put the reason in the commit, the PR or docs/. Allowed: one line at the top of the file, a one-line /** JSDoc */, // <name> markers, lint directives. See AGENTS.md (No code comments).";
 const LOADING_MESSAGE = "Skeletons, not \"Loading…\". Fix: render the page's skeleton from web/src/components/skeletons.tsx. See AGENTS.md (Skeletons, not \"Loading…\").";
 const CLASS_MESSAGE = "No classes in core/. Fix: plain functions and objects; for a typed error use Object.assign(new Error(message), { field }) and narrow with a type guard. See AGENTS.md (Layout).";
+
+const DIFF_MESSAGE = "A hunk line can start with --- or +++ too (a removed SQL comment, an added ++i). Fix: read the diff with parseDiff, hunksOf, diffStats, addedLines or fileHeaderAt from core/diff-parse.ts. See AGENTS.md (One diff parser).";
+
+const calls = (node: Node, name: string) => node.callee?.type === "MemberExpression" && node.callee.property?.name === name;
 
 const forgePaths = {
   meta: { type: "problem" },
@@ -63,4 +67,19 @@ const noLoadingText = {
   },
 };
 
-export default { meta: { name: "codeotter" }, rules: { "forge-paths": forgePaths, "no-comments": noComments, "no-classes": noClasses, "no-loading-text": noLoadingText } };
+const FILE_HEADER = /^(\+\+\+|---)( |$)/;
+const FILE_HEADER_RE = /\^(\\\+\\\+\\\+|---(?! FAIL))/;
+const diffHeaders = {
+  meta: { type: "problem" },
+  create(context: Context) {
+    return {
+      CallExpression(node: Node) {
+        const arg = node.arguments?.[0];
+        if (calls(node, "startsWith") && typeof arg?.value === "string" && FILE_HEADER.test(arg.value)) context.report({ node, message: DIFF_MESSAGE });
+      },
+      Literal(node: Node) { if (node.regex && FILE_HEADER_RE.test(node.regex.pattern)) context.report({ node, message: DIFF_MESSAGE }); },
+    };
+  },
+};
+
+export default { meta: { name: "codeotter" }, rules: { "forge-paths": forgePaths, "no-comments": noComments, "no-classes": noClasses, "no-loading-text": noLoadingText, "diff-headers": diffHeaders } };
