@@ -4,7 +4,7 @@ import type { ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createReadStream, existsSync, readdirSync, mkdirSync, createWriteStream, renameSync, rmSync } from "node:fs";
 import { pipeline } from "node:stream/promises";
-import { Readable } from "node:stream";
+import { Readable, Transform } from "node:stream";
 import type { TransformCallback } from "node:stream";
 import type { ReadableStream as NodeReadableStream } from "node:stream/web";
 import { join } from "node:path";
@@ -81,7 +81,7 @@ export async function downloadFile(url: string, dest: string, key: string, sha25
     st.done = resumed ? have : 0;
     st.total = st.done + Number(res.headers.get("content-length") || 0);
     const out = createWriteStream(part, { flags: resumed ? "a" : "w" });
-    const counter = new (class extends (await import("node:stream")).Transform { override _transform(chunk: Buffer, _e: BufferEncoding, cb: TransformCallback) { st.done += chunk.length; touch(); cb(null, chunk); } })();
+    const counter = new Transform({ transform(chunk: Buffer, _e: BufferEncoding, cb: TransformCallback) { st.done += chunk.length; touch(); cb(null, chunk); } });
     try {
       await pipeline(Readable.fromWeb(res.body as NodeReadableStream<Uint8Array>), counter, out);
     } finally {

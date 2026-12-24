@@ -8,7 +8,7 @@ import { join, resolve } from "node:path";
 import { IS_SERVER } from "./config.ts";
 import type { CodeHit, GitFetch } from "./forges.forge.ts";
 import { guarded } from "./outbound.net.ts";
-import type { Outcome } from "./outbound.net.ts";
+import type { OutboundKey, Outcome } from "./outbound.net.ts";
 import { DATA_DIR } from "./providers.ts";
 import { gitFetchEnv } from "./sandbox.ts";
 
@@ -35,11 +35,9 @@ let spawnFn: CloneSpawn = spawn;
 export const setCloneSpawn = (fn: CloneSpawn | null): void => { spawnFn = fn || spawn; };
 const GIT = process.env.CODEOTTER_GIT || "git";
 
-class CloneError extends Error {
-  down = false;
-  limit = false;
-}
-const cloneError = (message: string, flags: { down?: boolean; limit?: boolean } = {}): CloneError => Object.assign(new CloneError(message), flags);
+type CloneError = Error & { cloneFailure: true; down: boolean; limit: boolean };
+const cloneError = (message: string, flags: { down?: boolean; limit?: boolean } = {}): CloneError => Object.assign(new Error(message), { cloneFailure: true as const, down: false, limit: false, ...flags });
+const isCloneError = (e: unknown): e is CloneError => e instanceof Error && (e as Partial<CloneError>).cloneFailure === true;
 const SERVER_DOWN = /returned error: (?:5\d\d|429)|could not resolve|failed to connect|connection (?:refused|reset|timed out)|timed out|empty reply|unexpected disconnect|early EOF|SSL certificate|SSL_|gnutls|TLS connect/i;
 
 interface GitRun { code: number | null; out: string; stopped: "" | "time" | "size" | "output" }
@@ -106,12 +104,12 @@ if (IS_SERVER) {
 }
 
 // <fetch>
-export interface CloneService { key: string; label: string }
+export interface CloneService { key: OutboundKey; label: string }
 const ready = new Map<string, { sha: string; at: number }>();
 const fetching = new Map<string, Promise<string>>();
 const refused = new Map<string, { until: number; error: string }>();
 
-const outcome = (e: unknown): Outcome => (e instanceof CloneError && !e.limit ? (e.down ? "fail" : "ok") : "none");
+const outcome = (e: unknown): Outcome => (isCloneError(e) && !e.limit ? (e.down ? "fail" : "ok") : "none");
 async function fetchHead(src: GitFetch, service: CloneService, dir: string): Promise<string> {
   const { repoBytes, fetchMs } = CLONE_LIMITS;
   const env = gitFetchEnv({ ...src, header: "" }, CLONES_DIR);
@@ -140,14 +138,14 @@ async function refresh(src: GitFetch, service: CloneService, name: string): Prom
   await mkdir(dir, { recursive: true, mode: 0o700 });
   try {
     return await fetchHead(src, service, dir).catch(async (e: unknown) => {
-      if (!had || !(e instanceof CloneError) || e.down) throw e;
+      if (!had || !isCloneError(e) || e.down) throw e;
       await drop(name);
       await mkdir(dir, { recursive: true, mode: 0o700 });
       return fetchHead(src, service, dir);
     });
   } catch (e) {
-    if (!had || (e instanceof CloneError && !e.down)) await drop(name);
-    if (e instanceof CloneError && e.limit) refused.set(name, { until: Date.now() + CLONE_LIMITS.retryMs, error: e.message });
+    if (!had || (isCloneError(e) && !e.down)) await drop(name);
+    if (isCloneError(e) && e.limit) refused.set(name, { until: Date.now() + CLONE_LIMITS.retryMs, error: e.message });
     throw e;
   }
 }

@@ -397,14 +397,10 @@ function shallowEqualWithoutChildren(
 ) {
   if (a === b) return true;
   if (!a || !b) return false;
-  const keysA = Object.keys(a).filter((k) => k !== 'children');
-  const keysB = Object.keys(b).filter((k) => k !== 'children');
-  if (keysA.length !== keysB.length) return false;
-  for (const k of keysA) {
-    // @ts-expect-error index
-    if (a[k] !== b[k]) return false;
-  }
-  return true;
+  const entriesA = Object.entries(a).filter(([k]) => k !== 'children');
+  const valuesB = new Map(Object.entries(b).filter(([k]) => k !== 'children'));
+  if (entriesA.length !== valuesB.size) return false;
+  return entriesA.every(([k, v]) => valuesB.has(k) && valuesB.get(k) === v);
 }
 
 function TooltipContent({ asChild = false, ...props }: TooltipContentProps) {

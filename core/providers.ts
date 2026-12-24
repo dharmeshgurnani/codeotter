@@ -3,6 +3,7 @@ import { readFileSync, existsSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { CODEOTTER_HOME } from "./config.ts";
 import { guardedFetch } from "./outbound.net.ts";
+import type { OutboundKey } from "./outbound.net.ts";
 import type { BinaryRuntime, LocalModel, ModelCatalog, Runtime } from "./local-models.net.ts";
 
 export interface ProviderDef {
@@ -112,7 +113,7 @@ export async function listModels(kind: string, c: ModelListConfig): Promise<Mode
   if (hit && Date.now() - hit.at < 600e3) return hit.list;
   let list: ModelChoice[] = [];
   const base = (c.baseUrl || "").replace(/\/+$/, "");
-  const limitKey = `${kind.startsWith("s1") ? "s1" : "llm"}:${c.provider || "custom"}`;
+  const limitKey: OutboundKey = `${kind.startsWith("s1") ? "s1" : "llm"}:${c.provider || "custom"}`;
   const get = (url: string, headers: Record<string, string>) => guardedFetch(limitKey, PROVIDERS[String(c.provider)]?.label || S1_PROVIDERS[String(c.provider)]?.label || "Model provider", url, { headers, redirect: "error", signal: AbortSignal.timeout(10000) });
   try {
     if (kind === "anthropic") {
