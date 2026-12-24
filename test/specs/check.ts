@@ -66,13 +66,14 @@ await ensureJar();
 holds("ReviewQueue", "", "every commit the queue records was reviewed, and the newest commit is reviewed or out of tries");
 breaks("ReviewQueue", "Before248", "HeadNotSkipped", "the queue as it was before #248 is caught");
 
-holds("WebhookDelivery", "", "only signed deliveries enqueue, a remembered id enqueues once, and only the queue reviews, after the answer");
+holds("WebhookDelivery", "", "only signed deliveries enqueue, a remembered id enqueues once and was routed, and only the queue reviews, after the answer");
+holds("WebhookDelivery", "Restart", "a delivery id in the store does not enqueue again after a restart");
 breaks("WebhookDelivery", "NoSignatureCheck", "UnsignedNeverEnqueued", "a skipped signature check is caught");
 breaks("WebhookDelivery", "LateRemember", "RepeatNotEnqueued", "an await between looking up and remembering a delivery id is caught");
 breaks("WebhookDelivery", "LateAnswer", "AnsweredBeforeReview", "an answer that waits for the routing is caught");
 breaks("WebhookDelivery", "InlineReview", "OnlyQueueReviews", "a review outside the queue is caught");
-breaks("WebhookDelivery", "FindingForgets", "RepeatNeverEnqueued", "known: a delivery id is forgotten after a restart or 5000 newer ids");
-breaks("WebhookDelivery", "FindingDropsRetry", "DroppedWasRouted", "known: a redelivery is dropped although routing the first one failed");
+breaks("WebhookDelivery", "Before410", "RememberedWasRouted", "the webhook handling before #410, which kept the id of a failed routing, is caught");
+breaks("WebhookDelivery", "Before411", "RepeatNeverEnqueued", "the webhook handling before #411, which kept ids in memory only, is caught");
 
 holds("OutboundBreaker", "", "an open breaker admits nothing, one probe runs at a time and frees its slot, starts are spaced and pauses hold");
 holds("OutboundBreaker", "Reopens", "the same when an old call closes the breaker and it opens again while the probe still runs");
