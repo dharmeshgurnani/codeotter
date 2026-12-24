@@ -154,16 +154,23 @@ const writeJsonAtomic = (file: string, value: unknown) => { const tmp = `${file}
 let settingsChain: Promise<unknown> = Promise.resolve();
 const withSettingsLock = <T>(fn: () => Promise<T>): Promise<T> => { const run = settingsChain.then(fn, fn); settingsChain = run.catch(() => {}); return run; };
 const readJsonFileOrNull = (file: string): unknown => { try { return JSON.parse(readFileSync(file, "utf8")); } catch (e) { console.warn(`[store] skipping unreadable ${file}: ${(e as Error).message}`); return null; } };
-const keyOf = (url: string) => /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/.test(url)
-  ? url.replace("https://github.com/", "").replace(/\//g, "-")
-  : createHash("sha256").update(url).digest("hex");
+const GITHUB_PR_RE = /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/pull\/(\d+)$/;
+const reviewFile = (url: string) => { const m = GITHUB_PR_RE.exec(url); return join(SCORES, `${m ? `${m[1]}~${m[2]}~${m[3]}` : createHash("sha256").update(url).digest("hex")}.json`); };
+const legacyReviewFile = (url: string) => (GITHUB_PR_RE.test(url) ? join(SCORES, `${url.replace("https://github.com/", "").replace(/\//g, "-")}.json`) : "");
+const LEGACY_REVIEW_RE = /^[\w.-]+-pull-\d+\.json$/;
+const isReviewOf = (r: unknown, url: string): r is ReviewRecord => isObj(r) && isObj(r.pr) && r.pr.url === url;
+const reviewAt = (file: string, url: string): ReviewRecord | null => { const r = file && existsSync(file) ? readJsonFileOrNull(file) : null; return isReviewOf(r, url) ? r : null; };
+const adoptLegacy = (url: string) => { const old = legacyReviewFile(url); if (reviewAt(old, url) && !existsSync(reviewFile(url))) replaceFile(old, reviewFile(url)); };
 const fileStore: BaseStore = {
-  init: async () => mkdirSync(SCORES, { recursive: true }),
-  get: async (url) => {
-    const f = join(SCORES, `${keyOf(url)}.json`);
-    return existsSync(f) ? JSON.parse(readFileSync(f, "utf8")) : null;
+  init: async () => {
+    mkdirSync(SCORES, { recursive: true });
+    for (const f of readdirSync(SCORES).filter((n) => LEGACY_REVIEW_RE.test(n))) {
+      const r = readJsonFileOrNull(join(SCORES, f));
+      if (isObj(r) && isObj(r.pr) && typeof r.pr.url === "string" && legacyReviewFile(r.pr.url) === join(SCORES, f)) adoptLegacy(r.pr.url);
+    }
   },
-  put: async (r) => writeJsonAtomic(join(SCORES, `${keyOf(r.pr.url)}.json`), r),
+  get: async (url) => reviewAt(reviewFile(url), url) || reviewAt(legacyReviewFile(url), url),
+  put: async (r) => { adoptLegacy(r.pr.url); writeJsonAtomic(reviewFile(r.pr.url), r); },
   getSetting: async <K extends string>(key: K) => (readConfig()[key] ?? null) as SettingValue<K> | null,
   setSetting: (key, value) => withSettingsLock(async () => writeJsonAtomic(CONFIG, { ...readConfig(), [key]: value })),
   all: async () =>
