@@ -2,7 +2,9 @@
 # Built on the runner's own platform; only the runtime stage is per-architecture.
 FROM --platform=$BUILDPLATFORM node:26-bookworm-slim@sha256:7aca44a7e957ff8170d0ea1fcfdc4c5828cd31927abd829007d4e5b668ad207e AS web
 WORKDIR /app/web
-RUN npm i -g pnpm@10.20.0
+COPY bin/deploy/pnpm/package.json bin/deploy/pnpm/package-lock.json /opt/pnpm/
+RUN npm ci --prefix /opt/pnpm --ignore-scripts --no-audit --no-fund
+ENV PATH=/opt/pnpm/node_modules/.bin:$PATH
 COPY web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile
 COPY web .
@@ -13,7 +15,9 @@ RUN pnpm build
 # Production dependencies are pure JavaScript: the terminal UI's, the backend's HTTP server (Hono) and the review agent (Pi).
 FROM --platform=$BUILDPLATFORM node:26-bookworm-slim@sha256:7aca44a7e957ff8170d0ea1fcfdc4c5828cd31927abd829007d4e5b668ad207e AS terminal-deps
 WORKDIR /app
-RUN npm i -g pnpm@10.20.0
+COPY bin/deploy/pnpm/package.json bin/deploy/pnpm/package-lock.json /opt/pnpm/
+RUN npm ci --prefix /opt/pnpm --ignore-scripts --no-audit --no-fund
+ENV PATH=/opt/pnpm/node_modules/.bin:$PATH
 COPY package.json pnpm-lock.yaml ./
 RUN pnpm install --prod --frozen-lockfile
 
