@@ -162,30 +162,20 @@ function Picker({ f, vals, onPick, busy = false }: { f: Field; vals: Record<stri
   const shown = opts.filter((o) => `${o.label} ${o.value}`.toLowerCase().includes(term.toLowerCase()));
   const exact = opts.some((o) => o.value.toLowerCase() === term.toLowerCase());
   const pick = (value: string) => { if (busy) return; setPicked(value); onPick(value); setQ(""); };
-  const row = (key: string, label: string, sub: string, value: string, icon?: string) => (
-    <li key={key} onClick={() => pick(value)} className={`flex items-center gap-2.5 px-3 py-2 text-sm ${busy ? "cursor-not-allowed opacity-60" : "cursor-pointer hover:bg-neutral-50"}`}>
-      <Avatar className="size-7 shrink-0 rounded-md border border-border bg-white">
-        {icon && <AvatarImage src={icon} alt={label} className="object-cover" />}
-        <AvatarFallback className="rounded-md text-[10px] font-semibold">{initials(label)}</AvatarFallback>
-      </Avatar>
-      <span className="min-w-0 flex-1">
-        <span className="block truncate font-medium">{label}</span>
-        {sub && <span className="block truncate text-xs text-muted-foreground">{sub}</span>}
-      </span>
-      <Button type="button" size="sm" variant="outline" className="h-7 gap-1 text-xs" disabled={busy} loading={busy && picked === value} onClick={(e) => { e.stopPropagation(); pick(value); }}>{!(busy && picked === value) && <Plus className="size-3.5" />}Add</Button>
-    </li>
-  );
+  const row = (value: string, label: string, icon = "") => ({
+    id: value,
+    cells: { label: <CellView c={{ text: label, icon }} /> },
+    actions: <Button type="button" size="sm" variant="outline" className="h-7 gap-1 text-xs" disabled={busy} loading={busy && picked === value} onClick={() => pick(value)}>{!(busy && picked === value) && <Plus className="size-3.5" />}Add</Button>,
+  });
   return (
-    <div className="max-w-[520px]">
-      <form className="relative flex items-center" onSubmit={(e) => { e.preventDefault(); if (term) pick(term); }}>
+    <div className="space-y-2">
+      <form className="relative flex max-w-[520px] items-center" onSubmit={(e) => { e.preventDefault(); if (term) pick(term); }}>
         <Search className="pointer-events-none absolute left-3 size-4 text-muted-foreground" />
-        <Input className="pl-9" value={q} disabled={busy} placeholder={f.placeholder} onChange={(e) => setQ(e.target.value)} />
+        <Input className="pl-9" aria-label={f.label} value={q} disabled={busy} placeholder={f.placeholder} onChange={(e) => setQ(e.target.value)} />
       </form>
-      <ul className="mt-2 max-h-[300px] divide-y divide-border overflow-y-auto rounded-md border border-border">
-        {term && !exact && row(`add:${term}`, term, "", term)}
-        {shown.map((o) => row(o.value, o.label, o.label === o.value ? "" : o.value, o.value, o.icon))}
-        {!shown.length && !term && <li className="px-3 py-2 text-sm text-muted-foreground">None available.</li>}
-      </ul>
+      <div className="max-h-[300px] overflow-y-auto">
+        <DataTable columns={[{ key: "label", label: f.label }]} empty="None available." rows={[...(term && !exact ? [row(term, term)] : []), ...shown.map((o) => row(o.value, o.label, o.icon))]} />
+      </div>
     </div>
   );
 }
@@ -283,26 +273,21 @@ const Control = ({ f, vals, onChange, onSaveList, id, scope = "", onItemAction, 
       return <span className="block py-2 text-[15px] break-all">{String(v ?? "")}</span>;
     case "list": {
       const items = (Array.isArray(v) ? (v as ListItem[]) : []).map((it) => (typeof it === "string" ? { id: it, label: it } : it));
-      return items.length ? (
-        <ul className="max-w-[520px] divide-y divide-border rounded-md border border-border">
-          {items.map((it) => (
-            <li key={it.id} className="flex flex-wrap sm:flex-nowrap items-center gap-2.5 px-3 py-2 text-sm">
-              {it.icon && (
-                <Avatar className="size-7 shrink-0 rounded-md border border-border bg-white">
-                  <AvatarImage src={it.icon} alt={it.label} className="object-cover" />
-                  <AvatarFallback className="rounded-md text-[10px] font-semibold">{initials(it.label)}</AvatarFallback>
-                </Avatar>
-              )}
-              <span className="min-w-[160px] flex-1">
-                <span className="block truncate font-medium">{it.label}{it.info && <span className="ml-1.5"><InfoTip text={it.info} /></span>}{it.badge && <Badge tone="ok" className="ml-2">{it.badge}</Badge>}</span>
-                {it.meta && <span className="block text-xs text-muted-foreground">{it.meta}</span>}
-                {it.progress !== undefined && (
-                  <span className="mt-1.5 block h-1.5 w-full max-w-[320px] overflow-hidden rounded-full bg-neutral-200"><span className="block h-full bg-brand" style={{ width: `${Math.max(0, Math.min(100, it.progress))}%` }} /></span>
-                )}
-              </span>
-              <span className="ml-auto flex items-center gap-1.5 shrink-0">
+      const cols = [{ key: "label", label: f.label }, ...(items.some((it) => it.meta) ? [{ key: "meta", label: "" }] : [])];
+      return (
+        <DataTable
+          columns={cols}
+          empty="None yet."
+          rows={items.map((it) => ({
+            id: it.id,
+            cells: {
+              label: <><CellView c={{ text: it.label, ...(it.icon ? { icon: it.icon } : {}), ...(it.info ? { info: it.info } : {}), ...(it.progress !== undefined ? { progress: it.progress } : {}) }} />{it.badge && <Badge tone="ok" className="ml-2">{it.badge}</Badge>}</>,
+              meta: <CellView c={it.meta} />,
+            },
+            actions: it.actions?.length || it.settings || f.removable !== false ? (
+              <>
                 {it.actions?.map((a) => (
-                  <ActionButton key={a.id} a={a} fallback="default" lock={busy !== ""} busy={busy === `${scope}:${a.id}:${it.id}`} onClick={() => onItemAction?.(it.id, a.id)} />
+                  <ActionButton key={a.id} a={a} fallback="outline" lock={busy !== ""} busy={busy === `${scope}:${a.id}:${it.id}`} onClick={() => onItemAction?.(it.id, a.id)} />
                 ))}
                 {it.settings && (
                   <ItemSettingsDialog
@@ -318,12 +303,10 @@ const Control = ({ f, vals, onChange, onSaveList, id, scope = "", onItemAction, 
                 {f.removable !== false && (
                   <button type="button" aria-label={`Remove ${it.label}`} className="shrink-0 rounded-md p-1 text-muted-foreground hover:bg-neutral-100 hover:text-red-700" onClick={() => onChange(items.filter((x) => x.id !== it.id))}><X className="size-4" /></button>
                 )}
-              </span>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <span className="block py-2 text-sm text-muted-foreground">None yet.</span>
+              </>
+            ) : undefined,
+          }))}
+        />
       );
     }
     case "select": {
@@ -484,10 +467,10 @@ export function JsonForm({
                   const link = f.link ?? f.linkBy?.map[String(vals[f.linkBy.field])];
                   const info = f.infoBy?.map[String(vals[f.infoBy.field])];
                   const control = <Control f={f} vals={vals} id={`f-${s.id}-${f.key}`} scope={s.id} onChange={(v) => onChange(s.id, applyChange(s, vals, f.key, v))} onSaveList={(v) => onAction(s.id, "save", undefined, applyChange(s, vals, f.key, v))} onItemAction={(itemId, actionId) => onAction(s.id, actionId, itemId)} busy={busy} />;
-                  if (f.type === "table" || f.type === "rows") return <div key={f.key} className="p-3">{f.type === "rows" && <span className="mb-2 block text-sm font-medium text-neutral-800">{f.label}</span>}{control}{f.hint && <span className="mt-1 block text-xs text-muted-foreground">{f.hint}</span>}</div>;
+                  if (f.type === "table" || f.type === "rows" || f.type === "list" || f.type === "picker") return <div key={f.key} className="p-3">{f.type === "rows" && <span className="mb-2 block text-sm font-medium text-neutral-800">{f.label}</span>}{control}{f.hint && <span className="mt-1 block text-xs text-muted-foreground">{f.hint}</span>}</div>;
                   return (
                     <div key={f.key} className="grid grid-cols-1 gap-1.5 px-4 py-3 sm:grid-cols-[200px_1fr] sm:gap-4">
-                      <label className="sm:pt-2 text-sm font-medium text-neutral-800" htmlFor={f.type === "checkbox" || f.type === "readonly" || f.type === "list" ? undefined : `f-${s.id}-${f.key}`}>{f.label}{info && <span className="ml-1.5"><InfoTip text={info} /></span>}</label>
+                      <label className="sm:pt-2 text-sm font-medium text-neutral-800" htmlFor={f.type === "checkbox" || f.type === "readonly" ? undefined : `f-${s.id}-${f.key}`}>{f.label}{info && <span className="ml-1.5"><InfoTip text={info} /></span>}</label>
                       <div className="min-w-0">
                         {control}
                         {(f.hint || link) && (
