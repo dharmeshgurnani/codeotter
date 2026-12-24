@@ -24,8 +24,8 @@ test("hosted System One gets every question in one request", async (ctx) => {
 
   const { s1ConfigFrom } = await import("../core/models.ts");
   const { s1Questions, scoreWithSystemOne } = await import("../core/engines.ts");
-  const { sidecars } = await import("../core/local-models.ts");
-  type LocalModel = import("../core/local-models.ts").LocalModel;
+  const { sidecars } = await import("../core/local-models.net.ts");
+  type LocalModel = import("../core/local-models.net.ts").LocalModel;
   type S1Progress = import("../core/engines.ts").S1Progress;
 
   const pr = { url: "https://github.com/acme/api/pull/4", number: 4, title: "Add endpoint", body: "Adds /v2", author: { login: "dev" }, baseRefName: "main", headRefName: "feat", changedFiles: 1, additions: 1, deletions: 0, files: [{ path: "src/api.ts", additions: 1, deletions: 0 }] };
