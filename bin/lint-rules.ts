@@ -1,7 +1,7 @@
 // CodeOtter's own oxlint rules: AGENTS.md rules that a check can enforce.
 type Loc = { start: { line: number }; end: { line: number } };
 type Comment = { type: "Line" | "Block" | "Shebang"; value: string; loc: Loc };
-type Node = { type: string; value?: unknown; loc?: Loc; superClass?: Node | null; quasis?: { value: { cooked: string | null } }[]; regex?: { pattern: string }; name?: string; callee?: Node; object?: Node; property?: Node; arguments?: Node[]; properties?: Node[]; key?: Node };
+type Node = { type: string; value?: unknown; loc?: Loc; superClass?: Node | null; quasis?: { value: { cooked: string | null } }[]; regex?: { pattern: string }; name?: string; callee?: Node; object?: Node; property?: Node; arguments?: Node[]; properties?: Node[]; key?: Node; test?: Node | null; left?: Node; right?: Node; operator?: string };
 type Context = { filename: string; sourceCode: { text: string; getAllComments: () => Comment[] }; report: (r: { node?: Node; loc?: Loc; message: string }) => void };
 
 const FORGE_PATH = /\/api\/v\d+\/|\/rest\/(\$\{\}|api\/latest\/|build-status\/|search\/)|_apis\/|api\.bitbucket\.org\/2\.0/;
@@ -13,6 +13,8 @@ const CLASS_MESSAGE = "No classes in core/. Fix: plain functions and objects; fo
 const DIFF_MESSAGE = "A hunk line can start with --- or +++ too (a removed SQL comment, an added ++i). Fix: read the diff with parseDiff, hunksOf, diffStats, addedLines or fileHeaderAt from core/diff-parse.ts. See AGENTS.md (One diff parser).";
 
 const REDIRECT_MESSAGE = "fetch follows redirects by default and carries the key to the next host. Fix: pass redirect: \"error\" in an object literal, or in core/ use guardedFetch, which refuses redirects. \"follow\" is only for a download without credentials. See AGENTS.md (Never send credentials to a PR-supplied host or follow API redirects).";
+
+const PAGE_MESSAGE = "A fixed page limit drops the rest of the list without an error. Fix: read until the server has no more pages (pbAll in core/store.net.ts, or stop on a short page); if a limit is needed, throw when it is reached. See AGENTS.md (No silent page limit).";
 
 const calls = (node: Node, name: string) => node.callee?.type === "MemberExpression" && node.callee.property?.name === name;
 
@@ -96,4 +98,15 @@ const fetchRedirect = {
   },
 };
 
-export default { meta: { name: "codeotter" }, rules: { "forge-paths": forgePaths, "no-comments": noComments, "no-classes": noClasses, "no-loading-text": noLoadingText, "diff-headers": diffHeaders, "fetch-redirect": fetchRedirect } };
+const capsPages = (test?: Node | null): boolean =>
+  test?.type === "LogicalExpression" ? capsPages(test.left) || capsPages(test.right)
+    : test?.type === "BinaryExpression" && /^<=?$/.test(test.operator || "") && /page/i.test(test.left?.name || "") && typeof test.right?.value === "number";
+const pageCap = {
+  meta: { type: "problem" },
+  create(context: Context) {
+    const check = (node: Node) => { if (capsPages(node.test)) context.report({ node, message: PAGE_MESSAGE }); };
+    return { ForStatement: check, WhileStatement: check, DoWhileStatement: check };
+  },
+};
+
+export default { meta: { name: "codeotter" }, rules: { "forge-paths": forgePaths, "no-comments": noComments, "no-classes": noClasses, "no-loading-text": noLoadingText, "diff-headers": diffHeaders, "fetch-redirect": fetchRedirect, "page-cap": pageCap } };

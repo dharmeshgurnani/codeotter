@@ -588,7 +588,7 @@ export async function resolveFixedComments(pr: Pick<PullRequest, "url" | "number
   if (!REPO_RE.test(repo)) throw new Error("Invalid repository");
   const [owner, name] = repo.split("/");
   const threads: GhThread[] = [];
-  for (let cursor = "", page = 0; page < 20; page++) {
+  for (let cursor = ""; ; ) {
     const raw: unknown = JSON.parse(await ghAsApp(repo, ["api", "graphql", "-f", `query=${THREADS_QUERY}`, "-f", `owner=${owner}`, "-f", `name=${name}`, "-F", `number=${Number(pr.number)}`, ...(cursor ? ["-f", `cursor=${cursor}`] : [])]));
     const rt = (raw as { data?: { repository?: { pullRequest?: { reviewThreads?: { nodes?: unknown; pageInfo?: { hasNextPage?: unknown; endCursor?: unknown } } } } } } | null)?.data?.repository?.pullRequest?.reviewThreads;
     if (Array.isArray(rt?.nodes)) threads.push(...(rt.nodes as GhThread[]));

@@ -301,6 +301,15 @@ async function pb(path: string, init: RequestInit = {}, retry = true): Promise<u
   if (!res.ok) throw new Error(`Storage ${res.status}: ${pbError(await res.text())}`);
   return res.status === 204 ? null : res.json();
 }
+/** Every row of a collection query, page by page. */
+async function pbAll<T>(query: string, keep: (row: Record<string, unknown>) => T[]): Promise<T[]> {
+  const out: T[] = [];
+  for (let page = 1; ; page++) {
+    const r = await pb(`collections/${query}&perPage=500&page=${page}`);
+    out.push(...pbItems(r).flatMap(keep));
+    if (page >= (Number(isObj(r) && r.totalPages) || 1)) return out;
+  }
+}
 function pbError(text: string): string {
   try {
     const j: unknown = JSON.parse(text);
@@ -339,15 +348,7 @@ const pbStore: PbStore = {
     const hit = await pbFind(r.pr.url);
     await pb(hit ? `collections/reviews/records/${hit.id}` : "collections/reviews/records", { method: hit ? "PATCH" : "POST", body });
   },
-  async all() {
-    const out: ReviewRecord[] = [];
-    for (let page = 1; ; page++) {
-      const r = await pb(`collections/reviews/records?perPage=500&page=${page}&sort=-at&fields=data`);
-      out.push(...pbItems(r).map((i) => i.data).filter(isReviewRecord));
-      if (page >= (Number(isObj(r) && r.totalPages) || 1)) break;
-    }
-    return out;
-  },
+  all: () => pbAll("reviews/records?sort=-at&fields=data", (x) => (isReviewRecord(x.data) ? [x.data] : [])),
   reviews() {
     return this.all();
   },
@@ -358,13 +359,7 @@ const pbStore: PbStore = {
   addEvent: async (e) => { await pb("collections/analytics/records", { method: "POST", body: JSON.stringify({ kind: e.kind, repo: e.repo, url: e.url, at: e.at, data: e }) }); },
   async events(since) {
     const filter = encodeURIComponent(`at>="${isoSince(since).replace("T", " ")}"`);
-    const out: AnalyticsEvent[] = [];
-    for (let page = 1; ; page++) {
-      const r = await pb(`collections/analytics/records?perPage=500&page=${page}&sort=-at&fields=data&filter=${filter}`);
-      out.push(...pbItems(r).map((i) => i.data).filter(isEvent));
-      if (page >= (Number(isObj(r) && r.totalPages) || 1)) break;
-    }
-    return out;
+    return pbAll(`analytics/records?sort=-at&fields=data&filter=${filter}`, (x) => (isEvent(x.data) ? [x.data] : []));
   },
   async trimEvents(before) {
     const filter = encodeURIComponent(`at<"${isoSince(before).replace("T", " ")}"`);
@@ -402,7 +397,7 @@ const pbStore: PbStore = {
     return isAuthResult(r) ? r : null;
   },
   userFile: (id, file) => fetch(`${PB_URL}/api/files/users/${id}/${file}`, { redirect: "error", signal: AbortSignal.timeout(10000) }),
-  users: async () => pbItems(await pb("collections/users/records?perPage=200&sort=created")).flatMap((x) => (isUserRecord(x) ? [x] : [])),
+  users: () => pbAll("users/records?sort=created", (x) => (isUserRecord(x) ? [x] : [])),
   setRole: (id, role) => pb(`collections/users/records/${id}`, { method: "PATCH", body: JSON.stringify({ role }) }),
   identities: async (id) => pbItems(await pb(`collections/_externalAuths/records?perPage=50&filter=${pbFilterEq("recordRef", String(id))}`)).map((i) => String(i.provider)),
   deleteUser: (id) => pb(`collections/users/records/${encodeURIComponent(id)}`, { method: "DELETE" }),

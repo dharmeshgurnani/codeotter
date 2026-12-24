@@ -38,6 +38,12 @@ test("stored reviews: full listing, light guard queries, one-time file import", 
       const page = Number(url.searchParams.get("page") || 1);
       return ok({ items: Array.from({ length: 500 }, (_, i) => ({ data: record(`https://github.com/acme/api/pull/${(page - 1) * 500 + i + 1}`, "2026-01-01T00:00:00Z") })), totalPages: TOTAL / 500 });
     }
+    if (p === "/api/collections/users/records") {
+      const page = Number(url.searchParams.get("page") || 1);
+      const per = Number(url.searchParams.get("perPage") || 30);
+      const all = Array.from({ length: 1201 }, (_, i) => ({ id: `u${i}`, role: "developer", username: `u${i}`, email: "" }));
+      return ok({ items: all.slice((page - 1) * per, page * per), totalPages: Math.ceil(all.length / per) });
+    }
     return Response.json({ message: `fake pb: ${method} ${p}` }, { status: 404 });
   };
   ctx.after(() => { globalThis.fetch = realFetch; rmSync(home, { recursive: true, force: true }); });
@@ -56,6 +62,9 @@ test("stored reviews: full listing, light guard queries, one-time file import", 
   assert.equal((await store.all()).length, TOTAL, "every page is read, past 40 pages");
   assert.ok(reviewGets.every((u) => u.searchParams.get("fields") === "data"));
   ctx.diagnostic("all() reads every page instead of stopping at 20,000");
+
+  assert.equal((await store.users()).length, 1201);
+  ctx.diagnostic("users() reads every page instead of stopping at 200 accounts");
 
   reviewGets.length = 0;
   assert.equal(await store.hasReviewUnder("repo", "gitea~"), true);

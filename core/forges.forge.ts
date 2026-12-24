@@ -383,13 +383,13 @@ function gitea(id: string, f: AuthedConfig): Forge {
   };
   const list = async <T = unknown>(path: string): Promise<T[]> => {
     const rows: T[] = [];
-    for (let page = 1; page <= 1000; page++) {
+    for (let page = 1; ; page++) {
+      if (page > 1000) throw new Error("Git server pagination limit exceeded");
       const batch = await api<T[]>(`${path}${path.includes("?") ? "&" : "?"}limit=50&page=${page}`);
       if (!Array.isArray(batch)) throw new Error("Invalid git server list response");
       if (!batch.length) return rows;
       rows.push(...batch);
     }
-    throw new Error("Git server pagination limit exceeded");
   };
   const r = (repo: string) => `repos/${native(repo)}`;
   const normalize = (p: GiteaPull, repo: string, files?: PrFile[], commits?: PrCommit[]) => pullRequest({

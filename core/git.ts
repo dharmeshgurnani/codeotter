@@ -278,7 +278,7 @@ async function getGitHubAppRepos(appConfig: GitHubAppConfig | null | undefined):
       if (!instToken) continue;
 
       let page = 1;
-      while (page <= 10) {
+      for (;;) {
         const reposRes = await guardedFetch("github", "GitHub", `https://api.github.com/installation/repositories?per_page=100&page=${page}`, {
           headers: {
             authorization: `Bearer ${instToken}`,
@@ -375,7 +375,7 @@ export async function repositoryChoices(owner = ""): Promise<string[]> {
     if (savedGhToken) {
       try {
         let page = 1;
-        while (page <= 10) {
+        for (;;) {
           const ghUrl = `https://api.github.com/user/repos?per_page=100&page=${page}&visibility=all&affiliation=owner,collaborator,organization_member&sort=updated`;
           const res = await guardedFetch("github", "GitHub", ghUrl, {
             headers: {
@@ -415,7 +415,7 @@ export async function repositoryChoices(owner = ""): Promise<string[]> {
             for (const org of orgs as { login?: string }[]) {
               if (org.login) {
                 let page = 1;
-                while (page <= 5) {
+                for (;;) {
                   const res = await guardedFetch("github", "GitHub", `https://api.github.com/orgs/${encodeURIComponent(org.login)}/repos?per_page=100&page=${page}&type=all&sort=updated`, {
                     headers: {
                       authorization: `Bearer ${savedGhToken}`,

@@ -11,7 +11,7 @@
   },
   "overrides": [
     { "files": ["core/**", "tui/**", "bin/**"], "rules": { "codeotter/fetch-redirect": "error" } },
-    { "files": ["core/**", "tui/**"], "excludeFiles": ["core/diff-parse.ts"], "rules": { "codeotter/diff-headers": "error" } },
+    { "files": ["core/**", "tui/**"], "excludeFiles": ["core/diff-parse.ts"], "rules": { "codeotter/diff-headers": "error", "codeotter/page-cap": "error" } },
     { "files": ["core/**"], "rules": {
       "codeotter/forge-paths": "error",
       "codeotter/no-classes": "error",
