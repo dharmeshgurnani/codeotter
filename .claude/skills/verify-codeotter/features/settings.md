@@ -16,6 +16,15 @@ Settings pages are tables and dialogs under Workspace and System in the sidebar.
 - Sidebar: `System`, then `Model provider`. Sidebar: `Workspace`, then `Audit log`.
 - Direct address: `/settings/<page>`, for example `/settings/model`, `/settings/git`, `/settings/oauth`, `/settings/audit`.
 
+## Where it lives
+
+- `core/settings-pages.ts`: every page as JSON (`SETTINGS_PAGES`), its access level, save and row actions.
+- `core/routes/settings.http.ts`: reading, saving and row actions, audited through `settingsChanges()`.
+- `web/src/settings-page.tsx`: the page shell that loads a page and renders it.
+- `web/src/components/json-form.tsx`: the one renderer for every settings field.
+- `web/src/app-sidebar.tsx`: the Workspace and System menus.
+- `core/audit.ts`: the audit log, masking and its page.
+
 ## Driving it with control
 
 Preconditions:

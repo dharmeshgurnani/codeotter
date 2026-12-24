@@ -55,7 +55,7 @@ control cli --input change.diff -- review --diff - --json
 - Read `*.aria.yml` to find role names. Prefer them over CSS selectors and coordinates.
 - `api` calls the server with the session of the last `page`; `cli` runs the real `codeotter` command in the run's home.
 - Write paths without the leading slash. Git Bash turns `/settings/model` into a Windows path.
-- A new or changed user path belongs in the map: add steps to `journeys.ts` and to its file in `features/`.
+- A new or changed user path belongs in the map: change its file in `features/`, and its steps in `journeys.ts` when it has a journey. Features without a journey are in the map too; their files say `No journey yet.` and list the `page` and `api` calls that drive them.
 
 ## Evidence
 
