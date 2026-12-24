@@ -4,19 +4,11 @@ import { join } from "node:path";
 import { CODEOTTER_HOME } from "./config.ts";
 import { guardedFetch } from "./outbound.net.ts";
 import type { OutboundKey } from "./outbound.net.ts";
+import { PROVIDER_DEFS } from "./provider-defs.ts";
+import type { CloudProviderDef } from "./provider-defs.ts";
 import type { BinaryRuntime, LocalModel, ModelCatalog, Runtime } from "./local-models.net.ts";
 
-export interface ProviderDef {
-  label: string;
-  api: string;
-  baseUrl: string;
-  models: string[];
-  keyEnv?: string;
-  keyUrl?: string;
-  noKey?: boolean;
-  maxTokens?: boolean;
-  local?: LocalModel;
-}
+export interface ProviderDef extends CloudProviderDef { local?: LocalModel }
 export interface S1ProviderDef {
   label: string;
   baseUrl: string;
@@ -93,18 +85,7 @@ export function providerIcon(key: string): string {
   return HF_AVATARS[k] || HF_LOGO;
 }
 
-export const PROVIDERS: Record<string, ProviderDef> = {
-  anthropic: { label: "Anthropic", api: "anthropic", baseUrl: "https://api.anthropic.com", models: ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-4-5"], keyEnv: "ANTHROPIC_API_KEY", keyUrl: "https://console.anthropic.com/settings/keys" },
-  openai: { label: "OpenAI (ChatGPT)", api: "openai", baseUrl: "https://api.openai.com/v1", models: ["gpt-6.2-sol", "gpt-6.2-astra", "gpt-6-luna"], keyEnv: "OPENAI_API_KEY", keyUrl: "https://platform.openai.com/api-keys" },
-  gemini: { label: "Google Gemini", api: "openai", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", models: ["gemini-2.5-flash", "gemini-2.5-pro"], keyEnv: "GEMINI_API_KEY", keyUrl: "https://aistudio.google.com/apikey" },
-  minimax: { label: "MiniMax", api: "openai", baseUrl: "https://api.minimax.io/v1", models: ["MiniMax-M3", "MiniMax-M2.5"], keyEnv: "MINIMAX_API_KEY", keyUrl: "https://platform.minimax.io/user-center/basic-information/interface-key" },
-  openrouter: { label: "OpenRouter", api: "openai", baseUrl: "https://openrouter.ai/api/v1", models: ["typesafe/jev-router", "anthropic/claude-sonnet-5", "openai/gpt-6.2-sol", "qwen/qwen3-coder", "deepseek/deepseek-chat"], keyEnv: "OPENROUTER_API_KEY", keyUrl: "https://openrouter.ai/keys" },
-  groq: { label: "Groq", api: "openai", baseUrl: "https://api.groq.com/openai/v1", models: ["openai/gpt-oss-120b"], keyEnv: "GROQ_API_KEY", keyUrl: "https://console.groq.com/keys" },
-  deepseek: { label: "DeepSeek", api: "openai", baseUrl: "https://api.deepseek.com/v1", models: ["deepseek-flash", "deepseek-v4-pro"], keyEnv: "DEEPSEEK_API_KEY", keyUrl: "https://platform.deepseek.com/api_keys" },
-  sarvam: { label: "Sarvam Token Factory", api: "openai", baseUrl: "https://api.sarvam.ai/v2", models: ["sarvam-105b", "glm5.3-flash", "deepseekv4.1-flash-1214", "gemma4", "qwen38-27b", "glm5.3"], keyEnv: "SARVAM_API_KEY", keyUrl: "https://indus.sarvam.ai/key-management", maxTokens: true },
-  ollama: { label: "Ollama (local)", api: "openai", baseUrl: "http://localhost:11434/v1", models: ["qwen2.5-coder:latest", "deepseek-coder-v2:latest", "llama3.1:latest"], noKey: true },
-  custom: { label: "Custom OpenAI-compatible", api: "openai", baseUrl: "", models: [] },
-};
+export const PROVIDERS: Record<string, ProviderDef> = { ...PROVIDER_DEFS };
 const NON_CHAT = /embed|tts|whisper|transcribe|dall-e|gpt-image|imagen|moderation|guard|aqa|-audio|realtime/i;
 export const modelCache = new Map<string, { list: ModelChoice[]; at: number }>();
 export async function listModels(kind: string, c: ModelListConfig): Promise<ModelChoice[]> {
@@ -148,7 +129,7 @@ export async function listModels(kind: string, c: ModelListConfig): Promise<Mode
 }
 export const ENV_DEFAULTS: LlmDefaults = process.env.LLM_BASE_URL
   ? { provider: "custom", baseUrl: process.env.LLM_BASE_URL, model: process.env.LLM_MODEL || "", apiKey: process.env.LLM_API_KEY || "" }
-  : { provider: "minimax", baseUrl: PROVIDERS.minimax.baseUrl, model: process.env.LLM_MODEL || "MiniMax-M3", apiKey: process.env.LLM_API_KEY || "" };
+  : { provider: "minimax", baseUrl: PROVIDERS.minimax.baseUrl, model: process.env.LLM_MODEL || PROVIDERS.minimax.models[0], apiKey: process.env.LLM_API_KEY || "" };
 const CATALOG = JSON.parse(readFileSync(join(import.meta.dirname, "models.json"), "utf8")) as ModelCatalog;
 export const DATA_DIR = process.env.PR_SCORER_DATA || join(CODEOTTER_HOME, ".local");
 export const LOCAL: Record<string, LocalModel> = Object.fromEntries(CATALOG.models.map((m) => [m.id, m]));
