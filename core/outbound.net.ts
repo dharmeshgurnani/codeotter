@@ -17,8 +17,10 @@ export type Outcome = "ok" | "fail" | "none" | number;
 
 interface State {
   next: number;
+  pausedUntil: number;
   fails: number;
   openUntil: number;
+  opened: number;
   probing: boolean;
 }
 let states = new Map<string, State>();
@@ -35,7 +37,7 @@ export function limitFor(key: string): Limit {
 }
 const stateOf = (key: string): State => {
   let s = states.get(key);
-  if (!s) states.set(key, (s = { next: 0, fails: 0, openUntil: 0, probing: false }));
+  if (!s) states.set(key, (s = { next: 0, pausedUntil: 0, fails: 0, openUntil: 0, opened: 0, probing: false }));
   return s;
 };
 const secs = (ms: number) => Math.max(1, Math.ceil(ms / 1000));
@@ -46,40 +48,54 @@ const cancelled = (e: unknown): Outcome => (e instanceof Error && e.name === "Ab
 export async function guarded<T>(key: OutboundKey, label: string, call: () => Promise<T>, judge: (v: T) => Outcome = () => "ok", judgeError: (e: unknown) => Outcome = cancelled): Promise<T> {
   const lim = limitFor(key);
   const s = stateOf(key);
-  const now = Date.now();
+  const asked = Date.now();
+  let now = asked;
   let probe = false;
-  if (s.openUntil) {
-    if (now < s.openUntil || s.probing) throw new Error(`${label} is failing (${s.fails} errors in a row): calls paused, try again in ${secs(Math.max(s.openUntil - now, 1000))} s`);
-    s.probing = probe = true;
+  let start = 0;
+  for (;;) {
+    if (s.openUntil && !probe) {
+      if (now < s.openUntil || s.probing) throw new Error(`${label} is failing (${s.fails} errors in a row): calls paused, try again in ${secs(Math.max(s.openUntil - now, 1000))} s`);
+      s.probing = probe = true;
+    }
+    if (start && start >= s.pausedUntil) break;
+    start = Math.max(now, s.next);
+    if (start - asked > lim.maxWaitMs) {
+      if (probe) s.probing = false;
+      throw new Error(`${label} rate limit: try again in ${secs(start - now)} s`);
+    }
+    if (lim.minGapMs) s.next = start + lim.minGapMs;
+    if (start === now) break;
+    await sleep(start - now);
+    now = Date.now();
   }
-  const start = Math.max(now, s.next);
-  if (start - now > lim.maxWaitMs) {
-    if (probe) s.probing = false;
-    throw new Error(`${label} rate limit: try again in ${secs(start - now)} s`);
-  }
-  if (lim.minGapMs) s.next = start + lim.minGapMs;
-  if (start > now) await sleep(start - now);
+  const opened = s.opened;
   let v: T;
   try {
     v = await call();
   } catch (e) {
-    record(s, lim, judgeError(e), probe);
+    record(s, lim, judgeError(e), probe, opened);
     throw e;
   }
-  record(s, lim, judge(v), probe);
+  record(s, lim, judge(v), probe, opened);
   return v;
 }
-function record(s: State, lim: Limit, outcome: Outcome, probe: boolean): void {
+function record(s: State, lim: Limit, outcome: Outcome, probe: boolean, opened: number): void {
   if (probe) s.probing = false;
-  if (outcome === "none") return;
+  if (typeof outcome === "number") {
+    s.pausedUntil = Math.max(s.pausedUntil, outcome);
+    s.next = Math.max(s.next, outcome);
+  }
+  if (outcome === "none" || opened !== s.opened) return;
   if (outcome === "fail") {
     s.fails++;
-    if (probe || s.fails >= lim.failures) s.openUntil = Date.now() + lim.coolMs;
+    if (probe || s.fails >= lim.failures) {
+      s.openUntil = Date.now() + lim.coolMs;
+      s.opened++;
+    }
     return;
   }
   s.fails = 0;
   s.openUntil = 0;
-  if (typeof outcome === "number") s.next = Math.max(s.next, outcome);
 }
 
 /** Epoch milliseconds to hold calls until, or 0. */
