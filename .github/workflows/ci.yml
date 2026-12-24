@@ -34,7 +34,7 @@ jobs:
             if [ -n "$files" ]; then
               grep -qv '^docs/' <<<"$files" || code=false
               grep -qE '^(core|bin|test)/|^\.github/workflows/ci\.yml$|(^|/)(Dockerfile[^/]*|\.dockerignore|docker-compose\.yml|package\.json|package-lock\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml)$' <<<"$files" || docker=false
-              grep -qE '^(plugins|\.claude-plugin|\.agents)/|^\.github/workflows/ci\.yml$' <<<"$files" || plugin=false
+              grep -qE '^(plugins|\.claude-plugin|\.agents|\.github/tools/claude-code)/|^\.github/workflows/ci\.yml$' <<<"$files" || plugin=false
             fi
           fi
           { echo "code=$code"; echo "docker=$docker"; echo "plugin=$plugin"; } | tee -a "$GITHUB_OUTPUT"
@@ -136,8 +136,10 @@ jobs:
         with: { persist-credentials: false }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: 24 }
+      - name: Install the pinned Claude Code CLI
+        run: npm ci --prefix .github/tools/claude-code --no-audit --no-fund
       - name: Validate the Claude Code marketplace and plugin manifests
-        run: npx -y @anthropic-ai/claude-code@latest plugin validate .
+        run: .github/tools/claude-code/node_modules/.bin/claude plugin validate .
   # The one check the main ruleset requires: add new jobs to needs. Skipped jobs pass.
   ci-passed:
     name: CI passed
