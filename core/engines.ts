@@ -349,8 +349,7 @@ export function deriveSuggestionFromDetail(raw: unknown, diff = ""): Finding {
     suggestion = f.suggestion
       .replace(/^(?:[ \t]*\r?\n)+/, "")
       .trimEnd()
-      .replace(/^[ \t]*```(?:suggestion|[a-zA-Z0-9_-]*)\r?\n?/i, "")
-      .replace(/\r?\n?```$/i, "")
+      .replace(/^[ \t]*(`{3,})(?:suggestion|[a-zA-Z0-9_-]*)[ \t]*\r?\n([\s\S]*?)(?:(?:\r?\n|(?<=\n))[ \t]*\1)?$/i, "$2")
       .replace(/\r?\n$/, "");
   }
   if (!suggestion && detail) {

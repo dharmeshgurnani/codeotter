@@ -94,4 +94,19 @@ test("inline suggestions fall back per comment, not per review", async (ctx) => 
   const fallback = prComments()[0][prComments()[0].indexOf("--body") + 1];
   assert.ok(["bad.js:L11", "limit.js:L12", "b.js:L13"].every((s) => fallback.includes(s)) && !fallback.includes("a.js:L10"));
   ctx.diagnostic("a rate limit mid fan-out sends the remaining comments to the PR comment");
+
+  const readme = "Run:\n```sh\nnpm test\n```";
+  const fenced = (files: string[]) => postInlineSuggestionsOnPr({ ...target(files), review: { findings: target(files).review.findings.map((f) => ({ ...f, suggestion: readme })) } } as unknown as Parameters<typeof postInlineSuggestionsOnPr>[0], repo, { agentPrompts: false });
+  const block = `\`\`\`\`suggestion\n${readme}\n\`\`\`\``;
+  reset();
+  await fenced(["README.md"]);
+  const inline = reviews()[0].find((x) => x.startsWith("comments[][body]="));
+  assert.ok(inline?.endsWith(block), "the inline suggestion fence is longer than any backtick run inside it");
+  reset();
+  await fenced(["bad.js"]);
+  assert.ok(prComments()[0][prComments()[0].indexOf("--body") + 1].endsWith(block), "so is the fallback comment's");
+  const { formatReviewComment } = await import("../core/comments.ts");
+  const comment = formatReviewComment({ pr: { url: target([]).pr.url, number: 3, title: "t", author: { login: "dev" }, baseRefName: "main", headRefName: "f", changedFiles: 1, additions: 1, deletions: 0, files: [] }, blast: { score: 1, files: 1, lines: 1, dirs: 1, hotspots: [], testFiles: 0, outsideCallers: 0, outsideFiles: 0 }, review: { summary: "s", verdict: "comment", scores: { quality: 80, correctness_risk: 10, test_coverage: 50, readability: 80, pr_hygiene: 80 }, findings: [{ file: "README.md", line: 4, title: "Docs", severity: "low", detail: "d", suggestion: readme }], walkthrough: [] } } as unknown as Parameters<typeof formatReviewComment>[0]);
+  assert.ok(comment.includes(block), "and the review comment's");
+  ctx.diagnostic("suggestions containing ``` get a longer fence everywhere they are posted");
 });

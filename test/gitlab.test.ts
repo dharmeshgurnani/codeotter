@@ -115,7 +115,7 @@ test("GitLab adapter and webhooks", async (ctx) => {
       ]);
       const one = { path: "src/a.ts", line: 12, startLine: 10, body: "<!-- codeotter:suggestion:src/a.ts:12 -->\nfix\n```suggestion\nx\ny\nz\n```" };
       const two = { path: "src/a.ts", line: 99, body: "outside\n```suggestion\nq\n```" };
-      const context = { path: "src/a.ts", line: 13, body: "unchanged line" };
+      const context = { path: "src/a.ts", line: 13, body: "unchanged line\n````suggestion\n```sh\nnpm test\n```\n````" };
       const renamed = { path: "src/b.ts", line: 2, body: "renamed file" };
       const failed = await gl.inline(REPO, 7, [one, two, context, renamed], head);
       assert.deepEqual(failed, [two], "a line GitLab cannot anchor goes to the fallback comment");
@@ -127,11 +127,12 @@ test("GitLab adapter and webhooks", async (ctx) => {
       assert.deepEqual(posts[3].body?.position, { ...at, old_path: "src/old.ts", new_path: "src/b.ts", new_line: 2, old_line: 2 }, "a renamed file keeps its old path");
       assert.match(String(posts[0].body?.body), /```suggestion:-2\+0\nx\ny\nz\n```/);
       assert.match(String(posts[1].body?.body), /```suggestion:-0\+0\nq/);
+      assert.match(String(posts[2].body?.body), /^````suggestion:-0\+0\n```sh\nnpm test\n```\n````$/m, "a longer fence keeps its length");
       assert.ok(gl.multiLineSuggestions);
       reset([diffs, ["GET", `${P}/merge_requests/7`, () => ({ iid: 7, diff_refs: refs })], ["POST", `${P}/merge_requests/7/discussions`, () => new Response("", { status: 401 })]]);
       await assert.rejects(gl.inline(REPO, 7, [one, two]), /401/);
       assert.equal(sent.filter((s) => s.method === "POST").length, 1);
-      ctx.diagnostic("inline discussions with base/start/head SHAs, old_line on unchanged lines, suggestion:-N+0, 400 falls back, 401 throws");
+      ctx.diagnostic("inline discussions with base/start/head SHAs, old_line on unchanged lines, suggestion:-N+0 on any fence length, 400 falls back, 401 throws");
     }
 
     {

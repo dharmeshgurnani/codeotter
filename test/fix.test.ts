@@ -63,6 +63,8 @@ test("Fix with AI: prompts, patch check, /fix", async (ctx) => {
 
   assert.equal(deriveSuggestionFromDetail({ file: "a.js", line: 2, title: "t", suggestion: "\n    return 1;\n  }\n" }).suggestion, "    return 1;\n  }");
   assert.equal(deriveSuggestionFromDetail({ file: "a.js", line: 2, title: "t", suggestion: "```js\n  x();\n```" }).suggestion, "  x();");
+  assert.equal(deriveSuggestionFromDetail({ file: "README.md", line: 2, title: "t", suggestion: "````suggestion\n```sh\nnpm test\n```\n````" }).suggestion, "```sh\nnpm test\n```");
+  assert.equal(deriveSuggestionFromDetail({ file: "README.md", line: 2, title: "t", suggestion: "Run:\n```sh\nnpm test\n```" }).suggestion, "Run:\n```sh\nnpm test\n```");
   ctx.diagnostic("suggestions keep indentation");
 
   const head = "export function total(items) {\n  const t = sum(items);\n  return t * 1.15;\n}\n";

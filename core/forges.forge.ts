@@ -1629,7 +1629,7 @@ function gitlab(id: string, f: AuthedConfig): Forge {
       const failed: typeof list0 = [];
       for (const c of list0) {
         const above = c.startLine && c.startLine < c.line ? c.line - c.startLine : 0;
-        const body = c.body.replace(/^```suggestion$/m, `\`\`\`suggestion:-${above}+0`);
+        const body = c.body.replace(/^(`{3,})suggestion$/m, `$1suggestion:-${above}+0`);
         const file = files.find((d) => (d.new_path || d.old_path) === c.path);
         const oldLine = contextOldLines(String(file?.diff || "")).get(c.line);
         try {
