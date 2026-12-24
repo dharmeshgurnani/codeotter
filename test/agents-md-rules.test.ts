@@ -58,6 +58,11 @@ test("AGENTS.md whole-program rules", async (ctx) => {
   assert.deepEqual(loose, [], `Pi versions are exact, upgraded on purpose. Fix: pin the version without ^ or ~. See AGENTS.md (Backend dependencies).`);
   ctx.diagnostic("core/ imports only node:, Hono and Pi, and Pi is pinned");
 
+  const webPkg: unknown = JSON.parse(readFileSync(join(ROOT, "web", "package.json"), "utf8"));
+  const twoCopies = typeof webPkg === "object" && webPkg !== null && Object.values(webPkg).some((v) => typeof v === "object" && v !== null && "playwright" in v);
+  assert.equal(twoCopies, false, "web/package.json lists playwright beside @playwright/test; when a bump moves only one, Playwright refuses test(). Fix: remove playwright and import from @playwright/test, which brings its own copy. See AGENTS.md (One Playwright).");
+  ctx.diagnostic("web/ depends on one Playwright package");
+
   const home = mkdtempSync(join(tmpdir(), "codeotter-agents-md-"));
   Object.assign(process.env, { CODEOTTER_HOME: home, CODEOTTER_UPDATE_CHECK: "0", PB_URL: PB, PB_ADMIN_PASSWORD: "test-only" });
   delete process.env.PR_SCORER_RECOVERY;
