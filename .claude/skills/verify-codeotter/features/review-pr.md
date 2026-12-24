@@ -1,0 +1,39 @@
+# Review a pull request
+
+Home lists the open pull requests of the active organization. Choosing one reviews it: the page shows the summary, scores, gates and findings, the review is stored, and the git server receives the comments.
+
+## Sub-features
+
+- `pr-waiting` lists an open pull request on Home.
+- `pr-review` runs the review and shows summary and findings.
+- `pr-list` shows the finished review with its verdict and scores.
+- `pr-post` posts the scores, the review and the inline finding.
+- `pr-scope` hides both from another organization.
+
+## How to get to it (user POV)
+
+- Choose the pull request on Home, or on its repository's `Open pull requests` page.
+- Open `/review?pr=<pull request address>`.
+- Push to the pull request or comment on it: the webhook queues a review.
+
+## Driving it with control
+
+Preconditions:
+
+- `control doctor` is all `ok`. The journey onboards the instance if needed and sets both models.
+- `acme/shop` #7 has not been reviewed on this instance.
+
+- **Whole journey.** Run `control drive review-pr`. Six `ok` lines and exit code 0.
+- **Open Home.** Step 1, or `control page "" --name home`. `#7 Apply the discount to order totals` is listed.
+- **Choose the pull request.** Step 2. The review page shows the summary, then `Discount divides by 10 instead of 100`, and `Re-run AI review` becomes available.
+- **Return to Home.** Choose `Home`. Step 3. The row for #7 reads `Changes requested` with its scores.
+- **Stored review.** Run `control api GET "api/reviews?org=gitea~acme"`. Step 4. One review for #7, verdict `request_changes`.
+- **Comments on the git server.** Step 5. `review-pr/posted.json` has a scores comment, a review comment and an inline review with the finding.
+- **Another organization.** Run `control api GET "api/reviews?org=gitea~other"`. Step 6. `reviewed` and `open` are empty.
+
+## Gotchas
+
+- `Re-run AI review` is disabled while a review runs. The summary can appear before the run ends, so wait for the button.
+- The review page may show `Repository files unavailable`. Expected: the stub git server has no TLS and git is hidden from the app, so the reviewer reads the diff only.
+- The scores are System One's. 55 is the language model's quality score; seeing it means the wrong engine scored.
+- Webhook and comment-triggered reviews are listed as entry points but not driven by this journey. Report them as not covered.
