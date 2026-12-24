@@ -15,6 +15,7 @@ import { reviewConfig } from "./context.ts";
 import { judge, scoreWithSystemOne } from "./engines.ts";
 import { startOrPollReview, withoutTranscript } from "./review.ts";
 import { loadDeliveries, redeliverGitHubFailures, syncForwarders } from "./queue.ts";
+import { sweepSandboxes } from "./sandbox.ts";
 import { repoOf } from "./views.ts";
 import { AZURE_ORG_RE } from "./settings-pages.ts";
 import { checkRepoScope } from "./access.ts";
@@ -148,6 +149,7 @@ if (IS_SERVER) {
   listen(Number(PORT), async () => {
     console.log(`CodeOtter on http://localhost:${PORT} (repo ${REPO || "none"}, model ${(await llmConfig()).model}, store ${PB_URL ? `PocketBase ${PB_URL}` : "scores/"})`);
     syncForwarders().catch((e) => console.warn(`[forwarder] ${e.message}`));
+    sweepSandboxes().catch((e) => console.warn(`[sandbox] sweep: ${e.message}`));
     redeliverGitHubFailures().catch((e) => console.warn(`[webhook github] redelivery: ${e.message}`));
   }, (e) => {
     console.error(e.code === "EADDRINUSE" ? `Port ${PORT} is already in use (set PORT to pick another)` : `Cannot listen on ${PORT}: ${e.message}`);

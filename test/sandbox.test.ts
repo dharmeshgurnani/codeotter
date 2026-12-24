@@ -55,7 +55,7 @@ test("sandbox run", async (ctx) => {
     assert.equal((await S.sandboxConfig("acme/app")).enabled, false);
     ctx.diagnostic("setting off: never runs");
 
-    const argv = S.dockerRunArgs({ name: "codeotter-sbx-x", image: "node:22", dir: "/tmp/w", script: "npx vitest run", args: ["a; rm -rf /", "$(id)"], network: false, user: "1000:1000" });
+    const argv = S.dockerRunArgs({ name: "codeotter-sbx-x", owner: "o", image: "node:22", dir: "/tmp/w", script: "npx vitest run", args: ["a; rm -rf /", "$(id)"], network: false, user: "1000:1000" });
     const flag = (f: string) => argv[argv.indexOf(f) + 1];
     assert.equal(argv[0], "run");
     assert(argv.includes("--rm") && argv.includes("--read-only"));
@@ -68,15 +68,16 @@ test("sandbox run", async (ctx) => {
     assert.equal(flag("--cpus"), "2");
     assert.equal(flag("--pids-limit"), "256");
     assert.equal(flag("--mount"), "type=bind,source=/tmp/w,target=/work");
+    assert.deepEqual(argv.filter((_, i) => argv[i - 1] === "--label"), ["codeotter.sandbox=1", "codeotter.owner=o"]);
     assert(!argv.some((a) => /docker\.sock/.test(a)));
     assert(!argv.includes("--privileged") && !argv.includes("-v") && !argv.includes("--env-file"));
     assert.deepEqual(argv.filter((_, i) => argv[i - 1] === "--env"), ["HOME=/tmp", "CI=true"]);
     assert.deepEqual(argv.slice(argv.indexOf("node:22") + 1), ["-c", 'npx vitest run "$@"', "sh", "a; rm -rf /", "$(id)"]);
-    assert.equal(S.dockerRunArgs({ name: "n", image: "i", dir: "/d", script: "npm ci", args: [], network: true, user: "65534:65534" })[S.dockerRunArgs({ name: "n", image: "i", dir: "/d", script: "npm ci", args: [], network: true, user: "65534:65534" }).indexOf("--network") + 1], "bridge");
-    assert.throws(() => S.dockerRunArgs({ name: "n", image: "i", dir: "/d,readonly=false", script: "x", args: [], network: false, user: "1:1" }));
+    assert.equal(S.dockerRunArgs({ name: "n", owner: "o", image: "i", dir: "/d", script: "npm ci", args: [], network: true, user: "65534:65534" })[S.dockerRunArgs({ name: "n", owner: "o", image: "i", dir: "/d", script: "npm ci", args: [], network: true, user: "65534:65534" }).indexOf("--network") + 1], "bridge");
+    assert.throws(() => S.dockerRunArgs({ name: "n", owner: "o", image: "i", dir: "/d,readonly=false", script: "x", args: [], network: false, user: "1:1" }));
     ctx.diagnostic("docker argv: network none, limits, non-root, targets as positional args");
 
-    const step = { name: "n", image: "i", script: "x", args: [], network: false, user: "65534:65534" };
+    const step = { name: "n", owner: "o", image: "i", script: "x", args: [], network: false, user: "65534:65534" };
     const inVolume = S.dockerRunArgs({ ...step, dir: "codeotter-sandbox-x/work", volume: "codeotter_sandbox" });
     const onHost = S.dockerRunArgs({ ...step, dir: "/d" });
     const at = onHost.indexOf("--mount") + 1;

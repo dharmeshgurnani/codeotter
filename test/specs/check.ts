@@ -87,14 +87,16 @@ breaks("OutboundBreaker", "Before408", "NothingSentWhileOpen", "a breaker not ch
 breaks("OutboundBreaker", "Before409", "NothingSentWhilePaused", "a pause not checked again after a wait, as before #409, is caught");
 breaks("OutboundBreaker", "OldResults", "CoolDownHolds", "a call sent before the breaker opened that closes it during the cool-down is caught");
 
-holds("SandboxCleanup", "", "the container and temp tree of every run are removed after a time-out, a cancel or a clean exit, the tree last");
+holds("SandboxCleanup", "", "the container and temp tree of every run are removed, the tree last; none runs after an exit and the next start removes what is left");
+holds("SandboxCleanup", "QuickCreate", "an exit leaves no container, without the next start, when Docker creates one within the pause");
 neverSettles("SandboxCleanup", "NoRemoval", "a killed client without docker rm is caught");
 neverSettles("SandboxCleanup", "OneRemoval", "a single docker rm that races the container's creation is caught");
 breaks("SandboxCleanup", "TreeFirst", "TreeOutlivesContainer", "a tree removed before its container is caught");
 neverSettles("SandboxCleanup", "NoExitCleanup", "an exit without stopSandboxes() is caught");
-breaks("SandboxCleanup", "FindingCancelThenExit", "NoneRunsAfterExit", "known: an exit right after a cancel or time-out can leave the container running");
-breaks("SandboxCleanup", "FindingCreateDuringExit", "NoneLeftAfterExit", "known: an exit while Docker creates the container leaves it behind, not started");
-breaks("SandboxCleanup", "FindingStartDuringExit", "NoneRunsAfterExit", "known: a docker client that outlives CodeOtter can start the container during the exit");
+breaks("SandboxCleanup", "DropsName", "NoneRunsAfterExit", "a removal that forgets the container before it is gone (#405) is caught");
+breaks("SandboxCleanup", "OneExitRemoval", "NoneLeftAfterExit", "a single docker rm at exit that races the container's creation (#406) is caught");
+breaks("SandboxCleanup", "NoSweep", "NoneLeftAfterRestart", "a start that leaves the containers of an earlier run (#406) is caught");
+breaks("SandboxCleanup", "ClientSurvives", "NoneRunsAfterExit", "a docker client that outlives CodeOtter and starts the container (#407) is caught");
 
 const unchecked = readdirSync(specs).filter((f) => f.endsWith(".cfg") && !checked.has(f));
 if (unchecked.length) throw new Error(`Not checked: ${unchecked.join(", ")}`);

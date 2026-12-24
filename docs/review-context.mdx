@@ -100,7 +100,7 @@ The container runs as a non-root user with 2 CPUs, 2 GB of memory, 256 processes
 - The commands come only from Repository settings, never from the model, the pull request or `.codeotter.json`.
 - The language model, or the decision model with a yes/no question per target when there is no language model, picks which of the listed test targets to run. A pick outside the list is dropped.
 - Pass or fail, the exit code, the failed tests (parsed from TAP, Jest/Vitest, pytest, go and cargo output) and the end of the output go to both engines as untrusted evidence, and to a **Sandbox run** section on the review page. A run that cannot start shows its error.
-- A time-out or cancel removes the container and the temporary tree.
+- A time-out, a cancel or stopping CodeOtter removes the container and the temporary tree. When the server starts, it also removes containers that an earlier server process of the same installation left behind, matched by their `codeotter.owner` label.
 
 ### Head fetch per provider
 
