@@ -134,6 +134,25 @@ test("check runs and check overrides", async (ctx) => {
   assert.match(String((failed.output as { summary: string }).summary), /Model provider answered 500: overloaded/);
   ctx.diagnostic("App installed: check run created in progress, completed in 3 requests, failure carries the error");
 
+  assert.deepEqual(await store.getSetting("checksInFlight"), {}, "a finished or failed review leaves nothing in flight");
+  await mc.checksStarted("acme/app", SHA, url, 2);
+  assert.deepEqual(Object.keys((await store.getSetting("checksInFlight")) || {}), [`acme/app@${SHA}`], "a running review is recorded before its check run is created");
+  const fresh = new URL("../core/merge-checks.ts?restart", import.meta.url).href;
+  const restarted = (await import(fresh)) as typeof mc;
+  const left = await restarted.interruptedChecks();
+  assert.deepEqual(left.map((c) => [c.repo, c.sha, c.prUrl, c.checks]), [["acme/app", SHA, url, true]]);
+  const running = routes;
+  routes = (c) => (new URL(c.url).pathname === `/repos/acme/app/commits/${SHA}/check-runs` ? json({ check_runs: [{ id: 501, status: "in_progress" }] }) : running(c));
+  calls.length = 0;
+  assert.equal(await restarted.closeInterruptedChecks(left), 1);
+  routes = running;
+  const interrupted = calls.filter((c) => c.method !== "GET");
+  assert.deepEqual(interrupted.map((c) => [c.method, new URL(c.url).pathname]), [["PATCH", "/repos/acme/app/check-runs/501"]], "the run left in progress is completed, not a new one created");
+  assert.equal(interrupted[0].body?.conclusion, "failure");
+  assert.match(String((interrupted[0].body?.output as { summary: string }).summary), /restarted before the review finished/);
+  assert.deepEqual(await store.getSetting("checksInFlight"), {}, "nothing left to close at the next start");
+  ctx.diagnostic("a restart completes the check run a dead review left in progress");
+
   const permitted = routes;
   routes = (c) => (new URL(c.url).pathname.startsWith("/repos/acme/old/check-runs") ? json({ message: "Resource not accessible by integration" }, 403) : new URL(c.url).pathname === "/repos/acme/old/installation" ? json({ id: 9 }) : permitted(c));
   calls.length = 0;

@@ -14,6 +14,7 @@ import type { AnalyticsEvent } from "./analytics.ts";
 import type { LearnedState } from "./learned.ts";
 import type { SandboxSettings } from "./sandbox.ts";
 import type { McpToken } from "./mcp-tokens.ts";
+import type { InFlightCheck } from "./merge-checks.ts";
 
 export interface Invite { id: string; provider: string; pb: string; login: string; role: Role; repos?: string[]; at?: string }
 export interface GithubAppSetting { id?: number | string; slug?: string; owner?: string; pem?: string; clientId?: string; clientSecret?: string; webhookSecret?: string; forwardSecret?: string; actionSecret?: string }
@@ -54,6 +55,7 @@ export interface SettingsMap {
   issueTrackers: TrackerSettings;
   sso: SsoSetting;
   mcpTokens: McpToken[];
+  checksInFlight: Record<string, InFlightCheck>;
   [webhook: `${string}Webhook`]: { secret?: string };
   [origin: `${string}Origin`]: string;
   [learned: `learned:${string}`]: LearnedState;
