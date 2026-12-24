@@ -3,13 +3,14 @@ import { Hono } from "hono";
 import type { Context } from "hono";
 import { makeForge } from "../forges.forge.ts";
 import { APP_URL, FORGE_IDS, forgeActive, forgeOrigin, FORGES } from "../config.ts";
-import { contextNote, LOCAL, LOCAL_LLM, LOCAL_S1, modelCache, modelReady, PROVIDERS, S1_PROVIDERS } from "../providers.ts";
+import { contextNote, LOCAL_LLM, LOCAL_S1, modelCache, modelReady, PROVIDERS } from "../providers.ts";
 import { downloadModel, downloads, localStatus } from "../local-models.net.ts";
+import type { LocalModel } from "../local-models.net.ts";
 import { PB_URL, store } from "../store.net.ts";
 import { applyGithubToken, ghAsync, repoLabel, repos, repositoryChoices } from "../git.ts";
 import { llmConfig, s1Config } from "../models.ts";
 import { reposChanged } from "../queue.ts";
-import { AZURE_ORG_RE, entraTenant, FORGE_CONNECTIONS, LOGIN_PROVIDERS, oauthProvider } from "../settings-pages.ts";
+import { AZURE_ORG_RE, entraTenant, FORGE_CONNECTIONS, LOGIN_PROVIDERS, oauthProvider, SETTINGS_PAGES } from "../settings-pages.ts";
 import { audit, auditRepos, settingsChanges } from "../audit.ts";
 import { guardedFetch } from "../outbound.net.ts";
 import { errorMessage, gate, isRecord, jsonBody, own } from "./middleware.http.ts";
@@ -115,26 +116,24 @@ onboarding.post("/save-provider", async (c) => {
 
 onboarding.post("/save-models", async (c) => {
   const body = await jsonBody(c);
-  if (isRecord(body.s1)) {
-    const s1 = body.s1, provider = String(s1.provider);
-    if (LOCAL_S1.some((m) => m.id === provider)) {
-      await store.setSetting("s1", { provider });
-      const m = LOCAL[provider];
-      if (m && !modelReady(m) && !downloads.get(m.id)?.active) downloadModel(m);
-    } else if (S1_PROVIDERS[provider] || provider === "custom") {
-      await store.setSetting("s1", { provider, model: String(s1.model || ""), apiKey: String(s1.apiKey || ""), baseUrl: String(s1.baseUrl || "") });
+  const next: Record<string, Record<string, unknown>> = {};
+  const pending: LocalModel[] = [];
+  for (const key of ["s1", "llm"] as const) {
+    const v = body[key];
+    if (!isRecord(v)) continue;
+    const id = String(v.provider);
+    const local = (key === "s1" ? LOCAL_S1 : LOCAL_LLM).find((m) => m.id === id);
+    if (local) {
+      next[key] = { provider: key === "llm" ? `local_${id}` : id };
+      pending.push(local);
+      continue;
     }
+    const prev = (await store.getSetting(key)) || {};
+    const same = prev.provider === id;
+    next[key] = { provider: id, model: v.model || (same ? prev.model : ""), apiKey: v.apiKey, baseUrl: v.baseUrl || (same ? prev.baseUrl : ""), ...(same && prev.contextChars ? { contextChars: prev.contextChars } : {}) };
   }
-  if (isRecord(body.llm)) {
-    const llm = body.llm, provider = String(llm.provider);
-    if (LOCAL_LLM.some((m) => m.id === provider)) {
-      await store.setSetting("llm", { provider: `local_${provider}` });
-      const m = LOCAL[provider];
-      if (m && !modelReady(m) && !downloads.get(m.id)?.active) downloadModel(m);
-    } else if (PROVIDERS[provider]) {
-      await store.setSetting("llm", { provider, model: String(llm.model || ""), apiKey: String(llm.apiKey || ""), baseUrl: String(llm.baseUrl || "") });
-    }
-  }
+  await SETTINGS_PAGES.model.save(next);
+  for (const m of pending) if (!modelReady(m) && !downloads.get(m.id)?.active) downloadModel(m);
   modelCache.clear();
   await audit(null, "model-provider.update", [isRecord(body.llm) && "llm", isRecord(body.s1) && "s1"].filter(Boolean).join(", "), { page: "onboarding", fields: settingsChanges(body) });
   return c.json({ ok: true });
