@@ -1,0 +1,8 @@
+{
+  "id": "expressjs__express__18e5985",
+  "model": "gpt-oss-20b",
+  "seconds": 2.1,
+  "ok": false,
+  "error": "Review failed: Parsing failed. The model generated output that could not be parsed. Please adjust your prompt. See 'failed_generation' for more details.\n",
+  "review": null
+}

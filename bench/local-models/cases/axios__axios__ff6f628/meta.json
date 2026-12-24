@@ -1,0 +1,18 @@
+{
+  "id": "axios__axios__ff6f628",
+  "repo": "axios/axios",
+  "file": "lib/adapters/http.js",
+  "fixCommit": "ff6f62894640782779f6aeefdc752f02acbed3b4",
+  "fixUrl": "https://github.com/axios/axios/commit/ff6f62894640782779f6aeefdc752f02acbed3b4",
+  "fixTitle": "fix(http): release pooled socket ownership when the agent frees the socket (#11542)",
+  "bugLines": [
+    [
+      76,
+      76
+    ],
+    [
+      1699,
+      1699
+    ]
+  ]
+}

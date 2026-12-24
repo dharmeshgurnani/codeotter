@@ -1,0 +1,34 @@
+diff --git a/source/utils/merge.ts b/source/utils/merge.ts
+--- a/source/utils/merge.ts
++++ b/source/utils/merge.ts
+@@ -126,27 +126,19 @@ const mergeHeaderContainers = (source1: KyHeadersInit, source2: KyHeadersInit):
+ 	if (isPlainObject(source1) && isPlainObject(source2)) {
+ 		return normalizeHeaderObject({...source1, ...source2});
+ 	}
+ 
+ 	return mergeHeaders(source1, source2);
+ };
+ 
+ function newHookValue<K extends keyof Hooks>(original: Hooks, incoming: Hooks, property: K): Required<Hooks>[K] {
+-	if (Object.hasOwn(incoming, property) && incoming[property] === undefined) {
+-		return [];
+-	}
+-
+-	// A single hook type can be wrapped in `replaceOption()` to replace only that array instead of the whole `hooks` object.
+-	const {isReplace, value} = getReplaceState(incoming[property]);
+-	if (isReplace) {
+-		return [...(value ?? [])] as Required<Hooks>[K];
+-	}
+-
+-	return deepMerge<Required<Hooks>[K]>(original[property] ?? [], value ?? []);
++	return (Object.hasOwn(incoming, property) && incoming[property] === undefined)
++		? []
++		: deepMerge<Required<Hooks>[K]>(original[property] ?? [], incoming[property] ?? []);
+ }
+ 
+ export const mergeHooks = (original: Hooks = {}, incoming: Hooks = {}): Required<Hooks> => (
+ 	{
+ 		init: newHookValue(original, incoming, 'init'),
+ 		beforeRequest: newHookValue(original, incoming, 'beforeRequest'),
+ 		beforeRetry: newHookValue(original, incoming, 'beforeRetry'),
+ 		beforeError: newHookValue(original, incoming, 'beforeError'),

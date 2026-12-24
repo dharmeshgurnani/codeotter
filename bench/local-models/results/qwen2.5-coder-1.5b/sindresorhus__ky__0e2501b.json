@@ -1,0 +1,66 @@
+{
+  "id": "sindresorhus__ky__0e2501b",
+  "model": "qwen2.5-coder-1.5b",
+  "seconds": 3.7,
+  "ok": true,
+  "review": {
+    "title": "Workspace Changes (from C:\\Storage\\cb\\pr-scorer\\bench\\local-models\\cases\\sindresorhus__ky__0e2501b\\bug.diff)",
+    "body": "",
+    "files": [
+      {
+        "path": "source/core/Ky.ts",
+        "additions": 1,
+        "deletions": 2
+      }
+    ],
+    "scores": {
+      "quality": 80,
+      "correctness_risk": 80,
+      "test_coverage": 80,
+      "readability": 80,
+      "pr_hygiene": 80
+    },
+    "gates": [],
+    "blast": {
+      "score": 80,
+      "files": 1,
+      "lines": 3,
+      "dirs": 1,
+      "hotspots": [
+        "core domain"
+      ],
+      "testFiles": 0,
+      "outsideCallers": 0,
+      "outsideFiles": 0,
+      "source": "llm"
+    },
+    "summary": "The PR changes the `Ky.ts` file by shallow- cloning mutable option properties so the init hook mutations don't leak across requests. This change meets the linked issues and the repository guidelines, and it does not impact outside callers. The outside callers stay safe. Self-check kept 1 of 1 finding(s).",
+    "verdict": "approve",
+    "findings": [
+      {
+        "file": "source/core/Ky.ts",
+        "line": 123,
+        "severity": "suggestion",
+        "title": "shallow-clone mutable option properties",
+        "detail": "The change shallow-clone mutable option properties so the init hook mutations don't leak across requests. This change meets the linked issues and the repository guidelines, and it does not impact outside callers. The outside callers stay safe.",
+        "suggestion": "The change does not require any specific replacement code."
+      }
+    ],
+    "walkthrough": [
+      {
+        "file": "source/core/Ky.ts",
+        "change": "The change shallow-clone mutable option properties so the init hook mutations don't leak across requests. This change meets the linked issues and the repository guidelines, and it does not impact outside callers. The outside callers stay safe."
+      }
+    ],
+    "engines": {
+      "llm": "custom/qwen2.5-coder-1.5b",
+      "s1": null
+    },
+    "model": "custom/qwen2.5-coder-1.5b",
+    "outsideImpact": {
+      "outsideCallers": 0,
+      "uniqueFiles": 0,
+      "callers": []
+    }
+  }
+}

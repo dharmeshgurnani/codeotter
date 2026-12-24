@@ -1,0 +1,26 @@
+{
+  "id": "psf__requests__f0198e6",
+  "repo": "psf/requests",
+  "file": "src/requests/utils.py",
+  "fixCommit": "f0198e6dfc431a2293dc16e1b1e8fcddc910a7f3",
+  "fixUrl": "https://github.com/psf/requests/commit/f0198e6dfc431a2293dc16e1b1e8fcddc910a7f3",
+  "fixTitle": "Fix malformed value parsing for Content-Type (#7309)",
+  "bugLines": [
+    [
+      505,
+      505
+    ],
+    [
+      509,
+      509
+    ],
+    [
+      515,
+      515
+    ],
+    [
+      519,
+      524
+    ]
+  ]
+}

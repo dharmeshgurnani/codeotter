@@ -1,0 +1,26 @@
+{
+  "id": "pallets__flask__05e9c6b",
+  "repo": "pallets/flask",
+  "file": "src/flask/app.py",
+  "fixCommit": "05e9c6bd630ecf4ec0ec884b1fc7901663737bc7",
+  "fixUrl": "https://github.com/pallets/flask/commit/05e9c6bd630ecf4ec0ec884b1fc7901663737bc7",
+  "fixTitle": "Fix `.partition(\":\")` usage on potential IPv6 addresses (#6096)",
+  "bugLines": [
+    [
+      15,
+      15
+    ],
+    [
+      724,
+      724
+    ],
+    [
+      734,
+      735
+    ],
+    [
+      748,
+      748
+    ]
+  ]
+}

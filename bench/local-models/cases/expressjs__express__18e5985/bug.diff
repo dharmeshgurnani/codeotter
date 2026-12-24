@@ -1,0 +1,27 @@
+diff --git a/lib/response.js b/lib/response.js
+--- a/lib/response.js
++++ b/lib/response.js
+@@ -157,20 +157,19 @@ res.send = function send(body) {
+       }
+       break;
+   }
+ 
+   // determine if ETag should be generated
+   var etagFn = app.get('etag fn')
+   var generateETag = !this.get('ETag') && typeof etagFn === 'function'
+ 
+-  // Because Content-Length and Transfer-Encoding can't be present in the response headers together,
+-  // Content-Length should be added only if there is no Transfer-Encoding header
+-  var len;
+-  if (chunk !== undefined && !this.get('Transfer-Encoding')) {
++  // populate Content-Length
++  var len
++  if (chunk !== undefined) {
+     if (Buffer.isBuffer(chunk)) {
+       // get length of Buffer
+       len = chunk.length
+     } else if (!generateETag && chunk.length < 1000) {
+       // just calculate length when no ETag + small chunk
+       len = Buffer.byteLength(chunk, encoding)
+     } else {
+       // convert chunk to Buffer and calculate

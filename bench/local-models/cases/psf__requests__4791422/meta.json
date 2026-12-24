@@ -1,0 +1,14 @@
+{
+  "id": "psf__requests__4791422",
+  "repo": "psf/requests",
+  "file": "src/requests/utils.py",
+  "fixCommit": "47914226c2968802f2cdee3f6f0f6e06e4472f64",
+  "fixUrl": "https://github.com/psf/requests/commit/47914226c2968802f2cdee3f6f0f6e06e4472f64",
+  "fixTitle": "Fix empty netrc entry usage (#7205)",
+  "bugLines": [
+    [
+      234,
+      234
+    ]
+  ]
+}

@@ -1,0 +1,24 @@
+diff --git a/src/requests/models.py b/src/requests/models.py
+--- a/src/requests/models.py
++++ b/src/requests/models.py
+@@ -231,19 +231,17 @@ class RequestEncodingMixin:
+                 else:
+                     fn, fp, ft, fh = v
+             else:
+                 fn = guess_filename(v) or k
+                 fp = v
+ 
+             if isinstance(fp, (str, bytes, bytearray)):
+                 fdata = fp
+-            # data that proxies attributes to underlying objects needs hasattr
+-            # defensive check for untyped callers
+-            elif isinstance(fp, _SupportsRead) or hasattr(fp, "read"):
++            elif isinstance(fp, _SupportsRead):  # defensive check for untyped callers
+                 fdata = fp.read()
+             elif fp is None:  # defensive check for untyped callers
+                 continue
+             else:
+                 fdata = fp
+ 
+             rf = RequestField(name=k, data=fdata, filename=fn, headers=fh)
+             rf.make_multipart(content_type=ft)

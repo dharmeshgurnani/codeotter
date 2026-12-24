@@ -1,0 +1,14 @@
+{
+  "id": "sindresorhus__ky__fa9f6a7",
+  "repo": "sindresorhus/ky",
+  "file": "source/core/Ky.ts",
+  "fixCommit": "fa9f6a7389369935557fd908f0998a24621adc73",
+  "fixUrl": "https://github.com/sindresorhus/ky/commit/fa9f6a7389369935557fd908f0998a24621adc73",
+  "fixTitle": "Fix `context` being `undefined` in `init` hooks",
+  "bugLines": [
+    [
+      129,
+      129
+    ]
+  ]
+}

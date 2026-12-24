@@ -1,0 +1,30 @@
+{
+  "id": "axios__axios__2b8e022",
+  "repo": "axios/axios",
+  "file": "lib/utils.js",
+  "fixCommit": "2b8e022e4d8f3148ce9faa9641f270f4a1e83886",
+  "fixUrl": "https://github.com/axios/axios/commit/2b8e022e4d8f3148ce9faa9641f270f4a1e83886",
+  "fixTitle": "fix(utils): ignore a non-function replacer in toJSONObject (#11587)",
+  "bugLines": [
+    [
+      1016,
+      1017
+    ],
+    [
+      1021,
+      1021
+    ],
+    [
+      1026,
+      1026
+    ],
+    [
+      1047,
+      1047
+    ],
+    [
+      1054,
+      1054
+    ]
+  ]
+}

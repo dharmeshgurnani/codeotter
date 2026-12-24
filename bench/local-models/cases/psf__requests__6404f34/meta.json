@@ -1,0 +1,14 @@
+{
+  "id": "psf__requests__6404f34",
+  "repo": "psf/requests",
+  "file": "src/requests/models.py",
+  "fixCommit": "6404f345e562d962abe6700a1c357ec1e7e18232",
+  "fixUrl": "https://github.com/psf/requests/commit/6404f345e562d962abe6700a1c357ec1e7e18232",
+  "fixTitle": "Fix `prepare_body` stream detection for `__getattr__`-based file wrappers (#7433)",
+  "bugLines": [
+    [
+      599,
+      601
+    ]
+  ]
+}

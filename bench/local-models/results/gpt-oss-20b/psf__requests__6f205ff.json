@@ -1,0 +1,8 @@
+{
+  "id": "psf__requests__6f205ff",
+  "model": "gpt-oss-20b",
+  "seconds": 2,
+  "ok": false,
+  "error": "Review failed: Tool call validation failed: tool call validation failed: parameters for tool submit_review did not match schema: errors: [`/verdict`: value must be one of 'approve', 'comment', 'request_changes', `/scores`: missing properties: 'quality', 'correctness_risk', 'test_coverage', 'readability', 'pr_hygiene', 'blast_radius']\n",
+  "review": null
+}

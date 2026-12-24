@@ -1,0 +1,52 @@
+{
+  "id": "axios__axios__2df7452",
+  "model": "qwen2.5-coder-0.5b",
+  "seconds": 1.6,
+  "ok": true,
+  "review": {
+    "title": "Workspace Changes (from C:\\Storage\\cb\\pr-scorer\\bench\\local-models\\cases\\axios__axios__2df7452\\bug.diff)",
+    "body": "",
+    "files": [
+      {
+        "path": "lib/core/dispatchRequest.js",
+        "additions": 1,
+        "deletions": 10
+      }
+    ],
+    "scores": {
+      "quality": 90,
+      "correctness_risk": 90,
+      "test_coverage": 90,
+      "readability": 90,
+      "pr_hygiene": 90
+    },
+    "gates": [],
+    "blast": {
+      "score": 90,
+      "files": 1,
+      "lines": 11,
+      "dirs": 1,
+      "hotspots": [
+        "core domain"
+      ],
+      "testFiles": 0,
+      "outsideCallers": 0,
+      "outsideFiles": 0,
+      "source": "llm"
+    },
+    "summary": "Replaced axios with axios-v1 for better compatibility and security.",
+    "verdict": "approve",
+    "findings": [],
+    "walkthrough": [],
+    "engines": {
+      "llm": "custom/qwen2.5-coder-0.5b",
+      "s1": null
+    },
+    "model": "custom/qwen2.5-coder-0.5b",
+    "outsideImpact": {
+      "outsideCallers": 0,
+      "uniqueFiles": 0,
+      "callers": []
+    }
+  }
+}

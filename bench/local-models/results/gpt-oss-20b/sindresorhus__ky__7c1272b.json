@@ -1,0 +1,66 @@
+{
+  "id": "sindresorhus__ky__7c1272b",
+  "model": "gpt-oss-20b",
+  "seconds": 7.4,
+  "ok": true,
+  "review": {
+    "title": "Workspace Changes (from C:\\Storage\\cb\\pr-scorer\\bench\\local-models\\cases\\sindresorhus__ky__7c1272b\\bug.diff)",
+    "body": "",
+    "files": [
+      {
+        "path": "source/core/Ky.ts",
+        "additions": 0,
+        "deletions": 7
+      }
+    ],
+    "scores": {
+      "quality": 70,
+      "correctness_risk": 80,
+      "test_coverage": 60,
+      "readability": 80,
+      "pr_hygiene": 70
+    },
+    "gates": [],
+    "blast": {
+      "score": 30,
+      "files": 1,
+      "lines": 7,
+      "dirs": 1,
+      "hotspots": [
+        "core domain"
+      ],
+      "testFiles": 0,
+      "outsideCallers": 0,
+      "outsideFiles": 0,
+      "source": "llm"
+    },
+    "summary": "This PR removes the private helper #throwIfAbortedByUser from Ky.ts and eliminates its calls in error handling. The helper was responsible for surfacing user‑initiated aborts as AbortError rather than wrapping them in a generic NetworkError. Removing it changes the public error contract: aborts will now be reported as NetworkError, potentially breaking callers that rely on AbortError semantics. The change also deletes the explanatory comment, reducing code clarity. The diff does not introduce new logic or side‑effects, but it does alter error handling behavior, which is a critical path for network requests. The repository’s guidelines (AGENTS.md rule on preserving abort semantics) and existing tests that expect AbortError on user aborts are violated, making this a blocker.\n\nThe fix is to restore the #throwIfAbortedByUser method and its calls, or to replace the logic with an explicit AbortError check. This will preserve the original contract and maintain backward compatibility.\n\nThe rest of the code remains unchanged, so no other files are affected.\n Self-check kept 1 of 1 finding(s).",
+    "verdict": "request_changes",
+    "findings": [
+      {
+        "file": "source/core/Ky.ts",
+        "line": 774,
+        "severity": "critical",
+        "title": "AbortError handling removed",
+        "detail": "The PR deletes the #throwIfAbortedByUser helper and its calls in the body and request error handlers. This causes user‑initiated aborts to be wrapped as NetworkError instead of being surfaced as AbortError, violating the library’s public contract and breaking callers that rely on AbortError. AGENTS.md rule 3.2 requires preserving abort semantics. The removal also deletes the explanatory comment.\n\nFix: Re‑add the #throwIfAbortedByUser method and its calls, or replace the logic with an explicit AbortError check. This restores the original behavior and maintains backward compatibility.",
+        "suggestion": "this.#throwIfAbortedByUser();"
+      }
+    ],
+    "walkthrough": [
+      {
+        "file": "source/core/Ky.ts",
+        "change": "Removed #throwIfAbortedByUser helper and its calls, altering abort error handling."
+      }
+    ],
+    "engines": {
+      "llm": "custom/openai/gpt-oss-20b",
+      "s1": null
+    },
+    "model": "custom/openai/gpt-oss-20b",
+    "outsideImpact": {
+      "outsideCallers": 0,
+      "uniqueFiles": 0,
+      "callers": []
+    }
+  }
+}

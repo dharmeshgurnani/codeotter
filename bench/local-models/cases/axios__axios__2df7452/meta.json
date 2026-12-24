@@ -1,0 +1,14 @@
+{
+  "id": "axios__axios__2df7452",
+  "repo": "axios/axios",
+  "file": "lib/core/dispatchRequest.js",
+  "fixCommit": "2df7452a703afd1a8e006e95966948391ebe0259",
+  "fixUrl": "https://github.com/axios/axios/commit/2df7452a703afd1a8e006e95966948391ebe0259",
+  "fixTitle": "fix: send a Blob or File body's type as Content-Type in the fetch and XHR adapters (#11532)",
+  "bugLines": [
+    [
+      81,
+      81
+    ]
+  ]
+}

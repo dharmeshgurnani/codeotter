@@ -1,0 +1,50 @@
+{
+  "id": "lodash__lodash__0cec225",
+  "model": "qwen2.5-coder-0.5b",
+  "seconds": 78.8,
+  "ok": true,
+  "review": {
+    "title": "Workspace Changes (from C:\\Storage\\cb\\pr-scorer\\bench\\local-models\\cases\\lodash__lodash__0cec225\\bug.diff)",
+    "body": "",
+    "files": [
+      {
+        "path": "lodash.js",
+        "additions": 8,
+        "deletions": 10
+      }
+    ],
+    "scores": {
+      "quality": 100,
+      "correctness_risk": 100,
+      "test_coverage": 100,
+      "readability": 100,
+      "pr_hygiene": 100
+    },
+    "gates": [],
+    "blast": {
+      "score": 100,
+      "files": 1,
+      "lines": 18,
+      "dirs": 1,
+      "hotspots": [],
+      "testFiles": 0,
+      "outsideCallers": 0,
+      "outsideFiles": 0,
+      "source": "llm"
+    },
+    "summary": "Workspace changes in the `lodash` library, including changes to the `equalArrays` function.",
+    "verdict": "approve",
+    "findings": [],
+    "walkthrough": [],
+    "engines": {
+      "llm": "custom/qwen2.5-coder-0.5b",
+      "s1": null
+    },
+    "model": "custom/qwen2.5-coder-0.5b",
+    "outsideImpact": {
+      "outsideCallers": 0,
+      "uniqueFiles": 0,
+      "callers": []
+    }
+  }
+}

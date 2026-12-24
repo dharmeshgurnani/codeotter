@@ -1,0 +1,14 @@
+{
+  "id": "lodash__lodash__c84fe82",
+  "repo": "lodash/lodash",
+  "file": "lodash.js",
+  "fixCommit": "c84fe82760fb2d3e03a63379b297a1cc1a2fce12",
+  "fixUrl": "https://github.com/lodash/lodash/commit/c84fe82760fb2d3e03a63379b297a1cc1a2fce12",
+  "fixTitle": "fix(zipObjectDeep): prototype pollution (#4759)",
+  "bugLines": [
+    [
+      3993,
+      3993
+    ]
+  ]
+}

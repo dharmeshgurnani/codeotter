@@ -1,0 +1,8 @@
+{
+  "id": "sindresorhus__ky__8546080",
+  "model": "qwen2.5-coder-0.5b",
+  "seconds": 5,
+  "ok": false,
+  "error": "Review failed: custom/qwen2.5-coder-0.5b did not submit a review in 3 step(s): {\"name\":\"Workspace Changes (from C:\\Storage\\cb\\pr-scorer\\bench\\local-models\\cases\\sindresorhus__ky__8546080\\bug.diff)\",\"verdict\":\"approve|comment|request_changes\",\n \"scores\":{\"quality\":0-100,\"correctn\n",
+  "review": null
+}

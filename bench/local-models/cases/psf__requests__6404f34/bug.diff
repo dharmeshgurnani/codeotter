@@ -1,0 +1,26 @@
+diff --git a/src/requests/models.py b/src/requests/models.py
+--- a/src/requests/models.py
++++ b/src/requests/models.py
+@@ -591,19 +591,19 @@ class PreparedRequest(RequestEncodingMixin, RequestHooksMixin):
+             try:
+                 body = complexjson.dumps(json, allow_nan=False)
+             except ValueError as ve:
+                 raise InvalidJSONError(ve, request=self)
+ 
+             if not isinstance(body, bytes):
+                 body = body.encode("utf-8")
+ 
+-        # data that proxies attributes to underlying objects needs hasattr
+-        is_iterable = isinstance(data, Iterable) or hasattr(data, "__iter__")
+-        if is_iterable and not isinstance(data, (str, bytes, list, tuple, Mapping)):
++        if isinstance(data, Iterable) and not isinstance(
++            data, (str, bytes, list, tuple, Mapping)
++        ):
+             try:
+                 length = super_len(data)
+             except (TypeError, AttributeError, UnsupportedOperation):
+                 length = None
+ 
+             body = data
+ 
+             if getattr(body, "tell", None) is not None:

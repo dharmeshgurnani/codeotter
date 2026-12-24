@@ -1,0 +1,64 @@
+{
+  "id": "axios__axios__4ee8d46",
+  "model": "gpt-oss-20b",
+  "seconds": 2.9,
+  "ok": true,
+  "review": {
+    "title": "Workspace Changes (from C:\\Storage\\cb\\pr-scorer\\bench\\local-models\\cases\\axios__axios__4ee8d46\\bug.diff)",
+    "body": "",
+    "files": [
+      {
+        "path": "lib/helpers/trackStream.js",
+        "additions": 0,
+        "deletions": 5
+      }
+    ],
+    "scores": {
+      "quality": 80,
+      "correctness_risk": 70,
+      "test_coverage": 50,
+      "readability": 90,
+      "pr_hygiene": 80
+    },
+    "gates": [],
+    "blast": {
+      "score": 20,
+      "files": 1,
+      "lines": 5,
+      "dirs": 1,
+      "hotspots": [],
+      "testFiles": 0,
+      "outsideCallers": 0,
+      "outsideFiles": 0,
+      "source": "llm"
+    },
+    "summary": "This PR removes the iterator cleanup logic that was executed when a progress callback threw an error. The original code called `iterator.return().catch(() => {})` to close the source iterator without delaying or masking the original error. Removing this call can leave the iterator open, leading to resource leaks or hanging streams. The change violates the repository’s error‑handling guidelines and increases correctness risk. The PR should be reverted or the cleanup logic restored. Self-check kept 1 of 1 finding(s).",
+    "verdict": "request_changes",
+    "findings": [
+      {
+        "file": "lib/helpers/trackStream.js",
+        "line": 73,
+        "severity": "critical",
+        "title": "Missing iterator cleanup on error",
+        "detail": "The error handling block no longer calls `iterator.return()` to close the source iterator when a progress callback throws. This can leave the iterator open and cause resource leaks. The original implementation (lines 73‑78) explicitly closed the iterator with `iterator.return().catch(() => {})` to avoid delaying or masking the original error. Restoring this call is required to maintain correct stream termination and resource cleanup.",
+        "suggestion": "_onFinish(err);\n            iterator.return().catch(() => {});\n            throw err;"
+      }
+    ],
+    "walkthrough": [
+      {
+        "file": "lib/helpers/trackStream.js",
+        "change": "Removed iterator cleanup on error; added back iterator.return().catch() to close iterator when progress callback fails."
+      }
+    ],
+    "engines": {
+      "llm": "custom/gpt-oss-20b",
+      "s1": null
+    },
+    "model": "custom/gpt-oss-20b",
+    "outsideImpact": {
+      "outsideCallers": 0,
+      "uniqueFiles": 0,
+      "callers": []
+    }
+  }
+}

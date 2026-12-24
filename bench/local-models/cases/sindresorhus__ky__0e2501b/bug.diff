@@ -1,0 +1,23 @@
+diff --git a/source/core/Ky.ts b/source/core/Ky.ts
+--- a/source/core/Ky.ts
++++ b/source/core/Ky.ts
+@@ -123,18 +123,17 @@ const cloneSearchParametersForInitHook = (searchParameters: SearchParamsOption |
+ 
+ // Shallow-clone mutable option properties so init hook mutations don't leak across requests.
+ function cloneInitHookOptions(options: Options): Options {
+ 	const clonedOptions: Options = {
+ 		...options,
+ 		json: cloneShallow(options.json),
+ 		// `context` is documented to always be an object in every hook, including `init`.
+ 		context: cloneShallow(options.context) ?? {},
+-		// `headers` is documented to always be a plain object in `init` hooks, so hooks can add headers in place even when none were provided.
+-		headers: cloneShallow(options.headers) ?? {},
++		headers: cloneShallow(options.headers)!,
+ 		searchParams: cloneSearchParametersForInitHook(options.searchParams),
+ 	};
+ 
+ 	if (options.retry !== undefined) {
+ 		clonedOptions.retry = cloneRetryOptions(options.retry);
+ 	}
+ 
+ 	return clonedOptions;

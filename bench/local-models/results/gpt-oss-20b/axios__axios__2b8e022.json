@@ -1,0 +1,64 @@
+{
+  "id": "axios__axios__2b8e022",
+  "model": "gpt-oss-20b",
+  "seconds": 4,
+  "ok": true,
+  "review": {
+    "title": "Workspace Changes (from C:\\Storage\\cb\\pr-scorer\\bench\\local-models\\cases\\axios__axios__2b8e022\\bug.diff)",
+    "body": "",
+    "files": [
+      {
+        "path": "lib/utils.js",
+        "additions": 5,
+        "deletions": 7
+      }
+    ],
+    "scores": {
+      "quality": 70,
+      "correctness_risk": 90,
+      "test_coverage": 80,
+      "readability": 80,
+      "pr_hygiene": 70
+    },
+    "gates": [],
+    "blast": {
+      "score": 20,
+      "files": 1,
+      "lines": 12,
+      "dirs": 1,
+      "hotspots": [],
+      "testFiles": 0,
+      "outsideCallers": 0,
+      "outsideFiles": 0,
+      "source": "llm"
+    },
+    "summary": "This PR attempts to update the documentation for the optional replacer in `toJSONObject` and removes an internal guard that ensures the replacer is a function. The removal introduces a runtime error when a non-function replacer is passed, breaking the function’s contract and violating repository guidelines. The comment changes also misrepresent the replacer’s behavior, omitting the fact that non-function values are ignored. The change has a low blast radius but a high correctness risk. The PR should be rejected until the guard is restored and the comment corrected. Self-check kept 1 of 1 finding(s).",
+    "verdict": "request_changes",
+    "findings": [
+      {
+        "file": "lib/utils.js",
+        "line": 1012,
+        "severity": "critical",
+        "title": "Missing guard for replacer function",
+        "detail": "The code removed the guard that ensured `replacer` is a function before calling it. If `replacer` is undefined or not a function, calling `replacer(value, key)` will throw a TypeError at runtime. This violates the original contract that `toJSONObject` can accept a non-function replacer (e.g., an array map callback). AGENTS.md rule: code must not introduce runtime errors. The original implementation used `const replace = isFunction(replacer) ? replacer : null;` and then called `replace ? replace(value, key) : value`.",
+        "suggestion": "const replace = isFunction(replacer) ? replacer : null;\n\n// ...\nconst reducedValue = visit(replace ? replace(value, key) : value);"
+      }
+    ],
+    "walkthrough": [
+      {
+        "file": "lib/utils.js",
+        "change": "Removed guard for replacer and updated comment, causing potential runtime errors and misdocumentation."
+      }
+    ],
+    "engines": {
+      "llm": "custom/gpt-oss-20b",
+      "s1": null
+    },
+    "model": "custom/gpt-oss-20b",
+    "outsideImpact": {
+      "outsideCallers": 0,
+      "uniqueFiles": 0,
+      "callers": []
+    }
+  }
+}

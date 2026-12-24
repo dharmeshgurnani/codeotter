@@ -1,0 +1,14 @@
+{
+  "id": "sindresorhus__ky__0e2501b",
+  "repo": "sindresorhus/ky",
+  "file": "source/core/Ky.ts",
+  "fixCommit": "0e2501bc9dbb7da2ed46d51504873a5a7fda1c40",
+  "fixUrl": "https://github.com/sindresorhus/ky/commit/0e2501bc9dbb7da2ed46d51504873a5a7fda1c40",
+  "fixTitle": "Fix `init` hooks receiving `undefined` for `headers` when no headers were provided",
+  "bugLines": [
+    [
+      131,
+      131
+    ]
+  ]
+}

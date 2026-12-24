@@ -1,0 +1,48 @@
+diff --git a/lib/adapters/http.js b/lib/adapters/http.js
+--- a/lib/adapters/http.js
++++ b/lib/adapters/http.js
+@@ -68,26 +68,16 @@ const { http: httpFollow, https: httpsFollow } = followRedirects;
+ const isHttps = /https:?/;
+ 
+ // Symbols used to bind a single 'error' listener to a pooled socket and track
+ // the request currently owning that socket across keep-alive reuse (issue #10780).
+ const kAxiosSocketListener = Symbol('axios.http.socketListener');
+ const kAxiosCurrentReq = Symbol('axios.http.currentReq');
+ const kAxiosDestroyCleanup = Symbol('axios.http.destroyCleanup');
+ 
+-// Releases socket ownership when a keep-alive agent takes the socket back. The
+-// request's 'close' listener does this too, but follow-redirects does not emit
+-// 'close' after a successful response, so without this a pooled socket would
+-// keep the finished request (and everything it references) reachable until the
+-// socket is reused or closed. A request that reuses the socket only receives
+-// its 'socket' event on a later tick, so this never clears the next owner.
+-function releaseSocketOwner() {
+-  this[kAxiosCurrentReq] = null;
+-}
+-
+ // A shared listener avoids retaining an adapter context for the lifetime of a
+ // pooled socket. EventEmitter invokes listeners with `this` set to the emitter.
+ function handleSocketError(err) {
+   const current = this[kAxiosCurrentReq];
+   if (current && !current.destroyed) {
+     current.destroy(err);
+   }
+ }
+@@ -1701,17 +1691,16 @@ export default isHttpAdapterSupported &&
+           // Reset the socket timeout for a possible `keep-alive` request.
+           socket.setTimeout(0);
+         }
+ 
+         // Install one shared 'error' listener per socket. The symbol follows the
+         // currently-active request as pooled sockets are reassigned (issue #10780).
+         if (!socket[kAxiosSocketListener]) {
+           socket.on('error', handleSocketError);
+-          socket.on('free', releaseSocketOwner);
+           socket[kAxiosSocketListener] = true;
+         }
+ 
+         socket[kAxiosCurrentReq] = req;
+         boundSockets.add(socket);
+       });
+ 
+       req.once('close', function clearCurrentReq() {

@@ -1,0 +1,50 @@
+{
+  "id": "expressjs__express__18e5985",
+  "model": "qwen2.5-coder-0.5b",
+  "seconds": 78.3,
+  "ok": true,
+  "review": {
+    "title": "Workspace Changes (from C:\\Storage\\cb\\pr-scorer\\bench\\local-models\\cases\\expressjs__express__18e5985\\bug.diff)",
+    "body": "",
+    "files": [
+      {
+        "path": "lib/response.js",
+        "additions": 3,
+        "deletions": 4
+      }
+    ],
+    "scores": {
+      "quality": 90,
+      "correctness_risk": 100,
+      "test_coverage": 90,
+      "readability": 90,
+      "pr_hygiene": 100
+    },
+    "gates": [],
+    "blast": {
+      "score": 90,
+      "files": 1,
+      "lines": 7,
+      "dirs": 1,
+      "hotspots": [],
+      "testFiles": 0,
+      "outsideCallers": 0,
+      "outsideFiles": 0,
+      "source": "llm"
+    },
+    "summary": "Fix for ETag generation in response.js",
+    "verdict": "approve",
+    "findings": [],
+    "walkthrough": [],
+    "engines": {
+      "llm": "custom/qwen2.5-coder-0.5b",
+      "s1": null
+    },
+    "model": "custom/qwen2.5-coder-0.5b",
+    "outsideImpact": {
+      "outsideCallers": 0,
+      "uniqueFiles": 0,
+      "callers": []
+    }
+  }
+}

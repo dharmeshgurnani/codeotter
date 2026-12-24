@@ -1,0 +1,14 @@
+{
+  "id": "psf__requests__6f205ff",
+  "repo": "psf/requests",
+  "file": "src/requests/models.py",
+  "fixCommit": "6f205ff422bccd5e4c4fc0b64c5f3e7df5181db6",
+  "fixUrl": "https://github.com/psf/requests/commit/6f205ff422bccd5e4c4fc0b64c5f3e7df5181db6",
+  "fixTitle": "Fix `_encode_files` detection for `__getattr__`-based file wrappers (#7502)",
+  "bugLines": [
+    [
+      239,
+      239
+    ]
+  ]
+}

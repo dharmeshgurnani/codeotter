@@ -1,0 +1,18 @@
+{
+  "qwen2.5-coder-0.5b": {},
+  "llama-3.2-1b": {},
+  "qwen2.5-coder-1.5b": {},
+  "gpt-oss-20b": {
+    "axios__axios__2b8e022": "Critical: the guard that checks replacer is a function was removed, so a non-function replacer throws.",
+    "axios__axios__2df7452": "Critical: Blob/File bodies now get the urlencoded Content-Type instead of their own type.",
+    "axios__axios__4ee8d46": "Critical: iterator.return() is no longer called when the callback throws, leaving the source stream open.",
+    "axios__axios__8d415e6": "Warning: filter is called with `this` instead of the headers context, breaking matcher callbacks.",
+    "axios__axios__ff6f628": "Critical: releaseSocketOwner and its socket 'free' listener were removed, so pooled sockets keep the old request.",
+    "koajs__koa__bdd4369": "Critical: the helper that reports errors from stream bodies respond() does not pipe was removed.",
+    "lodash__lodash__c84fe82": "Critical: the guard that blocks __proto__, constructor and prototype keys was removed.",
+    "pallets__flask__05e9c6b": "Critical: server_name.partition(\":\") breaks IPv6 hosts such as [::1]:5000.",
+    "psf__requests__4791422": "Warning: the any(_netrc) guard was removed, so an empty netrc entry returns empty credentials.",
+    "psf__requests__f0198e6": "Critical: parameters without = are now added with the value True instead of being ignored.",
+    "sindresorhus__ky__7c1272b": "Critical: the user-abort check was removed, so a user abort is wrapped as NetworkError."
+  }
+}

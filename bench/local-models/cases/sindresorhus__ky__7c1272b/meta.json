@@ -1,0 +1,22 @@
+{
+  "id": "sindresorhus__ky__7c1272b",
+  "repo": "sindresorhus/ky",
+  "file": "source/core/Ky.ts",
+  "fixCommit": "7c1272ba0100feab8d62ccb913e7b5c8123dda99",
+  "fixUrl": "https://github.com/sindresorhus/ky/commit/7c1272ba0100feab8d62ccb913e7b5c8123dda99",
+  "fixTitle": "Fix a user abort in Chromium being reported as `NetworkError` and retried",
+  "bugLines": [
+    [
+      782,
+      782
+    ],
+    [
+      1201,
+      1201
+    ],
+    [
+      1208,
+      1208
+    ]
+  ]
+}

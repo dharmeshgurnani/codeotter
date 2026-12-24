@@ -1,0 +1,8 @@
+{
+  "id": "sindresorhus__ky__8546080",
+  "model": "gpt-oss-20b",
+  "seconds": 1.3,
+  "ok": false,
+  "error": "Review failed: Tool call validation failed: tool call validation failed: attempted to call tool 'search' which was not in request.tools\n",
+  "review": null
+}
