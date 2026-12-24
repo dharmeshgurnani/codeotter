@@ -87,6 +87,11 @@ export type Review = {
 export type User = { id: string; name: string; email: string; role: string; avatar: string };
 export type Board = { repo: string; repos: string[]; onboardingNeeded?: boolean; forgejoUrl?: string; forgeUrls?: Record<string, string>; model: string; baseUrl: string; store: string; update?: { version: string; url: string } | null; settingsPages: { id: string; title: string; group: "settings" | "admin" | "workspace" | "repo" }[]; reviewed: Review[]; open: OpenPr[]; sla?: { overdue: number; atRisk: number } };
 
+export function selectedOrganization(orgs: readonly string[], routeOrg: string, current: string): string {
+  if (routeOrg && orgs.includes(routeOrg)) return routeOrg;
+  return orgs.includes(current) ? current : orgs[0] ?? "";
+}
+
 export const repoFromUrl = (url: string, origins: Record<string, string> = {}) => {
   try {
     const u = new URL(url);

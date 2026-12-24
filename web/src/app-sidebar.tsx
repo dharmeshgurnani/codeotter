@@ -27,7 +27,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/animate-ui/components/radix/dropdown-menu";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { type User, forgeId, repoLabel } from "./types";
+import { type User, forgeId, repoLabel, selectedOrganization } from "./types";
 import { Badge } from "@/components/data-table";
 
 type Page = { title: string; path: string };
@@ -204,9 +204,8 @@ export function AppSidebar({ repositoriesLoaded = true, repos, route, openCounts
   const routeOrg = route.startsWith("/repo/") ? route.slice("/repo/".length).split("/")[0] : "";
   useEffect(() => {
     if (!repositoriesLoaded) return;
-    if (routeOrg && orgs.includes(routeOrg) && routeOrg !== org) setOrg(routeOrg);
-    else if (orgs.length && !orgs.includes(org)) setOrg(orgs[0]);
-    else if (!orgs.length && org) setOrg("");
+    const resolved = selectedOrganization(orgs, routeOrg, org);
+    if (resolved !== org) setOrg(resolved);
   }, [routeOrg, repos.join(","), repositoriesLoaded]);
   const visible = repos.filter((r) => r.startsWith(`${org}/`));
   const canAddRepo = settingsPages.some((p) => p.id === "repos");

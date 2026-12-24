@@ -8,7 +8,17 @@ test("home renders from the real server with file storage", async ({ page, reque
 });
 
 test("settings pages come from server JSON and render through the generic form", async ({ page }) => {
+  const scopes: (string | null)[] = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (url.pathname === "/api/settings/model") scopes.push(url.searchParams.get("org"));
+  });
+
   await page.goto("/settings/model");
   await expect(page.getByText("Review engines")).toBeVisible();
   await expect(page.getByRole("button", { name: "Test" }).first()).toBeVisible();
+  await page.getByRole("button", { name: "Settings for Language model" }).click();
+  await page.waitForLoadState("networkidle");
+  await expect(page.getByRole("dialog")).toBeVisible();
+  expect(scopes).toEqual(["acme"]);
 });
