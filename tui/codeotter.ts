@@ -381,6 +381,7 @@ async function requestLlm(prompt: string, config: ModelConfig, signal?: AbortSig
       const url = `${baseUrl.replace(/\/+$/, "")}/v1/messages`;
       const res = await fetch(url, {
         method: "POST",
+        redirect: "error",
         headers: {
           "content-type": "application/json",
           "x-api-key": apiKey,
@@ -404,6 +405,7 @@ async function requestLlm(prompt: string, config: ModelConfig, signal?: AbortSig
 
     const res = await fetch(url, {
       method: "POST",
+      redirect: "error",
       headers,
       body: JSON.stringify({
         model,

@@ -1,7 +1,7 @@
 // CodeOtter's own oxlint rules: AGENTS.md rules that a check can enforce.
 type Loc = { start: { line: number }; end: { line: number } };
 type Comment = { type: "Line" | "Block" | "Shebang"; value: string; loc: Loc };
-type Node = { type: string; value?: unknown; loc?: Loc; superClass?: Node | null; quasis?: { value: { cooked: string | null } }[]; regex?: { pattern: string }; name?: string; callee?: Node; object?: Node; property?: Node; arguments?: Node[] };
+type Node = { type: string; value?: unknown; loc?: Loc; superClass?: Node | null; quasis?: { value: { cooked: string | null } }[]; regex?: { pattern: string }; name?: string; callee?: Node; object?: Node; property?: Node; arguments?: Node[]; properties?: Node[]; key?: Node };
 type Context = { filename: string; sourceCode: { text: string; getAllComments: () => Comment[] }; report: (r: { node?: Node; loc?: Loc; message: string }) => void };
 
 const FORGE_PATH = /\/api\/v\d+\/|\/rest\/(\$\{\}|api\/latest\/|build-status\/|search\/)|_apis\/|api\.bitbucket\.org\/2\.0/;
@@ -11,6 +11,8 @@ const LOADING_MESSAGE = "Skeletons, not \"Loading…\". Fix: render the page's s
 const CLASS_MESSAGE = "No classes in core/. Fix: plain functions and objects; for a typed error use Object.assign(new Error(message), { field }) and narrow with a type guard. See AGENTS.md (Layout).";
 
 const DIFF_MESSAGE = "A hunk line can start with --- or +++ too (a removed SQL comment, an added ++i). Fix: read the diff with parseDiff, hunksOf, diffStats, addedLines or fileHeaderAt from core/diff-parse.ts. See AGENTS.md (One diff parser).";
+
+const REDIRECT_MESSAGE = "fetch follows redirects by default and carries the key to the next host. Fix: pass redirect: \"error\" in an object literal, or in core/ use guardedFetch, which refuses redirects. \"follow\" is only for a download without credentials. See AGENTS.md (Never send credentials to a PR-supplied host or follow API redirects).";
 
 const calls = (node: Node, name: string) => node.callee?.type === "MemberExpression" && node.callee.property?.name === name;
 
@@ -82,4 +84,16 @@ const diffHeaders = {
   },
 };
 
-export default { meta: { name: "codeotter" }, rules: { "forge-paths": forgePaths, "no-comments": noComments, "no-classes": noClasses, "no-loading-text": noLoadingText, "diff-headers": diffHeaders } };
+const isFetch = (callee?: Node) => (callee?.type === "Identifier" && callee.name === "fetch") || (callee?.type === "MemberExpression" && callee.object?.name === "globalThis" && callee.property?.name === "fetch");
+const fetchRedirect = {
+  meta: { type: "problem" },
+  create(context: Context) {
+    return {
+      CallExpression(node: Node) {
+        if (isFetch(node.callee) && !node.arguments?.[1]?.properties?.some((p) => p.key?.name === "redirect")) context.report({ node, message: REDIRECT_MESSAGE });
+      },
+    };
+  },
+};
+
+export default { meta: { name: "codeotter" }, rules: { "forge-paths": forgePaths, "no-comments": noComments, "no-classes": noClasses, "no-loading-text": noLoadingText, "diff-headers": diffHeaders, "fetch-redirect": fetchRedirect } };

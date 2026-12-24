@@ -34,5 +34,11 @@ test("outbound calls refuse redirects", async (ctx) => {
   assert.equal(res.status, 302);
   assert.match(res.headers.get("location") || "", /GitHub%20rejected%20the%20app%20manifest%20\(422\)/);
   assert.deepEqual(seen.map((s) => [s.redirect, s.timed]), [["error", true]]);
+  seen.length = 0;
+  const { guardedFetch } = await import("../core/outbound.net.ts");
+  await guardedFetch("github", "GitHub", "https://api.github.test/user", { signal: AbortSignal.timeout(1000) });
+  await guardedFetch("github", "GitHub", "https://api.github.test/user", { redirect: "manual" });
+  assert.deepEqual(seen.map((s) => s.redirect), ["error", "manual"]);
+  ctx.diagnostic("guardedFetch refuses redirects when the caller says nothing");
   ctx.diagnostic("the GitHub App manifest conversion refuses redirects and has a timeout");
 });

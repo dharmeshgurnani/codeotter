@@ -209,7 +209,7 @@ async function main(): Promise<void> {
     };
     let c = config();
     if (c.local) {
-      if (await fetch(`http://127.0.0.1:${sidecars.s1.port}/health`, { signal: AbortSignal.timeout(2000) }).then(() => true, () => false)) fail(`Port ${sidecars.s1.port} is in use: stop the running CodeOtter (or its local model) first`);
+      if (await fetch(`http://127.0.0.1:${sidecars.s1.port}/health`, { redirect: "error", signal: AbortSignal.timeout(2000) }).then(() => true, () => false)) fail(`Port ${sidecars.s1.port} is in use: stop the running CodeOtter (or its local model) first`);
       stop = () => stopSidecar("s1");
       if (!modelReady(c.local) && o.download) {
         console.error(`Downloading ${c.local.label} (${c.local.sizeMB} MB)`);

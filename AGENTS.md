@@ -61,6 +61,7 @@ Each rule and what enforces it. A "review" rule that is broken twice gets a chec
 | Backend dependencies: Hono and Pi only, Pi pinned | `test/agents-md-rules.test.ts` |
 | Pi only in `*.pi.ts`, Hono only in `*.http.ts`, `fetch` only in `*.net.ts`, git server API paths only in `*.forge.ts` | `pnpm lint` (root `.oxlintrc.json`, `bin/lint-rules.ts`) |
 | One diff parser: `---` / `+++` read only in `core/diff-parse.ts` | `pnpm lint` (`codeotter/diff-headers`), `test/diff-parse.test.ts` (every diff reader) |
+| No fetch follows a redirect by default | `GuardedInit` type and default in `core/outbound.net.ts`; `pnpm lint` (`codeotter/fetch-redirect`) for direct `fetch` in `core/`, `tui/`, `bin/` |
 | Outbound calls through `guardedFetch` with a known key | `pnpm lint` (bare `fetch`), `OutboundKey` type in `core/outbound.net.ts` |
 | No classes in `core/` | `pnpm lint` (`codeotter/no-classes`) |
 | No code comments | `pnpm lint` (`codeotter/no-comments`, root and `web/`) |

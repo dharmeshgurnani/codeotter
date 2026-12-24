@@ -268,7 +268,7 @@ export async function ensureSidecar(m: LocalModel): Promise<number> {
     for (let i = 0; i < 300; i++) {
       if (!sc.proc) throw new Error(`Local model runtime exited: ${log.trim().split("\n").pop() || "no output"}`);
       try {
-        const h = (await (await fetch(`http://127.0.0.1:${sc.port}/health`, { signal: AbortSignal.timeout(2000) })).json()) as { status?: string; device?: string };
+        const h = (await (await fetch(`http://127.0.0.1:${sc.port}/health`, { redirect: "error", signal: AbortSignal.timeout(2000) })).json()) as { status?: string; device?: string };
         if (h.status === "ok") {
           sc.ready = true; sc.device = h.device || (m.runtime === "llama" ? ((gpuIndex ?? 0) >= 0 ? `Vulkan${gpuIndex}` : "cpu") : ""); sc.lastUse = Date.now(); sc.starting = null;
           if (sc.device) store.getSetting("runtimeDevices").then((d) => store.setSetting("runtimeDevices", { ...(d || {}), [m.runtime]: { device: sc.device, model: m.id } })).catch(() => {});

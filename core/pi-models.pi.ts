@@ -91,7 +91,7 @@ function wire(key: OutboundKey, label: string, errorLabel: string, base: string,
       failure = undefined;
       const signal = init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
       try {
-        const send = (body = init?.body) => guardedFetch(key, label, input instanceof Request ? input.url : input, { ...init, body, signal });
+        const send = (body = init?.body) => guardedFetch(key, label, input instanceof Request ? input.url : input, { ...init, body, signal, redirect: "error" });
         let res = await send();
         if (res.ok) return await convert(res);
         let text = await res.text();
