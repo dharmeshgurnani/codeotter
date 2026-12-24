@@ -11,7 +11,7 @@ test("accounts writes are serialized with admit()", async (ctx) => {
   delete process.env.PB_URL;
   ctx.after(() => rmSync(home, { recursive: true, force: true }));
 
-  const { store } = await import("../core/store.ts");
+  const { store } = await import("../core/store.net.ts");
   const { admit } = await import("../core/access.ts");
   const { SETTINGS_PAGES } = await import("../core/settings-pages.ts");
   type User = Awaited<ReturnType<typeof store.users>>[number];
