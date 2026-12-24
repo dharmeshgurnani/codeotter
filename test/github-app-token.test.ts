@@ -86,7 +86,7 @@ test("GitHub App installation tokens", async (ctx) => {
 
   const before = calls.length;
   assert.equal(await appInstallationToken("other/repo"), "", "not installed: the operator posts");
-  assert.equal(await appInstallationToken("other/repo"), "");
+  assert.equal(await appInstallationToken("Other/Repo"), "", "a miss is remembered case-insensitively");
   assert.equal(calls.length, before + 1, "a miss is remembered");
   await assert.rejects(appInstallationToken("broken/repo"), /installation lookup answered 500/);
   ctx.diagnostic("not installed or failing: falls back (ghAsApp catches the error)");

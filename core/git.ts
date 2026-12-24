@@ -163,9 +163,9 @@ export async function appInstallationToken(target: string): Promise<string> {
   const key = `${app.id}:${app.pem.length}:${app.pem.slice(-64)}`;
   if (key !== appTokenKey) { forgetAppTokens(); appTokenKey = key; }
   const now = Date.now();
-  if (isRepo && (appMisses.get(target) || 0) > now) return "";
-  const owner = target.split("/")[0].toLowerCase();
   const repoKey = target.toLowerCase();
+  if (isRepo && (appMisses.get(repoKey) || 0) > now) return "";
+  const owner = target.split("/")[0].toLowerCase();
   let installation = isRepo ? repoInstallations.get(repoKey) : appInstallations.get(owner);
   const cachedToken = (id: number | undefined) => {
     const cached = id ? appTokens.get(id) : undefined;
@@ -176,7 +176,7 @@ export async function appInstallationToken(target: string): Promise<string> {
   const jwt = createGitHubAppJwt(app.id, app.pem);
   if (!installation && isRepo) {
     const res = await guardedFetch("github", "GitHub", `https://api.github.com/repos/${target}/installation`, { headers: appHeaders(jwt), redirect: "error", signal: AbortSignal.timeout(10000) });
-    if (res.status === 404) { appMisses.set(target, now + APP_MISS_TTL); return ""; }
+    if (res.status === 404) { appMisses.set(repoKey, now + APP_MISS_TTL); return ""; }
     if (!res.ok) throw new Error(`installation lookup answered ${res.status}`);
     const body: unknown = await res.json();
     installation = installationId(body && typeof body === "object" && "id" in body ? body.id : undefined);
@@ -196,7 +196,7 @@ export async function appInstallationToken(target: string): Promise<string> {
   if (shared) return shared;
   const res = await guardedFetch("github", "GitHub", `https://api.github.com/app/installations/${installation}/access_tokens`, { method: "POST", headers: appHeaders(jwt), redirect: "error", signal: AbortSignal.timeout(10000) });
   if (res.status === 404) {
-    if (isRepo) { repoInstallations.delete(repoKey); appMisses.set(target, now + APP_MISS_TTL); } else appInstallations.delete(owner);
+    if (isRepo) { repoInstallations.delete(repoKey); appMisses.set(repoKey, now + APP_MISS_TTL); } else appInstallations.delete(owner);
     return "";
   }
   if (!res.ok) throw new Error(`installation token answered ${res.status}`);
