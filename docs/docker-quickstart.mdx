@@ -23,7 +23,7 @@ curl -fsSL https://raw.githubusercontent.com/dharmeshgurnani/CodeOtter/main/bin/
 curl -fsSL https://raw.githubusercontent.com/dharmeshgurnani/CodeOtter/main/bin/install.sh | CODEOTTER_DOMAIN=review.example.com bash
 ```
 
-The script installs Docker, writes `/opt/codeotter/.env` with a generated PocketBase password, and starts CodeOtter with Watchtower updates (`COMPOSE_FILE=docker-compose.yml:autoupdate.yml`). With `CODEOTTER_DOMAIN` it also runs [Caddy](https://caddyserver.com) with a Let's Encrypt certificate and keeps port `4747` on loopback. Re-running it keeps `.env`, and adds `autoupdate.yml` to an `.env` written by an older version so updates keep running. The same line works as cloud-init user data when you create the server.
+The script installs Docker (Docker's install script at a pinned commit, checked by SHA-256), writes `/opt/codeotter/.env` with a generated PocketBase password, and starts CodeOtter with Watchtower updates (`COMPOSE_FILE=docker-compose.yml:autoupdate.yml`). With `CODEOTTER_DOMAIN` it also runs [Caddy](https://caddyserver.com) with a Let's Encrypt certificate and keeps port `4747` on loopback. Re-running it keeps `.env`, and adds `autoupdate.yml` to an `.env` written by an older version so updates keep running. The same line works as cloud-init user data when you create the server.
 
 - **Azure** creates an Ubuntu VM with HTTPS on `https://<label>.<region>.cloudapp.azure.com`. Only an SSH public key is required.
 - **Render** needs a paid instance type, because only paid instances keep a disk. Render does not follow `:latest`, so redeploy to update.
@@ -72,6 +72,8 @@ The install finishes a few minutes after the stack does. Its log on the instance
 1. Open [cloud.linode.com/stackscripts/create](https://cloud.linode.com/stackscripts/create), paste [`linode-stackscript.sh`](https://github.com/dharmeshgurnani/CodeOtter/blob/main/bin/deploy/linode-stackscript.sh) and select **Ubuntu 24.04 LTS** as the target image.
 2. Deploy a Linode from it (8 GB or more for local models). All fields are optional: without a domain, CodeOtter uses HTTPS on the Linode's own `<ip-with-dashes>.ip.linodeusercontent.com` address.
 
+The StackScript installs the release it names: it downloads `bin/install.sh` at that tag and checks its SHA-256 before running it.
+
 ### Coolify
 
 1. In your project choose **New Resource → Docker Compose Empty** and paste [`coolify.yaml`](https://github.com/dharmeshgurnani/CodeOtter/blob/main/bin/deploy/coolify.yaml).
@@ -88,7 +90,7 @@ The Coolify and Dokploy templates pin a release and leave out Watchtower: to upd
 
 ### DigitalOcean (Packer)
 
-[`digitalocean.pkr.hcl`](https://github.com/dharmeshgurnani/CodeOtter/blob/main/bin/deploy/digitalocean.pkr.hcl) builds a Droplet snapshot that installs CodeOtter on first boot. For a single Droplet, use the install script above.
+[`digitalocean.pkr.hcl`](https://github.com/dharmeshgurnani/CodeOtter/blob/main/bin/deploy/digitalocean.pkr.hcl) builds a Droplet snapshot that installs CodeOtter on first boot, from the release it names, with the same SHA-256 check as the StackScript. For a single Droplet, use the install script above.
 
 ```bash
 export DIGITALOCEAN_TOKEN=...

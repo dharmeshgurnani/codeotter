@@ -6,11 +6,17 @@ REF="${CODEOTTER_REF:-main}"
 DIR="${CODEOTTER_DIR:-/opt/codeotter}"
 DOMAIN="${CODEOTTER_DOMAIN:-}"
 RAW="https://raw.githubusercontent.com/dharmeshgurnani/CodeOtter/$REF"
+DOCKER_INSTALL_COMMIT=8ad27bd3ac871feabe62f1d926c4067800c1732f
+DOCKER_INSTALL_SHA256=77f623a9f23857ebc45a50e37696fc406e3a60bda4ef17399444f792ecf8895d
 
 if [ "$(id -u)" != 0 ]; then echo "Run as root (sudo)." >&2; exit 1; fi
 
 if ! command -v docker >/dev/null 2>&1; then
-  curl -fsSL https://get.docker.com | sh
+  tmp="$(mktemp -d)"
+  curl -fsSL "https://raw.githubusercontent.com/docker/docker-install/$DOCKER_INSTALL_COMMIT/install.sh" -o "$tmp/get-docker.sh"
+  echo "$DOCKER_INSTALL_SHA256  $tmp/get-docker.sh" | sha256sum -c -
+  sh "$tmp/get-docker.sh"
+  rm -rf "$tmp"
 fi
 systemctl enable --now docker >/dev/null 2>&1 || true
 if ! docker compose version >/dev/null 2>&1; then echo "Docker Compose v2 plugin is required." >&2; exit 1; fi
