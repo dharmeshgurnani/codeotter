@@ -10,7 +10,7 @@
 
 <img src="assets/videos/review-demo.gif" alt="npx codeotter review flags a one-line diff that removes a prototype-pollution guard as CRITICAL and suggests the fix" width="860" />
 
-<sub>One-line diff, one command: CodeOtter with the open-weight <code>gpt-oss-20b</code> catches a removed prototype-pollution guard. Recorded with <a href="bench/gif/review.tape">bench/gif/review.tape</a>.</sub>
+<sub>One-line diff, one command: CodeOtter with the open-weight <code>Qwen 3.8 27B</code>, served through a local OpenAI-compatible gateway, catches a removed prototype-pollution guard. Recorded with <a href="bench/gif/review.tape">bench/gif/review.tape</a>.</sub>
 
 <p>
   <a href="#-deploy-in-one-click"><strong>Deploy</strong></a> &middot;

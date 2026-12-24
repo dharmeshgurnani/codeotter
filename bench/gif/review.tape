@@ -1,9 +1,9 @@
 # README GIF: CodeOtter reviewing a one-line diff that removes a prototype-pollution guard.
-# Record with:  GROQ_API_KEY=... vhs bench/gif/review.tape   (after bash bench/gif/make-demo.sh ~/otter-demo)
+# Record with:  LLM_KEY=<FreeLLMAPI key> vhs bench/gif/review.tape   (after bash bench/gif/make-demo.sh ~/otter-demo, FreeLLMAPI on localhost:3002)
 Output assets/videos/review-demo.gif
 
 Set Shell "powershell"
-Set FontSize 18
+Set FontSize 16
 Set Width 1280
 Set Height 820
 Set Padding 24
@@ -20,7 +20,7 @@ Show
 Type "git diff"
 Enter
 Sleep 3s
-Type "npx -y codeotter review --provider groq --model openai/gpt-oss-20b"
+Type "npx -y codeotter review --provider custom --base-url http://localhost:3002/v1 --key $env:LLM_KEY --model qwen/qwen3.8-27b"
 Sleep 500ms
 Enter
 Wait+Screen@120s /Review Findings/
