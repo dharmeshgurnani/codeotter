@@ -52,7 +52,7 @@ export function s1ConfigFrom(saved: ModelSetting): S1Config {
 }
 export async function askSystemOne(state: S1State, questions: S1Questions, c: S1Config, onChunk?: (answers: S1Answers) => void): Promise<S1Answers> {
   if (!c.enabled) throw new Error(c.local ? `${c.local.label} is not downloaded: open Settings / Local models` : "No System One model configured: open Settings");
-  const max = onChunk ? Math.min(c.local?.maxQuestions || 2, 2) : c.local?.maxQuestions || 0;
+  const max = !c.local ? 0 : onChunk ? Math.min(c.local.maxQuestions || 2, 2) : c.local.maxQuestions || 0;
   const keys = Object.keys(questions);
   if (max && keys.length > max) {
     const answers: S1Answers = {};
