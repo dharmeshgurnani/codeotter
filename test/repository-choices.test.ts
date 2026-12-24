@@ -13,7 +13,7 @@ test("repository picker owners", async (ctx) => {
   Object.assign(process.env, { CODEOTTER_HOME: home, CODEOTTER_UPDATE_CHECK: "0", REPO: "acme/one", PB_URL: "http://pb.test", PB_ADMIN_PASSWORD: "fixture" });
   const realFetch = globalThis.fetch;
   const { applyGithubToken, repositoryChoices } = await import("../core/git.ts");
-  const { store } = await import("../core/store.ts");
+  const { store } = await import("../core/store.net.ts");
   ctx.after(() => {
     globalThis.fetch = realFetch;
     applyGithubToken("");
