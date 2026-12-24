@@ -1,5 +1,5 @@
 ---
-title: Introduction
+title: Self-hosted AI code review
 description: CodeOtter is the self-hosted AI pull request reviewer with calibrated scores, merge gates and a dedicated decision model, free to self-host under AGPL-3.0.
 ---
 
@@ -8,12 +8,12 @@ description: CodeOtter is the self-hosted AI pull request reviewer with calibrat
 Every review produces:
 
 - **6 calibrated 0–100 gauges**: `Quality`, `Blast Radius`, `Risk`, `Tests`, `Readability` and `PR Hygiene`.
-- **9 binary merge gates**: `Title`, `Description`, `Security`, `Complexity`, `Tests`, `Docs`, `Scope`, `Guidelines` and `Issue Requirements`.
+- **Up to 9 binary merge gates**: `Title`, `Description`, `Security`, `Complexity`, `Tests`, `Docs`, `Scope`, `Guidelines` and `Issue Requirements`.
 - **A written review**: walkthrough, file cohorts and severity-ranked findings with committable `suggestion` fixes.
 
-Run it **100% offline** with open-weight Hugging Face models (served by `llama.cpp` and `ggmlc`), or use your own API key (BYOK) for Claude, OpenAI, MiniMax or OpenRouter.
+Run it **100% offline** with open-weight Hugging Face models (served by `llama.cpp` and `ggmlc`), or use your own API key (BYOK) for Claude, OpenAI, Gemini, MiniMax, OpenRouter, Groq, DeepSeek or Sarvam.
 
-![CodeOtter dual engine](/images/dual-engine.jpg)
+![CodeOtter dual engine](/images/dual-engine.webp)
 
 ## Start here
 
