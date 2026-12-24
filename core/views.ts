@@ -98,11 +98,11 @@ export async function renderHome(g: Viewer) {
   const done = new Set(reviewed.map((r) => r.pr.url));
   const rows = reviewed
     .map((r) => {
-      const [vl, vt] = VERDICT[r.review.verdict] || ["Commented", "warn"];
+      const [vl, vt] = (r.review.verdict && VERDICT[r.review.verdict]) || ["", ""];
       const e = effort(r.blast);
       return `<tr><td><a href="/score?pr=${encodeURIComponent(r.pr.url)}">#${r.pr.number}</a> ${esc(r.pr.title)}<span class="pill">${esc(repoOf(r.pr))}</span></td>
       <td>🎯 ${e.n} (${e.label})</td><td><span class="pill ${tone(r.review.scores.quality)}">${r.review.scores.quality}</span></td><td><span class="pill ${tone(r.blast.score, true)}">${r.blast.score}</span></td>
-      <td><span class="pill ${vt}">${vl}</span><a class="act" href="/score?pr=${encodeURIComponent(r.pr.url)}">Review details</a></td></tr>`;
+      <td>${vl ? `<span class="pill ${vt}">${vl}</span>` : ""}<a class="act" href="/score?pr=${encodeURIComponent(r.pr.url)}">Review details</a></td></tr>`;
     })
     .join("");
   const open = (await Promise.all(visible.map((r) => openPrs(r)))).flat()
@@ -132,7 +132,7 @@ function cohorts(files: { file: string; change: string }[]) {
 
 export function renderScore(r: ReviewRecord) {
   const { pr, blast, review: v } = r;
-  const [vl, vt] = VERDICT[v.verdict] || ["Commented", "warn"];
+  const [vl, vt] = (v.verdict && VERDICT[v.verdict]) || ["", ""];
   const e = effort(blast);
   const actionable = (v.findings || []).filter((f) => !f.dismissed && f.severity !== "nit");
   const nits = (v.findings || []).filter((f) => !f.dismissed && f.severity === "nit");
@@ -145,7 +145,7 @@ export function renderScore(r: ReviewRecord) {
   return page(
     `Reviews / #${pr.number}`,
     `<a class="btn" href="/score?pr=${encodeURIComponent(pr.url)}&force=1">Re-review</a><a class="btn pri" href="${esc(pr.url)}" style="text-decoration:none">Open pull request</a>`,
-    `<h3>${esc(pr.title)} <span class="pill ${vt}">${vl}</span></h3>
+    `<h3>${esc(pr.title)}${vl ? ` <span class="pill ${vt}">${vl}</span>` : ""}</h3>
     <p class="mut" style="margin:0 0 18px">${esc(repoOf(pr))} &middot; ${esc(pr.author.login)} wants to merge <code>${esc(pr.headRefName)}</code> into <code>${esc(pr.baseRefName)}</code> &middot; ${pr.changedFiles} files changed <span style="color:var(--ok)">+${pr.additions}</span> <span style="color:var(--bad)">-${pr.deletions}</span></p>
 
     <div class="cmt"><div class="hd"><span class="bot"></span><b>CodeOtter</b><span class="mut">commented ${esc(when)}</span></div><div class="bd">
@@ -213,7 +213,7 @@ export async function homeData(org = "", g: Viewer = { role: "owner" }, reviewer
       rows: all.slice(0, 8).map((r) => [
         { text: `#${r.pr.number} ${r.pr.title}`, path: `/review?pr=${encodeURIComponent(r.pr.url)}` },
         repoLabel(repoOf(r.pr)),
-        VERDICT_CELL[r.review.verdict] || VERDICT_CELL.comment,
+        (r.review.verdict && VERDICT_CELL[r.review.verdict]) || "",
         r.review.scores.quality,
         r.blast.score,
         new Date(r.at).toLocaleDateString(undefined, { day: "numeric", month: "short" }),

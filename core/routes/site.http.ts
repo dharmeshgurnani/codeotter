@@ -97,9 +97,9 @@ async function app(c: Context<Env>) {
     const ref = (url.searchParams.get("pr") || "").trim();
     const cPr = validPrUrl(ref) ? await store.get(ref).catch(() => null) : null;
     if (cPr?.pr && (await canView(session(c), repoOf(cPr.pr)))) {
-      const [vl] = VERDICT[String(cPr.review?.verdict)] || ["Commented"];
+      const [vl] = VERDICT[String(cPr.review?.verdict)] || [""];
       pageTitle = `PR #${cPr.pr.number}: ${cPr.pr.title} (${repoOf(cPr.pr)}) · CodeOtter`;
-      pageDesc = `Verdict: ${vl} · Quality ${cPr.review?.scores?.quality ?? 0}/100 · Blast Radius ${cPr.blast?.score ?? 0}/100 · ${cPr.pr.changedFiles} files (+${cPr.pr.additions}/-${cPr.pr.deletions}) — ${String(cPr.review?.summary || "").slice(0, 160)}`;
+      pageDesc = `${vl ? `Verdict: ${vl} · ` : ""}Quality ${cPr.review?.scores?.quality ?? 0}/100 · Blast Radius ${cPr.blast?.score ?? 0}/100 · ${cPr.pr.changedFiles} files (+${cPr.pr.additions}/-${cPr.pr.deletions}) — ${String(cPr.review?.summary || "").slice(0, 160)}`;
       ogType = "article";
       ogImg = `${APP_URL}/og.svg?pr=${encodeURIComponent(cPr.pr.url)}`;
     } else {

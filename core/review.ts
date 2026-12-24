@@ -33,7 +33,7 @@ import type { TriageResult as StoredTriage } from "./store.net.ts";
 export type Blast = BlastRadius & { source?: "s1" | "llm" };
 export interface ReviewBody {
   summary: string;
-  verdict: Verdict;
+  verdict?: Verdict;
   scores: Scores;
   findings: Finding[];
   walkthrough: WalkthroughItem[];
@@ -144,6 +144,7 @@ export async function resolvePr(ref: string | number | null | undefined, repo = 
   return { urlGuess, spec };
 }
 
+const written = (r: Partial<ReviewBody> | undefined): boolean => !!(r?.summary || r?.walkthrough?.length);
 const hasValidScores = (s: unknown): s is Scores => !!s && typeof s === "object" && ["quality", "correctness_risk", "test_coverage", "readability", "pr_hygiene"].some((k) => Number((s as Record<string, unknown>)[k]) > 0);
 
 export async function startOrPollReview(ref: string, force: boolean, repo?: string, part = "", publish = true): Promise<ReviewRecord> {
@@ -188,7 +189,7 @@ export async function startOrPollReview(ref: string, force: boolean, repo?: stri
     };
   }
   if (!force && cached && !hasValidScores(cached.review?.scores)) {
-    part = cached.review?.summary ? "scores" : "";
+    part = written(cached.review) ? "scores" : "";
   }
 
   const [c, s1, rc] = await Promise.all([llmConfig(), s1Config(), reviewConfig(repoOf({ url: urlGuess }))]);
@@ -197,7 +198,7 @@ export async function startOrPollReview(ref: string, force: boolean, repo?: stri
   if (llmReady && c.api === "codereviewer" && !s1.enabled) throw new Error(`${c.local!.label} writes review comments only. Configure a System One model for scores (Settings / Model provider; Laya runs on CPU next to it).`);
 
   const runScores = !part || part === "scores" || !cached || !hasValidScores(cached.review?.scores);
-  const runLlm = !part || part === "llm" || !cached || !cached.review?.summary;
+  const runLlm = !part || part === "llm" || !cached || !written(cached.review);
   const pr: PullRequest = cached?.pr || JSON.parse(await readPr(urlGuess, spec));
   const early = await effectiveRules(repoOf(pr), rc, pr).catch(() => null);
   if (early?.checks) rc.checks = early.checks;
@@ -222,7 +223,7 @@ export async function startOrPollReview(ref: string, force: boolean, repo?: stri
     blast: { ...blast },
     review: {
       summary: !runLlm ? (prevReview.summary || "") : "",
-      verdict: !runLlm ? (prevReview.verdict || "comment") : "comment",
+      ...(!runLlm && prevReview.verdict ? { verdict: prevReview.verdict } : {}),
       scores: initialScores,
       findings: !runLlm ? (prevReview.findings || []) : [],
       walkthrough: !runLlm ? (prevReview.walkthrough || []) : [],
@@ -453,26 +454,15 @@ export async function startOrPollReview(ref: string, force: boolean, repo?: stri
         const proposed = review.findings;
         live.pending.narrative = true;
         live.review = { ...live.review, findings: [] };
-        const kept = (await verifyFindingsWithSystemOne(proposed, s1)).slice(0, rc.maxFindings || REVIEW_DEFAULTS.maxFindings);
+        const kept = (await verifyFindingsWithSystemOne(proposed, s1, learnings)).slice(0, rc.maxFindings || REVIEW_DEFAULTS.maxFindings);
         live.pending.narrative = false;
-        review = {
-          ...review,
-          summary: `${review.summary.replace(/ Found \d+ actionable observation\(s\)\./, "")} System One kept ${kept.length} of ${proposed.length} CodeReviewer comments.`,
-          verdict: kept.length ? "comment" : "approve",
-          findings: kept,
-        };
+        review = { ...review, findings: kept };
       }
       if (typed) {
         const { blast_radius, ...scores } = typed.scores;
         live.blast.score = blast_radius;
         live.blast.source = "s1";
-        if (!review?.summary && !runLlm) {
-          review = { ...live.review, scores };
-        } else if (!review?.summary) {
-          const g = typed.gates;
-          const bad = g.some((x) => x.id === "security" && !x.pass) || scores.quality < 40;
-          review = { summary: "Scored by CodeOtter.", verdict: bad ? "request_changes" : scores.quality >= 70 && g.every((x) => x.pass) ? "approve" : "comment", scores, findings: [], walkthrough: [] };
-        } else review = { ...review, scores };
+        review = { ...review, scores };
       } else if (!hasValidScores(review?.scores) && hasValidScores(initialScores)) {
         review = { ...review, scores: initialScores };
       }
@@ -542,7 +532,7 @@ export async function startOrPollReview(ref: string, force: boolean, repo?: stri
       await syncPrComments(result, repoOf(live.pr), {
         resolveFixed: fixed,
         postScores: !!(publish && runScores && rc.postScores && (typed || review?.scores)),
-        postReview: !!(publish && runLlm && rc.postReview && review?.summary),
+        postReview: !!(publish && runLlm && rc.postReview),
         postInlineSuggestions: !!(publish && runLlm && rc.postInlineSuggestions &&(review?.findings || []).some((f) => !f.dismissed && (f.suggestion || f.line))),
       });
       await store.put(result);
@@ -818,7 +808,7 @@ export async function syncPrComments(r: CommentTarget, repo = repoOf(r.pr), { po
       r.commentError = (e as Error).message;
     }
   }
-  if (postReview) {
+  if (postReview && (out.review?.summary || out.review?.findings?.length)) {
     try {
       posted.push(await upsert("<!-- codeotter:review -->", formatReviewComment(out as ReviewRecord, { agentPrompts, repo }), "review"));
     } catch (e) {

@@ -202,7 +202,7 @@ export function formatReviewComment(r: ReviewCommentInput, { agentPrompts = fals
   const { pr, blast, review: v, gates = [], linkedIssues = [], headSha, incremental } = r;
   const custom = gates.filter((g) => g.mode);
   const appLink = `${APP_URL}/review?pr=${encodeURIComponent(pr.url)}`;
-  const [vl] = VERDICT[v.verdict] || ["Commented"];
+  const vl = v.verdict ? VERDICT[v.verdict]?.[0] || "Commented" : "";
   const e = effort(blast);
   const actionable = (v.findings || []).filter((f) => !f.dismissed && f.severity !== "nit").map((f) => deriveSuggestionFromDetail(f, ""));
   const resolved = incremental?.resolvedFindings || [];
@@ -212,7 +212,7 @@ export function formatReviewComment(r: ReviewCommentInput, { agentPrompts = fals
     `<!-- codeotter:review -->`,
     `### 🦦 CodeOtter — PR Review Summary`,
     "",
-    `**Verdict:** ${vl} · **Review effort:** 🎯 ${e.n} (${e.label}, ~${e.mins} min) · **Actionable findings:** ${actionable.length}${headSha ? ` · **Commit:** \`${headSha.slice(0, 7)}\`` : ""}`,
+    `${vl ? `**Verdict:** ${vl} · ` : ""}**Review effort:** 🎯 ${e.n} (${e.label}, ~${e.mins} min) · **Actionable findings:** ${actionable.length}${headSha ? ` · **Commit:** \`${headSha.slice(0, 7)}\`` : ""}`,
     ...(incremental
       ? [
           "",
@@ -238,9 +238,7 @@ export function formatReviewComment(r: ReviewCommentInput, { agentPrompts = fals
     ...(custom.length
       ? ["", "#### Pre-merge checks", "| Check | Status |", "| :--- | :--- |", ...custom.map((g) => `| ${mdCell(g.label)}${g.mode === "block" ? " (blocking)" : ""} | ${gateStatus(g)} |`)]
       : []),
-    "",
-    `#### Summary`,
-    v.summary,
+    ...(v.summary ? ["", `#### Summary`, v.summary] : []),
     ...(actionable.length
       ? [
           "",

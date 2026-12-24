@@ -12,7 +12,7 @@ import type { LlmConfig, S1Config } from "./models.ts";
 import type { Guide } from "./context.ts";
 import { blastRadius } from "./diff.ts";
 import { reviewConfig } from "./context.ts";
-import { judge, scoreWithSystemOne } from "./engines.ts";
+import { judge, scoreWithSystemOne, verifyFindingsWithSystemOne } from "./engines.ts";
 import { startOrPollReview, withoutTranscript } from "./review.ts";
 import { loadDeliveries, redeliverGitHubFailures, syncForwarders } from "./queue.ts";
 import { sweepSandboxes } from "./sandbox.ts";
@@ -126,13 +126,13 @@ export async function reviewDiff({ title = "Local changes", body = "", diff, fil
   if (!raw) throw new Error("No model configured");
   const { blast_radius, ...scores } = raw;
   const gates = typed?.gates || [];
-  const bad = gates.some((x) => x.id === "security" && !x.pass) || scores.quality < 40;
-  const review = narrative || { summary: "Scored by CodeOtter.", verdict: bad ? "request_changes" : scores.quality >= 70 && gates.every((x) => x.pass) ? "approve" : "comment", findings: [], walkthrough: [] };
+  const review = narrative || { summary: "", findings: [], walkthrough: [] };
+  const findings = narrative && c.api === "codereviewer" && review.findings.length ? (await verifyFindingsWithSystemOne(review.findings, s1)).slice(0, rc.maxFindings) : review.findings;
   const engines = { llm: llmReady ? `${c.provider}/${c.model}` : null, s1: s1.enabled ? `${s1.provider}/${s1.model}` : null };
   return {
     title, body, files, scores, gates,
     blast: { ...blastRadius(files), score: blast_radius, source: typed ? "s1" : "llm" },
-    summary: review.summary, verdict: review.verdict, findings: review.findings, walkthrough: review.walkthrough,
+    summary: review.summary, ...(narrative?.verdict ? { verdict: narrative.verdict } : {}), findings, walkthrough: review.walkthrough,
     engines, model: [engines.llm, engines.s1].filter(Boolean).join(" + "),
   };
 }

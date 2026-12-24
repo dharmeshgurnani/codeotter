@@ -76,9 +76,8 @@ test("CodeReviewer batches hunks and hands its comments to submit_review", async
   batches.length = 0;
   reply = (sent) => Response.json({ comments: sent.map((h, index) => ({ index, comment: comments[h.diff] || "" })) });
   const hunks = [hunk("src/cart.ts", 1), hunk("src/cart.ts", 2), hunk("src/cart.ts", 3), hunk("src/util.ts", 4), hunk("src/db.ts", 5), hunk("src/db.ts", 6)];
-  const learnings = ["[src/db.ts] Prefer a const here; it is a let on purpose"];
   const events: AssistantMessageEvent[] = [];
-  for await (const e of codeReviewerStream(c, { hunks, learnings })) events.push(e);
+  for await (const e of codeReviewerStream(c, { hunks })) events.push(e);
   assert.deepEqual(batches.map((b) => b.length), [4, 2], "hunks go in batches of four");
   assert.deepEqual(events.map((e) => e.type), ["start", "text_start", ...hunks.map(() => "text_delta"), "text_end", "toolcall_start", "toolcall_end", "done"]);
   const deltas = events.flatMap((e) => (e.type === "text_delta" ? [e.delta] : []));
@@ -89,30 +88,24 @@ test("CodeReviewer batches hunks and hands its comments to submit_review", async
   const end = events.find((e) => e.type === "toolcall_end");
   assert.ok(end && end.type === "toolcall_end");
   assert.equal(end.toolCall.name, "submit_review");
-  const args = end.toolCall.arguments as { summary: string; verdict: string; findings: { file: string; title: string; detail: string; severity: string }[]; walkthrough: { file: string; change: string }[] };
+  const args = end.toolCall.arguments as { summary?: string; verdict?: string; findings: { file: string; title: string; detail: string; severity?: string }[]; walkthrough: { file: string; change: string }[] };
   assert.deepEqual(args.findings.map((f) => [f.file, f.severity, f.title]), [
-    ["src/cart.ts", "medium", "This can return null when the cart is empty."],
-    ["src/util.ts", "low", "Consider renaming this variable to something clearer."],
-    ["src/db.ts", "medium", `${long.slice(0, 87)}…`],
-  ], "short comments, case-insensitive repeats and dismissed learnings are dropped");
+    ["src/cart.ts", undefined, "This can return null when the cart is empty."],
+    ["src/util.ts", undefined, "Consider renaming this variable to something clearer."],
+    ["src/db.ts", undefined, `${long.slice(0, 87)}…`],
+    ["src/db.ts", undefined, "Prefer a const here; it is never reassigned."],
+  ], "short comments and case-insensitive repeats are dropped; severity and learned rules are left to System One");
   assert.equal(args.findings[0].detail, "This can return null when the cart is empty. Check it first.\n\n@@ -1,2 +1,3 @@\n-old 1\n+new 1");
-  assert.equal(args.verdict, "comment");
-  assert.equal(args.summary, "CodeOtter reviewed 6 diff hunks across 3 changed files. Found 3 actionable observation(s).");
+  assert.equal(args.verdict, undefined, "no rule-based verdict");
+  assert.equal(args.summary, undefined, "no canned summary");
   assert.deepEqual(args.walkthrough, [{ file: "src/cart.ts", change: "3 hunk(s) reviewed" }, { file: "src/util.ts", change: "1 hunk(s) reviewed" }, { file: "src/db.ts", change: "2 hunk(s) reviewed" }]);
   const done = events.at(-1);
   assert.ok(done && done.type === "done" && done.reason === "toolUse");
-  ctx.diagnostic("findings: first sentence as title (cut at 90), comment plus hunk as detail, medium for bug words; verdict and walkthrough");
-
-  reply = (sent) => Response.json({ comments: sent.map((_, index) => ({ index, comment: "ok" })) });
-  const quiet: AssistantMessageEvent[] = [];
-  for await (const e of codeReviewerStream(c, { hunks: hunks.slice(0, 2), learnings: [] })) quiet.push(e);
-  const quietEnd = quiet.find((e) => e.type === "toolcall_end");
-  assert.ok(quietEnd && quietEnd.type === "toolcall_end");
-  assert.equal((quietEnd.toolCall.arguments as { verdict: string }).verdict, "approve", "no findings: approve");
+  ctx.diagnostic("findings: first sentence as title (cut at 90), comment plus hunk as detail; no severity, summary or verdict; walkthrough");
 
   reply = () => new Response("out of memory", { status: 503 });
   const failed: AssistantMessageEvent[] = [];
-  for await (const e of codeReviewerStream(c, { hunks, learnings: [] })) failed.push(e);
+  for await (const e of codeReviewerStream(c, { hunks })) failed.push(e);
   const err = failed.at(-1);
   assert.ok(err && err.type === "error");
   assert.equal(err.reason, "error");
@@ -122,8 +115,8 @@ test("CodeReviewer batches hunks and hands its comments to submit_review", async
   const abort = new AbortController();
   reply = () => { abort.abort(); throw new DOMException("aborted", "AbortError"); };
   const stopped: AssistantMessageEvent[] = [];
-  for await (const e of codeReviewerStream(c, { hunks, learnings: [] }, abort.signal)) stopped.push(e);
+  for await (const e of codeReviewerStream(c, { hunks }, abort.signal)) stopped.push(e);
   const stop = stopped.at(-1);
   assert.ok(stop && stop.type === "error" && stop.reason === "aborted");
-  ctx.diagnostic("no findings approves; a sidecar error or cancel ends the stream with an error and no submit_review");
+  ctx.diagnostic("a sidecar error or cancel ends the stream with an error and no submit_review");
 });
