@@ -89,7 +89,7 @@ test("/fix stacked", async (ctx) => {
       orgOfRepo: (r: string) => r.split("/")[0],
     };
     const names = Object.keys(stubs);
-    const api = new Function(...names, `${serverBlocks("agent-prompts", "fix-patch", "fix-command", "fix-stacked-plan", "fix-stacked")}; return { fixStacked };`)(...names.map((n) => stubs[n])) as { fixStacked: (url: string, repo: string) => Promise<StackedResult> };
+    const api = new Function(...names, `${serverBlocks("diff-parse", "agent-prompts", "fix-patch", "fix-command", "fix-stacked-plan", "fix-stacked")}; return { fixStacked };`)(...names.map((n) => stubs[n])) as { fixStacked: (url: string, repo: string) => Promise<StackedResult> };
     return { fixStacked: (r = repo) => api.fixStacked(pr.url, r), calls, pr };
   }
   const of = (calls: Call[], kind: string) => calls.filter((c) => c[0] === kind);

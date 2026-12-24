@@ -7,7 +7,7 @@ import { APP_URL } from "../config.ts";
 import { gate as decide, requestOrg } from "../access.ts";
 import type { SessionUser } from "../access.ts";
 import { actorOf, withActor } from "../audit.ts";
-import { parseDiff } from "../diff.ts";
+import { diffStats } from "../diff-parse.ts";
 import { isMcpToken, mcpTokenUser } from "../mcp-tokens.ts";
 import { handleMcpMessage, MCP_PROTOCOL_VERSION, SUPPORTED_MCP_VERSIONS } from "../mcp.ts";
 import type { JsonRpcResponse } from "../mcp.ts";
@@ -72,19 +72,7 @@ mcpRoutes.post("/", mcpGate, async (c) => {
 
   const reviewDiff = async (input: { diff: string; title?: string; body?: string; guide?: string | null }) => {
     const { reviewDiff: run } = await import("../server.ts");
-    const files = parseDiff(input.diff).map((f) => {
-      let additions = 0;
-      let deletions = 0;
-      for (const p of f.parts) {
-        if (typeof p === "string") continue;
-        for (const l of p.lines) {
-          if (l.startsWith("+")) additions++;
-          else if (l.startsWith("-")) deletions++;
-        }
-      }
-      return { path: f.file, additions, deletions };
-    });
-    return run({ diff: input.diff, files, title: input.title, body: input.body, guide: input.guide ?? null });
+    return run({ diff: input.diff, files: diffStats(input.diff), title: input.title, body: input.body, guide: input.guide ?? null });
   };
   const ctx = { mode: "server" as const, viewer: c.get("viewer"), org, reviewDiff };
 

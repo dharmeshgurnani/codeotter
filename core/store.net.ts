@@ -219,7 +219,7 @@ export function pbPassword(create: boolean): string {
   return fresh;
 }
 
-export const pbHealthy = (ms: number): Promise<boolean> => fetch(`${PB_URL}/api/health`, { signal: AbortSignal.timeout(ms) }).then((r) => r.ok, () => false);
+export const pbHealthy = (ms: number): Promise<boolean> => fetch(`${PB_URL}/api/health`, { redirect: "error", signal: AbortSignal.timeout(ms) }).then((r) => r.ok, () => false);
 
 async function startPocketBase() {
   if (!PB_URL) return;
@@ -273,6 +273,7 @@ async function pbAuth() {
   if (!adminPassword) throw new Error("Set PB_ADMIN_PASSWORD for the PocketBase superuser");
   const res = await fetch(`${PB_URL}/api/collections/_superusers/auth-with-password`, {
     method: "POST",
+    redirect: "error",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ identity: adminEmail, password: adminPassword }),
     signal: AbortSignal.timeout(10000),
@@ -284,7 +285,7 @@ async function pbAuth() {
 async function pb(path: string, init: RequestInit = {}, retry = true): Promise<unknown> {
   let res;
   try {
-    res = await fetch(`${PB_URL}/api/${path}`, { ...init, headers: { "content-type": "application/json", authorization: pbToken }, signal: AbortSignal.timeout(10000) });
+    res = await fetch(`${PB_URL}/api/${path}`, { ...init, redirect: "error", headers: { "content-type": "application/json", authorization: pbToken }, signal: AbortSignal.timeout(10000) });
   } catch (error) {
     const cause = error instanceof Error && isObj(error.cause) ? error.cause : undefined;
     const refused = cause?.code === "ECONNREFUSED" || (Array.isArray(cause?.errors) && cause.errors.some(e => isObj(e) && e.code === "ECONNREFUSED"));
@@ -299,6 +300,15 @@ async function pb(path: string, init: RequestInit = {}, retry = true): Promise<u
   if ((res.status === 401 || res.status === 403) && retry) return pbAuth().then(() => pb(path, init, false));
   if (!res.ok) throw new Error(`Storage ${res.status}: ${pbError(await res.text())}`);
   return res.status === 204 ? null : res.json();
+}
+/** Every row of a collection query, page by page. */
+async function pbAll<T>(query: string, keep: (row: Record<string, unknown>) => T[]): Promise<T[]> {
+  const out: T[] = [];
+  for (let page = 1; ; page++) {
+    const r = await pb(`collections/${query}&perPage=500&page=${page}`);
+    out.push(...pbItems(r).flatMap(keep));
+    if (page >= (Number(isObj(r) && r.totalPages) || 1)) return out;
+  }
 }
 function pbError(text: string): string {
   try {
@@ -338,15 +348,7 @@ const pbStore: PbStore = {
     const hit = await pbFind(r.pr.url);
     await pb(hit ? `collections/reviews/records/${hit.id}` : "collections/reviews/records", { method: hit ? "PATCH" : "POST", body });
   },
-  async all() {
-    const out: ReviewRecord[] = [];
-    for (let page = 1; ; page++) {
-      const r = await pb(`collections/reviews/records?perPage=500&page=${page}&sort=-at&fields=data`);
-      out.push(...pbItems(r).map((i) => i.data).filter(isReviewRecord));
-      if (page >= (Number(isObj(r) && r.totalPages) || 1)) break;
-    }
-    return out;
-  },
+  all: () => pbAll("reviews/records?sort=-at&fields=data", (x) => (isReviewRecord(x.data) ? [x.data] : [])),
   reviews() {
     return this.all();
   },
@@ -357,13 +359,7 @@ const pbStore: PbStore = {
   addEvent: async (e) => { await pb("collections/analytics/records", { method: "POST", body: JSON.stringify({ kind: e.kind, repo: e.repo, url: e.url, at: e.at, data: e }) }); },
   async events(since) {
     const filter = encodeURIComponent(`at>="${isoSince(since).replace("T", " ")}"`);
-    const out: AnalyticsEvent[] = [];
-    for (let page = 1; ; page++) {
-      const r = await pb(`collections/analytics/records?perPage=500&page=${page}&sort=-at&fields=data&filter=${filter}`);
-      out.push(...pbItems(r).map((i) => i.data).filter(isEvent));
-      if (page >= (Number(isObj(r) && r.totalPages) || 1)) break;
-    }
-    return out;
+    return pbAll(`analytics/records?sort=-at&fields=data&filter=${filter}`, (x) => (isEvent(x.data) ? [x.data] : []));
   },
   async trimEvents(before) {
     const filter = encodeURIComponent(`at<"${isoSince(before).replace("T", " ")}"`);
@@ -382,26 +378,26 @@ const pbStore: PbStore = {
   },
   hasForgeIdentities: async (provider) => pbItems(await pb(`collections/_externalAuths/records?perPage=1&filter=${pbFilterEq("provider", String(provider))}`)).length > 0,
   async authMethods() {
-    const res = await fetch(`${PB_URL}/api/collections/users/auth-methods`, { signal: AbortSignal.timeout(10000) });
+    const res = await fetch(`${PB_URL}/api/collections/users/auth-methods`, { redirect: "error", signal: AbortSignal.timeout(10000) });
     if (!res.ok) throw new Error(`Storage ${res.status}: ${pbError(await res.text())}`);
     const m: unknown = await res.json();
     if (!isAuthMethods(m)) throw new Error("Storage: unexpected auth-methods response");
     return m;
   },
   async authWithOAuth2(body) {
-    const res = await fetch(`${PB_URL}/api/collections/users/auth-with-oauth2`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(30000) });
+    const res = await fetch(`${PB_URL}/api/collections/users/auth-with-oauth2`, { method: "POST", redirect: "error", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(30000) });
     if (!res.ok) throw new Error(`Sign-in failed: ${pbError(await res.text())}`);
     const r: unknown = await res.json();
     if (!isAuthResult(r)) throw new Error("Sign-in failed: unexpected response");
     return r;
   },
   async authRefresh(token) {
-    const res = await fetch(`${PB_URL}/api/collections/users/auth-refresh`, { method: "POST", headers: { authorization: token }, signal: AbortSignal.timeout(10000) });
+    const res = await fetch(`${PB_URL}/api/collections/users/auth-refresh`, { method: "POST", redirect: "error", headers: { authorization: token }, signal: AbortSignal.timeout(10000) });
     const r: unknown = res.ok ? await res.json() : null;
     return isAuthResult(r) ? r : null;
   },
-  userFile: (id, file) => fetch(`${PB_URL}/api/files/users/${id}/${file}`, { signal: AbortSignal.timeout(10000) }),
-  users: async () => pbItems(await pb("collections/users/records?perPage=200&sort=created")).flatMap((x) => (isUserRecord(x) ? [x] : [])),
+  userFile: (id, file) => fetch(`${PB_URL}/api/files/users/${id}/${file}`, { redirect: "error", signal: AbortSignal.timeout(10000) }),
+  users: () => pbAll("users/records?sort=created", (x) => (isUserRecord(x) ? [x] : [])),
   setRole: (id, role) => pb(`collections/users/records/${id}`, { method: "PATCH", body: JSON.stringify({ role }) }),
   identities: async (id) => pbItems(await pb(`collections/_externalAuths/records?perPage=50&filter=${pbFilterEq("recordRef", String(id))}`)).map((i) => String(i.provider)),
   deleteUser: (id) => pb(`collections/users/records/${encodeURIComponent(id)}`, { method: "DELETE" }),

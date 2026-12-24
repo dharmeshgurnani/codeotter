@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { globSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -9,9 +9,10 @@ const prevHome = process.env.CODEOTTER_HOME;
 process.env.CODEOTTER_HOME = home;
 
 const { PROVIDERS, HF_AVATARS, HF_LOGO, GEMINI_ICON, providerIcon, modelIcon } = await import('../core/providers.ts');
+const { PROVIDER_DEFS } = await import('../core/provider-defs.ts');
 const { resolveModelConfig } = await import('../tui/codeotter.ts');
 
-test('PROVIDERS matches CLI resolveModelConfig for gemini, groq, and deepseek', () => {
+test('PROVIDERS and the CLI agree on gemini, groq, and deepseek', () => {
   try {
     for (const id of ['gemini', 'groq', 'deepseek'] as const) {
       const def = PROVIDERS[id];
@@ -48,4 +49,22 @@ test('gemini does not borrow a Hugging Face avatar', () => {
   for (const model of ['google/gemini-2.5-pro', 'gemini-2.5-flash', 'gemma-3-27b']) {
     assert.ok(!modelIcon(model).includes('huggingface'), `modelIcon('${model}') = ${modelIcon(model)}`);
   }
+});
+
+test('one provider list: no second copy of an address, no model id the list does not have', () => {
+  const root = join(import.meta.dirname, '..');
+  const files = globSync(['core/**/*.ts', 'tui/**/*.ts', 'web/src/**/*.{ts,tsx}'], { cwd: root }).map((f) => f.replaceAll('\\', '/')).filter((f) => f !== 'core/provider-defs.ts' && !f.includes('.test.'));
+  assert.ok(files.length > 100, `only ${files.length} files read`);
+  const urls = Object.values(PROVIDER_DEFS).map((d) => d.baseUrl).filter((u) => u.startsWith('https://'));
+  const systemOne = new Set(['core/providers.ts']);
+  for (const file of files.filter((f) => !systemOne.has(f))) {
+    const source = readFileSync(join(root, file), 'utf8');
+    for (const url of urls) assert.ok(!source.includes(`"${url}"`), `${file} has its own copy of ${url}. Fix: read PROVIDER_DEFS from core/provider-defs.ts. See AGENTS.md (Two review engines).`);
+  }
+  const listed = new Set(Object.values(PROVIDER_DEFS).flatMap((d) => [...d.models, d.cliModel]));
+  for (const file of ['tui/codeotter.ts', 'web/src/onboarding-page.tsx']) {
+    const source = readFileSync(join(root, file), 'utf8');
+    for (const [id] of source.matchAll(/(?<![\w/.-])(?:claude|gpt)-[\w.-]*\d[\w.-]*/g)) assert.ok(listed.has(id), `${file} offers ${id}, which no provider in core/provider-defs.ts lists. Fix: use a model id from that list, or add it there. See AGENTS.md (Two review engines).`);
+  }
+  for (const [id, def] of Object.entries(PROVIDER_DEFS)) if (def.cliModel) assert.ok(def.models.includes(def.cliModel), `${id}: cliModel ${def.cliModel} is not in models`);
 });

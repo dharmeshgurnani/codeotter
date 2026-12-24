@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Badge, DataTable } from "@/components/data-table";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/animate-ui/components/animate/tooltip";
 import { BookOpen } from "lucide-react";
+import { toast } from "sonner";
 import { AppSidebar } from "./app-sidebar";
 const ReviewPage = lazy(() => import("./review-page").then((m) => ({ default: m.ReviewPage })));
 import { SettingsPage } from "./settings-page";
@@ -60,7 +61,7 @@ export default function App() {
   orgRef.current = org;
   const setOrg = (o: string) => { setOrgState(o); storageSet("code-otter.org", o); };
   const [me, setMe] = useState<{ user: User | null; signInAvailable: boolean }>({ user: null, signInAvailable: false });
-  const loadMe = () => api("/api/me").then(setMe).catch(() => {});
+  const loadMe = () => api("/api/me").then(setMe).catch((e: Error) => toast.error(e.message, { id: e.message }));
   const [loginError, setLoginError] = useState("");
   useEffect(() => {
     loadMe();

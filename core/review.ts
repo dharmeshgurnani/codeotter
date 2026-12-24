@@ -7,7 +7,8 @@ import { CHECKS_CONTEXT, checksFailed, checksFinished, checksStarted, keptOverri
 import type { CheckOverride, StatusState } from "./merge-checks.ts";
 import { llmConfig, metered, newUsage, s1Config } from "./models.ts";
 import { estimateCost, recordEvent, reviewEvent } from "./analytics.ts";
-import { acceptedSuggestions, blastRadius, dynamicContextFiles, extendDiffContext, extractChangedSymbols, parseDiff, sliceOutsideDiffImpact } from "./diff.ts";
+import { acceptedSuggestions, blastRadius, dynamicContextFiles, extendDiffContext, extractChangedSymbols, sliceOutsideDiffImpact } from "./diff.ts";
+import { parseDiff } from "./diff-parse.ts";
 import { relatedImpact, usableRelated } from "./related.ts";
 import { addRepoAccepted, extractHeadSha, fetchGitHistory, fetchLinkedIssues, getRepoAccepted, getRepoLearnings, effectiveRules, headFileTexts, headRulesRef, prGuide, postable, REVIEW_DEFAULTS, reviewConfig, shaMatch } from "./context.ts";
 import { confirmFixedFindings, deriveSuggestionFromDetail, judge, S1_SCORES, scoreTriage, scoreWithSystemOne, verifyFindingsWithSystemOne } from "./engines.ts";
@@ -587,7 +588,7 @@ export async function resolveFixedComments(pr: Pick<PullRequest, "url" | "number
   if (!REPO_RE.test(repo)) throw new Error("Invalid repository");
   const [owner, name] = repo.split("/");
   const threads: GhThread[] = [];
-  for (let cursor = "", page = 0; page < 20; page++) {
+  for (let cursor = ""; ; ) {
     const raw: unknown = JSON.parse(await ghAsApp(repo, ["api", "graphql", "-f", `query=${THREADS_QUERY}`, "-f", `owner=${owner}`, "-f", `name=${name}`, "-F", `number=${Number(pr.number)}`, ...(cursor ? ["-f", `cursor=${cursor}`] : [])]));
     const rt = (raw as { data?: { repository?: { pullRequest?: { reviewThreads?: { nodes?: unknown; pageInfo?: { hasNextPage?: unknown; endCursor?: unknown } } } } } } | null)?.data?.repository?.pullRequest?.reviewThreads;
     if (Array.isArray(rt?.nodes)) threads.push(...(rt.nodes as GhThread[]));

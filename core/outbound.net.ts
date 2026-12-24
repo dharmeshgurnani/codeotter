@@ -104,6 +104,8 @@ export function judgeResponse(res: Response): Outcome {
   return res.status >= 500 || res.status === 429 ? "fail" : "ok";
 }
 
-export function guardedFetch(key: OutboundKey, label: string, url: string | URL, init?: RequestInit): Promise<Response> {
-  return guarded(key, label, () => fetch(url, init), judgeResponse);
+export type GuardedInit = Omit<RequestInit, "redirect"> & { redirect?: "error" | "manual" };
+/** Refuses redirects unless `init` handles them itself with "manual". */
+export function guardedFetch(key: OutboundKey, label: string, url: string | URL, init: GuardedInit = {}): Promise<Response> {
+  return guarded(key, label, () => fetch(url, { ...init, redirect: init.redirect ?? "error" }), judgeResponse);
 }

@@ -5,9 +5,9 @@ import { test } from "node:test";
 
 test("diff compression", async (ctx) => {
 
-const { compressDiff, parseDiff } = new Function(`${serverBlocks("dynamic-context", "diff-compression")}; return { compressDiff, parseDiff };`)() as {
+const { compressDiff, parseDiff } = new Function(`${serverBlocks("diff-parse", "dynamic-context", "diff-compression")}; return { compressDiff, parseDiff };`)() as {
   compressDiff: typeof import("../core/diff.ts").compressDiff;
-  parseDiff: typeof import("../core/diff.ts").parseDiff;
+  parseDiff: typeof import("../core/diff-parse.ts").parseDiff;
 };
 
 const file = (path: string, added: number, removed = 0, extra = "") => {

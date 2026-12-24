@@ -1,5 +1,6 @@
 // Git server adapters for everything except GitHub.
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { diffStats } from "./diff-parse.ts";
 import { guardedFetch } from "./outbound.net.ts";
 
 export type ForgeKind = "gitea" | "bitbucket" | "bitbucketdc" | "azure" | "gitlab";
@@ -331,18 +332,6 @@ export function contextOldLines(diff: string): Map<number, number> {
   }
   return out;
 }
-export function diffStats(diff: string): PrFile[] {
-  const files = new Map<string, PrFile>();
-  let cur: PrFile | null = null;
-  for (const l of String(diff).split("\n")) {
-    const m = l.match(/^diff --git a\/(.+?) b\/(.+)$/);
-    if (m) { cur = { path: m[2], additions: 0, deletions: 0 }; files.set(cur.path, cur); continue; }
-    if (!cur || l.startsWith("+++") || l.startsWith("---")) continue;
-    if (l.startsWith("+")) cur.additions++;
-    else if (l.startsWith("-")) cur.deletions++;
-  }
-  return [...files.values()];
-}
 const isBinary = (buf: Buffer) => buf.subarray(0, 8000).includes(0);
 
 const pullRequest = (o: PullRequestInput): PullRequest => ({
@@ -394,13 +383,13 @@ function gitea(id: string, f: AuthedConfig): Forge {
   };
   const list = async <T = unknown>(path: string): Promise<T[]> => {
     const rows: T[] = [];
-    for (let page = 1; page <= 1000; page++) {
+    for (let page = 1; ; page++) {
+      if (page > 1000) throw new Error("Git server pagination limit exceeded");
       const batch = await api<T[]>(`${path}${path.includes("?") ? "&" : "?"}limit=50&page=${page}`);
       if (!Array.isArray(batch)) throw new Error("Invalid git server list response");
       if (!batch.length) return rows;
       rows.push(...batch);
     }
-    throw new Error("Git server pagination limit exceeded");
   };
   const r = (repo: string) => `repos/${native(repo)}`;
   const normalize = (p: GiteaPull, repo: string, files?: PrFile[], commits?: PrCommit[]) => pullRequest({
@@ -1330,7 +1319,7 @@ function azure(id: string, f: AuthedConfig): Forge {
       const w = await orNull(api<AzWorkItem | null>(`${enc(org)}/${enc(project)}/_apis/wit/workitems/${n}`)).catch((e: unknown) => { if (statusOf(e) === 403) return null; throw e; });
       const x = w?.fields;
       if (!x) return null;
-      const text = String(x["System.Description"] || "").replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+      const text = String(x["System.Description"] || "").replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]*(>|$)/g, "").replace(/&nbsp;/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
       return { number: w.id, title: x["System.Title"], body: text, state: x["System.State"], url: `${AZ}/${enc(org)}/${enc(project)}/_workitems/edit/${n}`, labels: String(x["System.Tags"] || "").split(";").map((t) => t.trim()).filter(Boolean) };
     },
     async status(repo, sha, s, n) {

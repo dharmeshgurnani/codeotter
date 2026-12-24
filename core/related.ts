@@ -6,6 +6,7 @@ import type { CodeHit } from "./forges.forge.ts";
 import { entryFor } from "./agent.pi.ts";
 import type { AgentEntry } from "./agent.pi.ts";
 import type { OutsideCaller, OutsideImpact, RelatedRepoResult } from "./diff.ts";
+import { escapeRegExp } from "./regexp.ts";
 
 export const RELATED_MAX = 7;
 export interface RelatedBudget {
@@ -42,9 +43,8 @@ const cache = new Map<string, Cached>();
 const CACHE_MS = 30 * 60e3;
 export const clearRelatedCache = () => cache.clear();
 const SKIP_EXT = ["lock", "map", "min.js", "svg", "png", "jpg", "jpeg", "gif", "json"];
-const literal = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const SKIP_FILE = new RegExp(`\\.(${SKIP_EXT.map(literal).join("|")})$`, "i");
-const wordRe = (sym: string) => new RegExp(`(^|[^\\w$])${literal(sym)}([^\\w$]|$)`);
+const SKIP_FILE = new RegExp(`\\.(${SKIP_EXT.map(escapeRegExp).join("|")})$`, "i");
+const wordRe = (sym: string) => new RegExp(`(^|[^\\w$])${escapeRegExp(sym)}([^\\w$]|$)`);
 
 async function searchRepo(repo: string, sym: string, limit: number): Promise<CodeHit[] | null> {
   if (isForgeRepo(repo)) {

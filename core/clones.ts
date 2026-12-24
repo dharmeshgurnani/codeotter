@@ -10,6 +10,7 @@ import type { CodeHit, GitFetch } from "./forges.forge.ts";
 import { guarded } from "./outbound.net.ts";
 import type { OutboundKey, Outcome } from "./outbound.net.ts";
 import { DATA_DIR } from "./providers.ts";
+import { escapeRegExp } from "./regexp.ts";
 import { gitFetchEnv } from "./sandbox.ts";
 
 export interface CloneLimits {
@@ -170,7 +171,7 @@ function openClone(src: GitFetch, service: CloneService, name: string): Promise<
 
 function around(line: string, term: string): string {
   if (line.length <= 400) return line;
-  const at = line.search(new RegExp(`(?<![\\w$])${term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w$])`));
+  const at = line.search(new RegExp(`(?<![\\w$])${escapeRegExp(term)}(?![\\w$])`));
   return line.slice(Math.max(0, at - 60), Math.max(0, at) + 340);
 }
 /** Finds `term` as a whole word, one hit per file. */

@@ -1,16 +1,16 @@
 // Dynamic diff context.
 import assert from "node:assert";
-import { serverBlock } from "./helpers/server-blocks.ts";
+import { serverBlocks } from "./helpers/server-blocks.ts";
 import { test } from "node:test";
 
 test("dynamic context", async (ctx) => {
 
-const block = serverBlock("dynamic-context");
+const block = serverBlocks("diff-parse", "dynamic-context");
 assert(block.length > 100, "server.ts is missing the <dynamic-context> block");
 const { declName, parseDiff, dynamicContextFiles, extendDiffContext } =
   new Function(`${block}; return { declName, parseDiff, dynamicContextFiles, extendDiffContext };`)() as {
     declName: (line: string) => string | null;
-    parseDiff: typeof import("../core/diff.ts").parseDiff;
+    parseDiff: typeof import("../core/diff-parse.ts").parseDiff;
     dynamicContextFiles: typeof import("../core/diff.ts").dynamicContextFiles;
     extendDiffContext: typeof import("../core/diff.ts").extendDiffContext;
   };

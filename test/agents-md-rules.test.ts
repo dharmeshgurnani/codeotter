@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, normalize } from "node:path";
+import { basename, dirname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 
@@ -19,6 +19,33 @@ const PUBLIC = new Set([
 ]);
 
 const valueImports = (src: string) => [...src.matchAll(/^import (?!type )[^;]*?from "(\.[^"]+\.ts)"/gm)].map((m) => m[1]);
+
+const workflowProblems = (name: string, src: string): string[] => {
+  const lines = src.split(/\r?\n/), found: string[] = [];
+  const block = (at: number, indent: number) => {
+    const end = lines.findIndex((l, i) => i > at && l.trim() !== "" && l.search(/\S/) <= indent);
+    return lines.slice(at, end < 0 ? undefined : end);
+  };
+  const isWorkflow = lines.some((l) => /^jobs:/.test(l));
+  if (isWorkflow) {
+    const at = lines.findIndex((l) => /^permissions:/.test(l));
+    if (at < 0) found.push(`${name}: no top-level permissions. Fix: add "permissions: {}" or "contents: read"`);
+    else if (block(at, 0).some((l) => /write/.test(l.replace(/#.*/, "")))) found.push(`${name}:${at + 1}: write access for every job. Fix: move it to the permissions of the job that writes`);
+    const jobs = lines.findIndex((l) => /^jobs:/.test(l));
+    lines.forEach((l, i) => {
+      if (i > jobs && /^  [\w-]+:\s*(#.*)?$/.test(l) && !block(i, 2).some((x) => /^    timeout-minutes:/.test(x))) found.push(`${name}:${i + 1}: job ${l.trim()} can run for 6 hours. Fix: add timeout-minutes`);
+    });
+  }
+  lines.forEach((l, i) => {
+    const uses = /^\s*(?:- )?uses:\s*(\S+)/.exec(l)?.[1];
+    if (!uses || uses.startsWith("./")) return;
+    if (!/@[0-9a-f]{40}$/.test(uses)) found.push(`${name}:${i + 1}: ${uses} can change under us. Fix: pin the full commit SHA, with the version in a comment`);
+    if (!uses.startsWith("actions/checkout@")) return;
+    const start = l.includes("- uses") ? i : lines.findLastIndex((x, j) => j < i && /^\s*- /.test(x));
+    if (!block(start, lines[start].search(/\S/)).some((x) => /persist-credentials: false/.test(x))) found.push(`${name}:${i + 1}: checkout leaves the token in .git/config. Fix: with: { persist-credentials: false }`);
+  });
+  return found;
+};
 
 test("AGENTS.md whole-program rules", async (ctx) => {
   const reachesConfig = new Map<string, boolean>();
@@ -57,6 +84,18 @@ test("AGENTS.md whole-program rules", async (ctx) => {
   const loose = deps.filter(([name, v]) => name.startsWith("@earendil-works/") && !/^\d+\.\d+\.\d+$/.test(String(v))).map(([name, v]) => `${name}@${String(v)}`);
   assert.deepEqual(loose, [], `Pi versions are exact, upgraded on purpose. Fix: pin the version without ^ or ~. See AGENTS.md (Backend dependencies).`);
   ctx.diagnostic("core/ imports only node:, Hono and Pi, and Pi is pinned");
+
+  const workflowDir = join(ROOT, ".github", "workflows");
+  const workflows = readdirSync(workflowDir).filter((f) => /\.ya?ml$/.test(f));
+  assert.ok(workflows.length > 0, "no workflow files read");
+  const unsafe = [...workflows.map((f) => join(workflowDir, f)), join(ROOT, "action.yml")].flatMap((f) => workflowProblems(basename(f), readFileSync(f, "utf8")));
+  assert.deepEqual(unsafe, [], `A workflow has an unsafe default. See AGENTS.md (Workflows start from nothing).\n${unsafe.join("\n")}`);
+  ctx.diagnostic(`${workflows.length} workflows and action.yml: least permissions, time limits, pinned actions, no stored token`);
+
+  const webPkg: unknown = JSON.parse(readFileSync(join(ROOT, "web", "package.json"), "utf8"));
+  const twoCopies = typeof webPkg === "object" && webPkg !== null && Object.values(webPkg).some((v) => typeof v === "object" && v !== null && "playwright" in v);
+  assert.equal(twoCopies, false, "web/package.json lists playwright beside @playwright/test; when a bump moves only one, Playwright refuses test(). Fix: remove playwright and import from @playwright/test, which brings its own copy. See AGENTS.md (One Playwright).");
+  ctx.diagnostic("web/ depends on one Playwright package");
 
   const home = mkdtempSync(join(tmpdir(), "codeotter-agents-md-"));
   Object.assign(process.env, { CODEOTTER_HOME: home, CODEOTTER_UPDATE_CHECK: "0", PB_URL: PB, PB_ADMIN_PASSWORD: "test-only" });

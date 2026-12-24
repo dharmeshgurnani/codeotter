@@ -5,6 +5,8 @@ import { readFileSync, existsSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import readline from "node:readline";
 import { pathToFileURL } from "node:url";
+import { countLines, parseDiff as readDiff } from "../core/diff-parse.ts";
+import { PROVIDER_DEFS } from "../core/provider-defs.ts";
 import { refusesTemperature } from "../core/sampling.ts";
 import { text, isSeverity } from "./review-output.ts";
 import { clearConnection, clientCommands, connectionFile, maskToken, probeConnection, readConnection, remoteTarget, saveConnection } from "./mcp-connection.ts";
@@ -196,37 +198,11 @@ function takeGitPath(header: string): [string, string] | null {
 }
 
 function parseDiff(diffText: string): DiffFile[] {
-  const files: DiffFile[] = [];
-  let currentFile: DiffFile | null = null;
-  let inHunk = false;
-  const lines = diffText.split("\n");
-
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    if (line.startsWith("diff --git ")) {
-      inHunk = false;
-      const split = takeGitPath(line.slice("diff --git ".length));
-      const target = split && takeGitPath(split[1]);
-      if (target) {
-        currentFile = { path: gitPath(target[0]).replace(/^b\//, ""), additions: 0, deletions: 0 };
-        files.push(currentFile);
-      }
-    } else if (currentFile) {
-      if (line.startsWith("@@")) {
-        inHunk = true;
-        continue;
-      }
-      if (!inHunk && (line.startsWith("+++ ") || line.startsWith("--- "))) {
-        continue;
-      }
-      if (line.startsWith("+")) {
-        currentFile.additions++;
-      } else if (line.startsWith("-")) {
-        currentFile.deletions++;
-      }
-    }
-  }
-  return files;
+  return readDiff(diffText).flatMap((f) => {
+    const head = typeof f.parts[0] === "string" && f.parts[0].startsWith("diff --git ") ? takeGitPath(f.parts[0].slice("diff --git ".length)) : null;
+    const target = head && takeGitPath(head[1]);
+    return target ? [{ path: gitPath(target[0]).replace(/^b\//, ""), additions: countLines(f, "+"), deletions: countLines(f, "-") }] : [];
+  });
 }
 
 function computeBlastRadius(files: DiffFile[], outsideCallers = 0, outsideFiles = 0) {
@@ -296,22 +272,11 @@ function resolveProvider(flags: ModelFlags = {}): string {
   return "ollama";
 }
 
-const KNOWN_PROVIDERS = [
-  "anthropic",
-  "openai",
-  "gemini",
-  "minimax",
-  "openrouter",
-  "groq",
-  "deepseek",
-  "sarvam",
-  "ollama",
-  "custom",
-];
+const KNOWN_PROVIDERS = Object.keys(PROVIDER_DEFS);
 
 function ollamaBaseUrl(value: string | undefined): string {
   const raw = (value || "").trim();
-  if (!raw) return "http://localhost:11434/v1";
+  if (!raw) return PROVIDER_DEFS.ollama.baseUrl;
   const scheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(raw);
   try {
     const url = new URL(scheme ? raw : `http://${raw}`);
@@ -329,71 +294,12 @@ function ollamaBaseUrl(value: string | undefined): string {
 
 function resolveModelConfig(flags: ModelFlags = {}): ModelConfig {
   const provider = resolveProvider(flags);
-  let baseUrl = flags.baseUrl || "";
-  let apiKey = flags.key || "";
-  let model = flags.model || "";
-  let keyEnv: string | undefined;
-
-  switch (provider) {
-    case "anthropic":
-      baseUrl = baseUrl || "https://api.anthropic.com";
-      keyEnv = "ANTHROPIC_API_KEY";
-      apiKey = apiKey || process.env.ANTHROPIC_API_KEY || "";
-      model = model || "claude-sonnet-5-5";
-      break;
-    case "openai":
-      baseUrl = baseUrl || "https://api.openai.com/v1";
-      keyEnv = "OPENAI_API_KEY";
-      apiKey = apiKey || process.env.OPENAI_API_KEY || "";
-      model = model || "gpt-6.2-sol";
-      break;
-    case "gemini":
-      baseUrl = baseUrl || "https://generativelanguage.googleapis.com/v1beta/openai";
-      keyEnv = "GEMINI_API_KEY";
-      apiKey = apiKey || process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || "";
-      model = model || "gemini-2.5-flash";
-      break;
-    case "openrouter":
-      baseUrl = baseUrl || "https://openrouter.ai/api/v1";
-      keyEnv = "OPENROUTER_API_KEY";
-      apiKey = apiKey || process.env.OPENROUTER_API_KEY || "";
-      model = model || "anthropic/claude-sonnet-5";
-      break;
-    case "minimax":
-      baseUrl = baseUrl || "https://api.minimax.io/v1";
-      keyEnv = "MINIMAX_API_KEY";
-      apiKey = apiKey || process.env.MINIMAX_API_KEY || "";
-      model = model || "MiniMax-M2.5";
-      break;
-    case "groq":
-      baseUrl = baseUrl || "https://api.groq.com/openai/v1";
-      keyEnv = "GROQ_API_KEY";
-      apiKey = apiKey || process.env.GROQ_API_KEY || "";
-      model = model || "openai/gpt-oss-120b";
-      break;
-    case "deepseek":
-      baseUrl = baseUrl || "https://api.deepseek.com/v1";
-      keyEnv = "DEEPSEEK_API_KEY";
-      apiKey = apiKey || process.env.DEEPSEEK_API_KEY || "";
-      model = model || "deepseek-flash";
-      break;
-    case "sarvam":
-      baseUrl = baseUrl || "https://api.sarvam.ai/v2";
-      keyEnv = "SARVAM_API_KEY";
-      apiKey = apiKey || process.env.SARVAM_API_KEY || "";
-      model = model || "sarvam-105b";
-      break;
-    case "ollama":
-      baseUrl = baseUrl || ollamaBaseUrl(process.env.OLLAMA_HOST);
-      apiKey = apiKey || "ollama";
-      model = model || "qwen2.5-coder:latest";
-      break;
-    default:
-      baseUrl = baseUrl || "http://localhost:11434/v1";
-      apiKey = apiKey || "";
-      model = model || "default";
-      break;
-  }
+  const def = Object.hasOwn(PROVIDER_DEFS, provider) ? PROVIDER_DEFS[provider] : PROVIDER_DEFS.custom;
+  const keyEnv = def.keyEnv;
+  const envKey = (keyEnv && process.env[keyEnv]) || (provider === "gemini" && process.env.GOOGLE_API_KEY) || (provider === "ollama" ? "ollama" : "");
+  const baseUrl = flags.baseUrl || (provider === "ollama" ? ollamaBaseUrl(process.env.OLLAMA_HOST) : def.baseUrl || PROVIDER_DEFS.ollama.baseUrl);
+  const apiKey = flags.key || envKey;
+  const model = flags.model || def.cliModel || def.models[0] || "default";
 
   return { provider, baseUrl, apiKey, model, ...(keyEnv ? { keyEnv } : {}) };
 }
@@ -406,6 +312,7 @@ async function requestLlm(prompt: string, config: ModelConfig, signal?: AbortSig
       const url = `${baseUrl.replace(/\/+$/, "")}/v1/messages`;
       const res = await fetch(url, {
         method: "POST",
+        redirect: "error",
         headers: {
           "content-type": "application/json",
           "x-api-key": apiKey,
@@ -429,6 +336,7 @@ async function requestLlm(prompt: string, config: ModelConfig, signal?: AbortSig
 
     const res = await fetch(url, {
       method: "POST",
+      redirect: "error",
       headers,
       body: JSON.stringify({
         model,

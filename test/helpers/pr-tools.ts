@@ -36,6 +36,6 @@ export function loadTools({ answer, body = "Author text.", reflectMin = 0, files
     postInlineSuggestionsOnPr: async (r: InlineCall["r"], repo: string) => { calls.inline.push({ r, repo }); return { posted: r.review.findings.length, mode: "inline_review" }; },
   };
   const names = Object.keys(stubs);
-  const run = new Function(...names, `${serverBlocks("dynamic-context", "diff-compression", "reflect", "pr-tools")}; return { PR_TOOLS, runPrTool };`);
+  const run = new Function(...names, `${serverBlocks("diff-parse", "dynamic-context", "diff-compression", "reflect", "pr-tools")}; return { PR_TOOLS, runPrTool };`);
   return { ...(run(...names.map((n) => stubs[n])) as PrTools), calls, pr };
 }

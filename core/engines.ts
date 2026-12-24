@@ -4,6 +4,7 @@ import { readsFiles, runReviewAgent } from "./agent.pi.ts";
 import type { AgentLog } from "./agent.pi.ts";
 import type { RepoFiles } from "./repo-files.ts";
 import { blastRadius, compressDiff, splitHunks } from "./diff.ts";
+import { addedLines, hunksOf, parseDiff } from "./diff-parse.ts";
 import { extractHeadSha, issueLabel, REVIEW_DEFAULTS, ruleId } from "./context.ts";
 import { diffFiles, pathInstructionBlock } from "./repo-rules.ts";
 import { analyzerPrompt, isAnalyzerId } from "./analyzers.ts";
@@ -287,30 +288,11 @@ ${compressDiff(deltaDiff, Math.min(60000, llm.contextChars || Infinity)).diff}`,
 
 function findFileLineInDiff(file: string, diff: string): number {
   if (!file || !diff) return 0;
-  const lines = String(diff).split("\n");
-  let inFile = false;
-  let curLine = 0;
-  for (const l of lines) {
-    if (l.startsWith("diff --git")) {
-      inFile = l.endsWith(` b/${file}`) || l.includes(` b/${file} `);
-      curLine = 0;
-      continue;
-    }
-    if (curLine === 0 && l.startsWith("+++ ")) {
-      const target = l.slice(4).replace(/^b\//, "").trim();
-      inFile = target === file;
-      continue;
-    }
-    if (!inFile) continue;
-    const hm = l.match(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
-    if (hm) {
-      curLine = parseInt(hm[1], 10);
-      continue;
-    }
-    if (curLine > 0) {
-      if (l.startsWith("+") && !l.startsWith("+++")) return curLine;
-      if (l.startsWith("-") && !l.startsWith("---")) return curLine;
-      if (l.startsWith(" ")) curLine++;
+  for (const h of parseDiff(diff).filter((f) => f.file === file).flatMap(hunksOf)) {
+    let line = h.new;
+    for (const l of h.lines) {
+      if (l[0] === "+" || l[0] === "-") return line;
+      if (l[0] === " ") line++;
     }
   }
   return 0;
@@ -342,7 +324,6 @@ export function deriveSuggestionFromDetail(raw: unknown, diff = ""): Finding {
       let curLine = parseInt(hunkMatch[1], 10);
       let foundLine = 0;
       for (const hl of hunkMatch[3].split("\n")) {
-        if (hl.startsWith("+++") || hl.startsWith("---")) continue;
         if (hl.startsWith("+") || hl.startsWith("-")) {
           foundLine = curLine;
           break;
@@ -383,10 +364,7 @@ export function deriveSuggestionFromDetail(raw: unknown, diff = ""): Finding {
       if (codeFence && codeFence[1].trim()) {
         const inner = codeFence[1].replace(/\r?\n$/, "");
         if (!inner.startsWith("@@")) {
-          const plusLines = inner
-            .split("\n")
-            .filter((l) => l.startsWith("+") && !l.startsWith("+++"))
-            .map((l) => l.slice(1));
+          const plusLines = addedLines(inner);
           suggestion = plusLines.length ? plusLines.join("\n") : inner;
         }
       } else {

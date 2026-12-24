@@ -3,7 +3,7 @@ import { createRequire } from 'node:module'
 import { existsSync, realpathSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import type { BrowserType } from 'playwright'
+import type { BrowserType } from '@playwright/test'
 
 const cli = realpathSync(resolve('node_modules/@webprodigies/flute/dist/cli/flute.js'))
 const requireFlute = createRequire(cli)

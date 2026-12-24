@@ -158,12 +158,9 @@ async function loadChange(r: SetRow, setDir: string): Promise<Change> {
     const url = prUrlFor(r.repo, r.pr);
     return { pr: JSON.parse(await readPr(url, [url])) as PullRequest, diff: await readPr(url, [url], true) };
   }
-  const { parseDiff } = await import("../core/diff.ts");
+  const { diffStats } = await import("../core/diff-parse.ts");
   const diff = readFileSync(resolve(setDir, String(r.diff)), "utf8");
-  const files = parseDiff(diff).filter((f) => f.file).map((f) => {
-    const lines = f.parts.flatMap((p) => (typeof p === "object" ? p.lines : []));
-    return { path: f.file, additions: lines.filter((l) => l[0] === "+").length, deletions: lines.filter((l) => l[0] === "-").length };
-  });
+  const files = diffStats(diff);
   const sum = (k: "additions" | "deletions") => files.reduce((n, f) => n + f[k], 0);
   return { pr: { url: "", number: 0, title: r.title || "", body: r.body || "", author: { login: "" }, baseRefName: "", headRefName: "", changedFiles: files.length, additions: sum("additions"), deletions: sum("deletions"), files }, diff };
 }
@@ -212,7 +209,7 @@ async function main(): Promise<void> {
     };
     let c = config();
     if (c.local) {
-      if (await fetch(`http://127.0.0.1:${sidecars.s1.port}/health`, { signal: AbortSignal.timeout(2000) }).then(() => true, () => false)) fail(`Port ${sidecars.s1.port} is in use: stop the running CodeOtter (or its local model) first`);
+      if (await fetch(`http://127.0.0.1:${sidecars.s1.port}/health`, { redirect: "error", signal: AbortSignal.timeout(2000) }).then(() => true, () => false)) fail(`Port ${sidecars.s1.port} is in use: stop the running CodeOtter (or its local model) first`);
       stop = () => stopSidecar("s1");
       if (!modelReady(c.local) && o.download) {
         console.error(`Downloading ${c.local.label} (${c.local.sizeMB} MB)`);

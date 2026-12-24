@@ -4,7 +4,7 @@ import { existsSync, realpathSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { ChildProcess, SpawnOptions } from 'node:child_process'
-import type { BrowserType, Page } from 'playwright'
+import type { BrowserType, Page } from '@playwright/test'
 
 declare const window: { __FLUTE_CAPTURE__?: { durationMs: number, seek: (elapsedMs: number) => unknown } }
 type ChildProcessModule = { spawn: (command: string, args: string[], options: SpawnOptions) => ChildProcess }
