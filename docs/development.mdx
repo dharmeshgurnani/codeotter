@@ -40,22 +40,29 @@ CODEOTTER_KEYCLOAK_URL=http://localhost:8080 CODEOTTER_KEYCLOAK_ADMIN=admin:admi
 
 CI does not run it: run it by hand after changing sign-in.
 
-## Review queue model
+## Formal models
 
-`test/specs/ReviewQueue.tla` is a [TLA+](https://lamport.azurewebsites.net/tla/tla.html) model of the review queue in `core/queue.ts` for one pull request. The TLC checker tries every order of pushes, late or lost webhooks, polls, manual reviews, failed reviews and a restart, within the limits in `ReviewQueue.cfg`, and checks that:
+`test/specs/` holds [TLA+](https://lamport.azurewebsites.net/tla/tla.html) models of four state machines. The TLC checker tries every order of steps within the limits in each `.cfg` file.
 
-- a commit is recorded as reviewed only after a review of it finished;
-- once pushes stop, the newest commit ends up reviewed or out of tries.
+| Model | Code | Checks that |
+| --- | --- | --- |
+| `ReviewQueue` | `enqueuePr()`, `drainPrQueue()`, `handlePr()` in `core/queue.ts` | A commit is recorded as reviewed only after a review of it finished. Once pushes stop, the newest commit ends up reviewed or out of tries. |
+| `WebhookDelivery` | `handleWebhook()`, `remember()`, `routeWebhook()` in `core/queue.ts` | Only a signed delivery enqueues. A delivery id enqueues once while it is remembered. Only the queue reviews, after the answer. |
+| `OutboundBreaker` | `guarded()`, `record()` in `core/outbound.net.ts` | An open breaker admits no new call before the cool-down. One probe runs at a time and always frees its slot. Starts are spaced and a pause holds for later calls. |
+| `SandboxCleanup` | `runSandbox()`, `exec()`, `removeContainer()`, `stopSandboxes()` in `core/sandbox.ts` | The temp tree is always removed, and only after its container. The container is removed after a time-out, a cancel or an exit, except in the exit races below. |
 
 ```bash
 pnpm test:spec
-# Also print TLC's output, with the steps that lead to the old bug:
+# Also print TLC's output, with the steps that lead to each failure:
 node test/specs/check.ts --trace
 ```
 
-It uses local Java, or Docker when there is none, and downloads the checker once to `~/.cache/codeotter`. The second run, `ReviewQueueBefore248.cfg`, must fail: it models the queue before [#248](https://github.com/dharmeshgurnani/codeotter/issues/248) and proves the model can catch that bug.
+It uses local Java, or Docker when there is none, and downloads the checker once to `~/.cache/codeotter`. Besides the passing runs there are two kinds that must fail:
 
-The model checks the design, not the TypeScript. When you change how `enqueuePr()`, `drainPrQueue()` or `handlePr()` decide what to review or record, change the model too.
+- **Broken variants**, such as `OutboundBreakerManyProbes.cfg`, switch off one guard of the code and prove the model can catch that bug. `ReviewQueueBefore248.cfg` is the queue before [#248](https://github.com/dharmeshgurnani/codeotter/issues/248).
+- **Known gaps**, named `*Finding*.cfg`, check a stronger promise than the code keeps today. For example, `SandboxCleanupFindingCancelThenExit.cfg` shows that an exit right after a cancel can leave the container running. When you fix one, move its invariant to the passing `.cfg` and delete the finding.
+
+The models check the design, not the TypeScript. They assume that `docker rm -f` works when the container exists, and they leave out a crash or `SIGKILL` of CodeOtter. When you change one of the functions above, change its model too.
 
 ## Outbound limits
 
