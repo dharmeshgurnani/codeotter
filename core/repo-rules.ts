@@ -1,5 +1,7 @@
 // Path filters, path instructions and skip rules.
 import { parseDiff } from "./diff-parse.ts";
+import { escapeRegExp } from "./regexp.ts";
+
 export interface PathInstruction { path: string; instructions: string }
 export interface RepoRules {
   pathInclude: string[];
@@ -62,7 +64,7 @@ export function globRegex(glob: string): RegExp {
       i++;
     } else if (c === "*") re += "[^/]*";
     else if (c === "?") re += "[^/]";
-    else re += c.replace(/[.+^${}()|[\]\\]/g, "\\$&");
+    else re += escapeRegExp(c);
   }
   const out = new RegExp(`^${re}$`);
   if (globCache.size > 1000) globCache.clear();
@@ -93,7 +95,7 @@ export function pathInstructionBlock(list: PathInstruction[] | undefined, files:
 }
 
 export interface SkipInput { isDraft?: boolean; labels?: ({ name?: string } | string | null)[]; title?: string; author?: { login?: string } | string; baseRefName?: string }
-const wildcard = (pattern: string, value: string) => new RegExp(`^${pattern.split("*").map((s) => s.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*")}$`, "i").test(value);
+const wildcard = (pattern: string, value: string) => new RegExp(`^${pattern.split("*").map(escapeRegExp).join(".*")}$`, "i").test(value);
 /** Why auto-review skips the pull request, or "" to review it. */
 export function skipReason(p: SkipInput, r: Partial<RepoRules>): string {
   if (p.isDraft && !r.reviewDrafts) return "draft";

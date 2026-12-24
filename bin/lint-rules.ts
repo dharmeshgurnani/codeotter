@@ -18,6 +18,10 @@ const PAGE_MESSAGE = "A fixed page limit drops the rest of the list without an e
 
 const UNREF_MESSAGE = "An unref'd time limit lets Node exit, or a test end, before the limit fires, and the promise never settles. Fix: delete the unref and clearTimeout when the work settles. See AGENTS.md (Time limits stay referenced).";
 
+const STRIP_MESSAGE = "This leaves an unterminated <script or <!-- in the text. Fix: also match the end of the text: /<!--[\\s\\S]*?(-->|$)/g for comments, /<[^>]*(>|$)/g for tags. See AGENTS.md (Escape and strip with a complete pattern).";
+
+const ESCAPE_MESSAGE = "A hand-written escape misses characters, usually the backslash. Fix: escapeRegExp(text) from core/regexp.ts. See AGENTS.md (Escape and strip with a complete pattern).";
+
 const calls = (node: Node, name: string) => node.callee?.type === "MemberExpression" && node.callee.property?.name === name;
 
 const forgePaths = {
@@ -133,4 +137,29 @@ const noUnrefDeadline = {
   },
 };
 
-export default { meta: { name: "codeotter" }, rules: { "forge-paths": forgePaths, "no-comments": noComments, "no-classes": noClasses, "no-loading-text": noLoadingText, "diff-headers": diffHeaders, "fetch-redirect": fetchRedirect, "page-cap": pageCap, "no-unref-deadline": noUnrefDeadline } };
+const regexpEscape = {
+  meta: { type: "problem" },
+  create(context: Context) {
+    return {
+      CallExpression(node: Node) {
+        const to = node.arguments?.[1]?.value;
+        if ((calls(node, "replace") || calls(node, "replaceAll")) && typeof to === "string" && to.startsWith("\\")) context.report({ node, message: ESCAPE_MESSAGE });
+      },
+    };
+  },
+};
+
+const OPEN_STRIP = /^<(!--\[\\s\\S\]\*\?--|\[\^>\][*+])>$/;
+const htmlStrip = {
+  meta: { type: "problem" },
+  create(context: Context) {
+    return {
+      CallExpression(node: Node) {
+        const pattern = node.arguments?.[0]?.regex?.pattern;
+        if ((calls(node, "replace") || calls(node, "replaceAll")) && pattern && OPEN_STRIP.test(pattern)) context.report({ node, message: STRIP_MESSAGE });
+      },
+    };
+  },
+};
+
+export default { meta: { name: "codeotter" }, rules: { "forge-paths": forgePaths, "no-comments": noComments, "no-classes": noClasses, "no-loading-text": noLoadingText, "diff-headers": diffHeaders, "fetch-redirect": fetchRedirect, "page-cap": pageCap, "no-unref-deadline": noUnrefDeadline, "regexp-escape": regexpEscape, "html-strip": htmlStrip } };

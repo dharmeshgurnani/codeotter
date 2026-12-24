@@ -10,8 +10,9 @@
     "typescript/ban-ts-comment": "error"
   },
   "overrides": [
+    { "files": ["core/**", "tui/**", "bin/**"], "excludeFiles": ["core/regexp.ts"], "rules": { "codeotter/regexp-escape": "error" } },
     { "files": ["core/**", "tui/**", "bin/**"], "rules": { "codeotter/fetch-redirect": "error", "codeotter/no-unref-deadline": "error" } },
-    { "files": ["core/**", "tui/**"], "excludeFiles": ["core/diff-parse.ts"], "rules": { "codeotter/diff-headers": "error", "codeotter/page-cap": "error" } },
+    { "files": ["core/**", "tui/**"], "excludeFiles": ["core/diff-parse.ts"], "rules": { "codeotter/diff-headers": "error", "codeotter/page-cap": "error", "codeotter/html-strip": "error" } },
     { "files": ["core/**"], "rules": {
       "codeotter/forge-paths": "error",
       "codeotter/no-classes": "error",

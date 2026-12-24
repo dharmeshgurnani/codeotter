@@ -1319,7 +1319,7 @@ function azure(id: string, f: AuthedConfig): Forge {
       const w = await orNull(api<AzWorkItem | null>(`${enc(org)}/${enc(project)}/_apis/wit/workitems/${n}`)).catch((e: unknown) => { if (statusOf(e) === 403) return null; throw e; });
       const x = w?.fields;
       if (!x) return null;
-      const text = String(x["System.Description"] || "").replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+      const text = String(x["System.Description"] || "").replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]*(>|$)/g, "").replace(/&nbsp;/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
       return { number: w.id, title: x["System.Title"], body: text, state: x["System.State"], url: `${AZ}/${enc(org)}/${enc(project)}/_workitems/edit/${n}`, labels: String(x["System.Tags"] || "").split(";").map((t) => t.trim()).filter(Boolean) };
     },
     async status(repo, sha, s, n) {
