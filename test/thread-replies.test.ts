@@ -48,7 +48,7 @@ function load({ ghComments = [] as Row[], giteaReviews = {} as Record<number, Ro
     spawn: () => { throw new Error("no spawn in tests"); },
     createGitHubAppJwt: () => "jwt",
     forgetGithubRepos: () => {},
-    store: { getSetting: async (k: string) => settings.get(k) ?? null, setSetting: async (k: string, v: unknown) => { settings.set(k, v); } },
+    store: { getSetting: async (k: string) => settings.get(k) ?? null, setSetting: async (k: string, v: unknown) => { settings.set(k, v); }, updateSetting: async (k: string, fn: (v: unknown) => unknown) => { const prev = settings.get(k) ?? null, next = fn(prev); if (next !== prev) settings.set(k, next); return next; } },
     deliveryStore: { add: async () => {}, since: async () => [], trim: async () => 0 },
     triageConfig: async () => ({ auto: false }),
     reviewConfig: async () => ({ auto: false, ...(settings.get("review") as object) }),

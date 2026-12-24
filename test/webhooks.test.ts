@@ -21,13 +21,14 @@ interface Queue {
   HANDLED_COMMENTS: Set<string>;
   lastCatchUp: Record<string, number>;
   pending: () => unknown;
+  catchUpPoll: () => Promise<void>;
 }
 
 test("Webhooks and the PR queue", async () => {
 
 const block = serverBlocks("pr-events", "webhooks", "forwarder", "forge-hooks");
 
-function load({ scoreFails = false, repos = ["acme/app", "gitea~acme/lib", "bitbucket~team/app", "azure~contoso/Web Shop/api"], trusted = true, activeReviews = new Map<string, { done: boolean }>(), reviewHead = async (): Promise<string | undefined> => undefined, saved = [] as { at: string; key: string }[], storeDown = { repos: false, seen: false, deliveries: false } } = {}) {
+function load({ scoreFails = false, repos = ["acme/app", "gitea~acme/lib", "bitbucket~team/app", "azure~contoso/Web Shop/api"], trusted = true, activeReviews = new Map<string, { done: boolean }>(), reviewHead = async (): Promise<string | undefined> => undefined, saved = [] as { at: string; key: string }[], openPrs = async (): Promise<unknown[]> => [], storeDown = { repos: false, seen: false, deliveries: false } } = {}) {
   const settings = new Map<string, unknown>([["review", { auto: true, commands: true }], ["triage", { auto: false }], ["githubApp", { webhookSecret: "gh-secret" }], ["giteaWebhook", { secret: "gt-secret" }], ["bitbucketWebhook", { secret: "bb-secret" }], ["azureWebhook", { secret: "az-secret" }]]);
   const calls: unknown[][] = [];
   const forgeHooks: { id: number; config: { url: string; secret: string } }[] = [];
@@ -63,7 +64,7 @@ function load({ scoreFails = false, repos = ["acme/app", "gitea~acme/lib", "bitb
     AUTO: { id: "auto", name: "auto" },
     withActor: (_actor: unknown, fn: () => unknown) => fn(),
     forgetGithubRepos: () => {},
-    store: { getSetting: async (k: string) => { if (storeDown.seen && k === "commandsSeen") throw new Error("storage down"); return settings.get(k) ?? null; }, setSetting: async (k: string, v: unknown) => { settings.set(k, v); } },
+    store: { getSetting: async (k: string) => { if (storeDown.seen && k === "commandsSeen") throw new Error("storage down"); return settings.get(k) ?? null; }, setSetting: async (k: string, v: unknown) => { settings.set(k, v); }, updateSetting: async (k: string, fn: (v: unknown) => unknown) => { if (storeDown.seen && k === "commandsSeen") throw new Error("storage down"); const prev = settings.get(k) ?? null, next = fn(prev); if (next !== prev) settings.set(k, next); return next; } },
     deliveryStore: {
       add: async (d: { at: string; key: string }) => { if (storeDown.deliveries) throw new Error("storage down"); saved.push(d); },
       since: async (at: string) => saved.filter((d) => d.at >= at),
@@ -77,7 +78,7 @@ function load({ scoreFails = false, repos = ["acme/app", "gitea~acme/lib", "bitb
     repoOf: (pr: { url: string }) => String(pr.url).replace("https://github.com/", "").split("/pull/")[0],
     ghEnv: () => process.env,
     repos: async () => { if (storeDown.repos) throw new Error("storage down"); return repos; },
-    openPrs: async () => [],
+    openPrs,
     forgeId: (r: string) => /^([a-z]+)~/.exec(r)?.[1] || "",
     isForgeRepo: (r: string) => /^[a-z]+~/.test(r),
     nativeRepo: (r: string) => r.replace(/^[a-z]+~/, ""),
@@ -94,7 +95,7 @@ function load({ scoreFails = false, repos = ["acme/app", "gitea~acme/lib", "bitb
     collectFeedback: async (repo: string, url: string, final: boolean) => { calls.push(["feedback", repo, url, final]); },
   };
   const names = Object.keys(stubs);
-  const api = new Function(...names, `${block}; return { verifySignature, loadDeliveries, handleWebhook, routeWebhook, enqueuePr, webhookHealthy, pollDue, noteDelivery, ensureForgeHook, removeForgeHook, reposChanged, forwarderStatus, PR_QUEUE, WEBHOOK_LAST, HANDLED_COMMENTS, lastCatchUp, pending: () => PR_QUEUE.size || prDraining };`)(...names.map((n) => stubs[n])) as Queue;
+  const api = new Function(...names, `${block}; return { verifySignature, loadDeliveries, handleWebhook, routeWebhook, enqueuePr, webhookHealthy, pollDue, noteDelivery, ensureForgeHook, removeForgeHook, reposChanged, forwarderStatus, PR_QUEUE, WEBHOOK_LAST, HANDLED_COMMENTS, lastCatchUp, catchUpPoll, pending: () => PR_QUEUE.size || prDraining };`)(...names.map((n) => stubs[n])) as Queue;
   return { ...api, calls, settings, forgeHooks, saved, storeDown };
 }
 
@@ -403,6 +404,42 @@ const scores = (api: ReturnType<typeof load>) => api.calls.filter((c) => c[0] ==
   await settle(api);
   assert.strictEqual(scores(api), 1, "an id the store refused is still remembered in memory");
   console.log("✓ a delivery is routed once when its id cannot be saved");
+}
+
+{
+  let release = () => {};
+  const reviewing = new Promise<void>((r) => { release = r; });
+  const api = load({ reviewHead: async () => { await reviewing; return undefined; } });
+  const url = "https://github.com/acme/app/pull/21";
+  api.settings.set("autoReviewed", { [url]: "a".repeat(40) });
+  api.enqueuePr("acme/app", { url, headRefOid: "b".repeat(40) });
+  await new Promise((r) => setTimeout(r, 20));
+  await api.catchUpPoll();
+  release();
+  await settle(api);
+  assert.deepStrictEqual(api.settings.get("autoReviewed"), { [url]: "b".repeat(40) });
+  await api.catchUpPoll();
+  await settle(api);
+  assert.deepStrictEqual(api.settings.get("autoReviewed"), {});
+  assert.deepStrictEqual(api.calls.filter((c) => c[0] === "feedback"), [["feedback", "acme/app", url, false], ["feedback", "acme/app", url, true]]);
+  console.log("✓ the poll leaves the pull request under review alone; a closed pull request gets its final feedback once");
+}
+
+{
+  let list = () => {};
+  const listing = new Promise<void>((r) => { list = r; });
+  const api = load({ openPrs: async () => { await listing; return []; } });
+  const url = "https://github.com/acme/app/pull/22";
+  const poll = api.catchUpPoll();
+  await new Promise((r) => setTimeout(r, 20));
+  api.enqueuePr("acme/app", { url, headRefOid: "c".repeat(40) });
+  await settle(api);
+  list();
+  await poll;
+  await settle(api);
+  assert.deepStrictEqual(api.settings.get("autoReviewed"), { [url]: "c".repeat(40) });
+  assert.deepStrictEqual(api.calls.filter((c) => c[0] === "feedback"), []);
+  console.log("✓ a review recorded while the poll lists pull requests is kept");
 }
 
 console.log("All webhook tests passed");

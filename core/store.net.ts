@@ -75,6 +75,8 @@ export interface BaseStore {
   put(r: ReviewRecord): Promise<void>;
   getSetting<K extends string>(key: K): Promise<SettingValue<K> | null>;
   setSetting<K extends string>(key: K, value: SettingValue<K>): Promise<void>;
+  /** Reads, changes and writes one setting under the settings lock; writes only when `fn` returns a different value. */
+  updateSetting<K extends string>(key: K, fn: (value: SettingValue<K> | null) => SettingValue<K> | null): Promise<SettingValue<K> | null>;
   all(): Promise<ReviewRecord[]>;
   reviews(): Promise<ReviewRecord[]>;
   hasReviewUnder(field: "url" | "repo", prefix: string): Promise<boolean>;
@@ -173,6 +175,13 @@ const fileStore: BaseStore = {
   put: async (r) => { adoptLegacy(r.pr.url); writeJsonAtomic(reviewFile(r.pr.url), r); },
   getSetting: async <K extends string>(key: K) => (readConfig()[key] ?? null) as SettingValue<K> | null,
   setSetting: (key, value) => withSettingsLock(async () => writeJsonAtomic(CONFIG, { ...readConfig(), [key]: value })),
+  updateSetting: <K extends string>(key: K, fn: (value: SettingValue<K> | null) => SettingValue<K> | null) => withSettingsLock(async () => {
+    const config = readConfig();
+    const prev = (config[key] ?? null) as SettingValue<K> | null;
+    const next = fn(prev);
+    if (next !== prev) writeJsonAtomic(CONFIG, { ...config, [key]: next });
+    return next;
+  }),
   all: async () =>
     (existsSync(SCORES) ? readdirSync(SCORES) : [])
       .filter((f) => f.endsWith(".json"))
@@ -423,6 +432,13 @@ const pbStore: PbStore = {
   setSetting: (key, value) => withSettingsLock(async () => {
     const hit = pbItems(await pb(`collections/settings/records?perPage=1&filter=${pbFilterEq("key", String(key))}`))[0];
     await pb(hit ? `collections/settings/records/${hit.id}` : "collections/settings/records", { method: hit ? "PATCH" : "POST", body: JSON.stringify({ key, value }) });
+  }),
+  updateSetting: <K extends string>(key: K, fn: (value: SettingValue<K> | null) => SettingValue<K> | null) => withSettingsLock(async () => {
+    const hit = pbItems(await pb(`collections/settings/records?perPage=1&filter=${pbFilterEq("key", String(key))}`))[0];
+    const prev = (hit?.value ?? null) as SettingValue<K> | null;
+    const next = fn(prev);
+    if (next !== prev) await pb(hit ? `collections/settings/records/${hit.id}` : "collections/settings/records", { method: hit ? "PATCH" : "POST", body: JSON.stringify({ key, value: next }) });
+    return next;
   }),
 };
 const isAuditEntry = (x: unknown): x is AuditEntry => isObj(x) && ["at", "actor", "actorName", "action", "target", "org"].every((k) => typeof x[k] === "string") && isObj(x.detail);

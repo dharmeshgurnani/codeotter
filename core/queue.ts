@@ -33,6 +33,7 @@ interface Forwarder { proc: ChildProcess | null; state: string; error: string; r
 // <pr-events>
 const PR_QUEUE = new Map<string, { repo: string; p: QueuedPr }>();
 let prDraining = false;
+let prHandling = "";
 const MAX_REVIEW_TRIES = 3;
 const RETRY_AFTER = 10 * 60e3;
 function enqueuePr(repo: string, p: QueuedPr | null | undefined) {
@@ -74,7 +75,8 @@ async function drainPrQueue() {
       }
       const [url, { repo, p }] = PR_QUEUE.entries().next().value!;
       PR_QUEUE.delete(url);
-      await withActor(AUTO, () => handlePr(repo, p)).catch((e: Error) => console.warn(`[pr-events] ${url}: ${e.message}`));
+      prHandling = url;
+      await withActor(AUTO, () => handlePr(repo, p)).catch((e: Error) => console.warn(`[pr-events] ${url}: ${e.message}`)).finally(() => { prHandling = ""; });
     }
   } finally {
     prDraining = false;
@@ -93,24 +95,32 @@ async function handlePr(repo: string, p: QueuedPr) {
   if (f && f.sha === p.headRefOid && (f.tries >= MAX_REVIEW_TRIES || Date.now() - f.at < RETRY_AFTER)) return;
   const inFlight = activeReviews.get(p.url);
   const joined = !!inFlight && !inFlight.done;
+  let recorded = "", error = "";
   try {
     let review = await score(p.url, true, repo);
     if (joined && !shaMatch(review.pr.headRefOid, p.headRefOid)) review = await score(p.url, true, repo);
     const head = review.pr.headRefOid || p.headRefOid;
     if (reviewed[p.url]) enqueueFeedback(repo, p.url);
-    reviewed[p.url] = shaMatch(head, p.headRefOid) ? p.headRefOid : head;
-    delete failed[p.url];
+    recorded = shaMatch(head, p.headRefOid) ? p.headRefOid : head;
   } catch (e) {
-    failed[p.url] = { sha: p.headRefOid, at: Date.now(), tries: f?.sha === p.headRefOid ? f.tries + 1 : 1, error: oneLine((e as Error).message, 300) };
-    console.warn(`[auto-review] ${p.url} (try ${failed[p.url].tries}/${MAX_REVIEW_TRIES}): ${(e as Error).message}`);
+    error = (e as Error).message;
   }
-  await Promise.all([store.setSetting("autoReviewed", reviewed), store.setSetting("autoReviewFailed", failed)]);
+  if (recorded) {
+    await store.updateSetting("autoReviewed", (r) => ({ ...(r || {}), [p.url]: recorded }));
+    await store.updateSetting("autoReviewFailed", (r) => (r?.[p.url] ? Object.fromEntries(Object.entries(r).filter(([u]) => u !== p.url)) : r));
+    return;
+  }
+  const now = await store.updateSetting("autoReviewFailed", (r) => {
+    const last = r?.[p.url];
+    return { ...(r || {}), [p.url]: { sha: p.headRefOid, at: Date.now(), tries: last?.sha === p.headRefOid ? last.tries + 1 : 1, error: oneLine(error, 300) } };
+  });
+  console.warn(`[auto-review] ${p.url} (try ${now?.[p.url]?.tries}/${MAX_REVIEW_TRIES}): ${error}`);
 }
 export const CATCH_UP_EVERY = 15 * 60e3;
 export const lastCatchUp: Record<string, number> = {};
 const pollDue = (src: string) => !webhookHealthy(src) || Date.now() - (lastCatchUp[src] || 0) >= CATCH_UP_EVERY;
 let triagePolling = false;
-if (IS_SERVER) setInterval(async () => {
+async function catchUpPoll() {
   if (triagePolling) return;
   triagePolling = true;
   try {
@@ -119,6 +129,7 @@ if (IS_SERVER) setInterval(async () => {
     const configs = new Map(await Promise.all(all.map(async (r): Promise<[string, Awaited<ReturnType<typeof reviewConfig>>]> => [r, await reviewConfig(r)])));
     const anyAuto = [...configs.values()].some((c) => c.auto);
     if (!tc.auto && !anyAuto) return;
+    const known = { autoReviewed: new Set(Object.keys((await store.getSetting("autoReviewed")) || {})), autoReviewFailed: new Set(Object.keys((await store.getSetting("autoReviewFailed")) || {})) };
     const open = new Set<string>();
     const due = new Set<string>();
     let listedAll = true;
@@ -143,19 +154,25 @@ if (IS_SERVER) setInterval(async () => {
     for (const src of due) lastCatchUp[src] = Date.now();
     if (listedAll && anyAuto) {
       const skipped = new Set(all.filter((r) => !tc.auto && !configs.get(r)!.auto));
-      for (const key of ["autoReviewed", "autoReviewFailed"] as const) {
-        const rec = (await store.getSetting(key)) || {};
-        const stale = Object.keys(rec).filter((u) => !open.has(u) && !PR_QUEUE.has(u) && !skipped.has(repoOf({ url: u })));
-        if (key === "autoReviewed") for (const u of stale) enqueueFeedback(repoOf({ url: u }), u, true);
-        if (stale.length) { for (const u of stale) delete rec[u]; await store.setSetting(key, rec); }
-      }
+      const isStale = (key: keyof typeof known) => (u: string) => known[key].has(u) && !open.has(u) && !PR_QUEUE.has(u) && u !== prHandling && !skipped.has(repoOf({ url: u }));
+      let closed: string[] = [];
+      await store.updateSetting("autoReviewed", (r) => {
+        closed = Object.keys(r || {}).filter(isStale("autoReviewed"));
+        return r && closed.length ? Object.fromEntries(Object.entries(r).filter(([u]) => !closed.includes(u))) : r;
+      });
+      await store.updateSetting("autoReviewFailed", (r) => {
+        const stale = Object.keys(r || {}).filter(isStale("autoReviewFailed"));
+        return r && stale.length ? Object.fromEntries(Object.entries(r).filter(([u]) => !stale.includes(u))) : r;
+      });
+      for (const u of closed) enqueueFeedback(repoOf({ url: u }), u, true);
     }
   } catch (e) {
     console.warn(`[poll] ${(e as Error).message}`);
   } finally {
     triagePolling = false;
   }
-}, 120e3).unref();
+}
+if (IS_SERVER) setInterval(catchUpPoll, 120e3).unref();
 // </pr-events>
 
 // <webhooks>
@@ -288,12 +305,8 @@ async function handleComment(repo: string, c: PrComment) {
   const key = `${repo}#${c.id}`;
   if (!remember(HANDLED_COMMENTS, key)) return;
   try {
-    const seen = (await store.getSetting("commandsSeen")) || {};
     const at = Date.parse(c.created_at || "");
-    if (at && !(Date.parse(seen[repo] || "") >= at)) {
-      seen[repo] = new Date(at).toISOString();
-      await store.setSetting("commandsSeen", seen);
-    }
+    if (at) await store.updateSetting("commandsSeen", (seen) => (Date.parse(seen?.[repo] || "") >= at ? seen : { ...(seen || {}), [repo]: new Date(at).toISOString() }));
   } catch (e) {
     HANDLED_COMMENTS.delete(key);
     throw e;

@@ -251,7 +251,7 @@ test("GitLab adapter and webhooks", async (ctx) => {
         spawn: () => { throw new Error("no spawn in tests"); },
         fetch: async () => { throw new Error("no network in tests"); },
         createGitHubAppJwt: () => "jwt", forgetGithubRepos: () => {},
-        store: { getSetting: async (k: string) => settings.get(k) ?? null, setSetting: async (k: string, v: unknown) => { settings.set(k, v); } },
+        store: { getSetting: async (k: string) => settings.get(k) ?? null, setSetting: async (k: string, v: unknown) => { settings.set(k, v); }, updateSetting: async (k: string, fn: (v: unknown) => unknown) => { const prev = settings.get(k) ?? null, next = fn(prev); if (next !== prev) settings.set(k, next); return next; } },
         deliveryStore: { add: async () => {}, since: async () => [], trim: async () => 0 },
         triageConfig: async () => ({ auto: false }),
         reviewConfig: async () => ({ auto: true, commands: true }),
