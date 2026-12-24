@@ -55,8 +55,8 @@ test("learned rules", async (ctx) => {
     throw new Error(`unexpected fetch ${url}`);
   }) as typeof fetch;
 
-  const { makeForge, countReactions } = await import("../core/forges.ts");
-  const { store, auditStore } = await import("../core/store.ts");
+  const { makeForge, countReactions } = await import("../core/forges.forge.ts");
+  const { store, auditStore } = await import("../core/store.net.ts");
   await store.init();
   const { ruleId, setRepoLearnings, getRepoLearnings } = await import("../core/context.ts");
   const learned = await import("../core/learned.ts");

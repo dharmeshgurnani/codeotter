@@ -1,8 +1,8 @@
 // Organization scope, account roles and repository visibility.
 import { OWNER_RE, REPO_RE } from "./config.ts";
-import { PB_URL, store } from "./store.ts";
+import { PB_URL, store } from "./store.net.ts";
 import { forgeUrl, isForgeRepo, repos } from "./git.ts";
-import type { Invite, UserRecord } from "./store.ts";
+import type { Invite, UserRecord } from "./store.net.ts";
 
 export type Role = "owner" | "admin" | "developer";
 export type Access = "owner" | "admin" | "review";

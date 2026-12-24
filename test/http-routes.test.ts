@@ -14,7 +14,7 @@ test("http routes", async (ctx) => {
   ctx.after(() => { globalThis.fetch = realFetch; rmSync(home, { recursive: true, force: true }); });
 
   const { initializeCore } = await import("../core/server.ts");
-  const { app } = await import("../core/app.ts");
+  const { app } = await import("../core/app.http.ts");
   await initializeCore();
   const json = async (res: Response): Promise<[number, Record<string, unknown>]> => [res.status, (await res.json()) as Record<string, unknown>];
 
@@ -126,7 +126,7 @@ test("http routes", async (ctx) => {
   ctx.diagnostic("listmodels lists chat models from a typed key without saving it");
 
   {
-    const { agentLog } = await import("../core/agent.ts");
+    const { agentLog } = await import("../core/agent.pi.ts");
     const { activeReviews } = await import("../core/review.ts");
     const url = "https://github.com/acme/api/pull/9";
     const log = agentLog();

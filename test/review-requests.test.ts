@@ -1,8 +1,8 @@
 // Review requests and merge times per git server.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { makeForge, ownReview } from "../core/forges.ts";
-import type { ForgeConfig } from "../core/forges.ts";
+import { makeForge, ownReview } from "../core/forges.forge.ts";
+import type { ForgeConfig } from "../core/forges.forge.ts";
 
 type Route = [url: string, reply: (url: string) => unknown];
 

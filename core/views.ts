@@ -1,6 +1,6 @@
 // Server-rendered pages and the home dashboard data.
 import { defaultRepo } from "./config.ts";
-import { store } from "./store.ts";
+import { store } from "./store.net.ts";
 import { openPrs, parsePrUrl, repoLabel } from "./git.ts";
 import { llmConfig } from "./models.ts";
 import { deriveSuggestionFromDetail } from "./engines.ts";

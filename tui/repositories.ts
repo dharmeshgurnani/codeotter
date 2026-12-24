@@ -1,7 +1,7 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { text } from "./review-output.ts";
-import { repoFromUrl } from "../core/forges.ts";
-import type { PullRequest as CorePullRequest } from "../core/forges.ts";
+import { repoFromUrl } from "../core/forges.forge.ts";
+import type { PullRequest as CorePullRequest } from "../core/forges.forge.ts";
 
 export type PullRequest = Pick<CorePullRequest, "number" | "title" | "url">;
 export type ReviewGate = { label: string; pass: boolean; explanation?: string };

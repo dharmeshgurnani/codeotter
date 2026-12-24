@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { serverBlocks } from "./helpers/server-blocks.ts";
 import type { Finding } from "../core/engines.ts";
-import type { FixPr, StackedOps } from "../core/forges.ts";
+import type { FixPr, StackedOps } from "../core/forges.forge.ts";
 import type { StackedResult } from "../core/fix.ts";
 
 test("/fix stacked", async (ctx) => {
@@ -18,7 +18,7 @@ test("/fix stacked", async (ctx) => {
   ctx.after(() => { globalThis.fetch = realFetch; rmSync(home, { recursive: true, force: true }); });
   const fix = await import("../core/fix.ts");
   const { deriveSuggestionFromDetail } = await import("../core/engines.ts");
-  const { makeForge, FIX_BRANCH_RE } = await import("../core/forges.ts");
+  const { makeForge, FIX_BRANCH_RE } = await import("../core/forges.forge.ts");
   const { parseCommand } = await import("../core/pr-tools.ts");
 
   assert.deepEqual(parseCommand("/fix stacked"), { cmd: "fix", arg: "stacked" });

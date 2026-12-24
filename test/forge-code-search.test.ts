@@ -30,7 +30,7 @@ test("Azure DevOps and Bitbucket Data Center code search", async (ctx) => {
   };
   const reset = (r: Route[]) => { routes = r; sent = []; };
   try {
-    const { makeForge } = await import("../core/forges.ts");
+    const { makeForge } = await import("../core/forges.forge.ts");
     const rel = await import("../core/related.ts");
 
     const SEARCH = "https://almsearch.dev.azure.com/contoso/Web%20Shop/_apis/search/codesearchresults?api-version=7.1";

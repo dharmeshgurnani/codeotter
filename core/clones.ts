@@ -6,9 +6,9 @@ import { existsSync } from "node:fs";
 import { mkdir, readdir, rm, stat, utimes } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { IS_SERVER } from "./config.ts";
-import type { CodeHit, GitFetch } from "./forges.ts";
-import { guarded } from "./outbound.ts";
-import type { Outcome } from "./outbound.ts";
+import type { CodeHit, GitFetch } from "./forges.forge.ts";
+import { guarded } from "./outbound.net.ts";
+import type { Outcome } from "./outbound.net.ts";
 import { DATA_DIR } from "./providers.ts";
 import { gitFetchEnv } from "./sandbox.ts";
 

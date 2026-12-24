@@ -106,7 +106,7 @@ test("MCP protocol, Streamable HTTP route, and Claude/Codex plugin manifests", a
   };
   ctx.after(() => { globalThis.fetch = realFetch; delete process.env.PB_URL; rmSync(home, { recursive: true, force: true }); });
 
-  const { app } = await import("../core/app.ts");
+  const { app } = await import("../core/app.http.ts");
   const { handleMcpMessage } = await import("../core/mcp.ts");
 
   const rpc = (token: string, body: unknown, opts: { query?: string; headers?: Record<string, string>; bearer?: boolean } = {}) =>

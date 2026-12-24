@@ -1,6 +1,6 @@
 // Git server adapters for everything except GitHub.
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { guardedFetch } from "./outbound.ts";
+import { guardedFetch } from "./outbound.net.ts";
 
 export type ForgeKind = "gitea" | "bitbucket" | "bitbucketdc" | "azure" | "gitlab";
 export type ForgeId = "forgejo" | "gitea" | "bitbucket" | "bitbucketdc" | "azure" | "gitlab";

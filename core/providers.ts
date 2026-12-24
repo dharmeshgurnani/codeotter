@@ -2,8 +2,8 @@
 import { readFileSync, existsSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { CODEOTTER_HOME } from "./config.ts";
-import { guardedFetch } from "./outbound.ts";
-import type { BinaryRuntime, LocalModel, ModelCatalog, Runtime } from "./local-models.ts";
+import { guardedFetch } from "./outbound.net.ts";
+import type { BinaryRuntime, LocalModel, ModelCatalog, Runtime } from "./local-models.net.ts";
 
 export interface ProviderDef {
   label: string;

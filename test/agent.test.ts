@@ -11,15 +11,15 @@ type Body = { messages: { role: string; content: unknown }[]; tools?: { function
 const home = mkdtempSync(join(tmpdir(), "codeotter-agent-"));
 Object.assign(process.env, { CODEOTTER_HOME: home, CODEOTTER_UPDATE_CHECK: "0", PB_URL: "" });
 const { judge } = await import("../core/engines.ts");
-const { agentLog, entryFor, updateFor } = await import("../core/agent.ts");
+const { agentLog, entryFor, updateFor } = await import("../core/agent.pi.ts");
 const { REVIEW_DEFAULTS } = await import("../core/context.ts");
 const { metered, newUsage } = await import("../core/models.ts");
 const { openCommit } = await import("../core/repo-files.ts");
 const { forViewer } = await import("../core/related.ts");
-const { textToolCalls } = await import("../core/pi.ts");
+const { textToolCalls } = await import("../core/pi-models.pi.ts");
 type PullRequest = import("../core/context.ts").PullRequest;
-type AgentEntry = import("../core/agent.ts").AgentEntry;
-type AgentUpdate = import("../core/agent.ts").AgentUpdate;
+type AgentEntry = import("../core/agent.pi.ts").AgentEntry;
+type AgentUpdate = import("../core/agent.pi.ts").AgentUpdate;
 type AgentAccess = import("../core/engines.ts").AgentAccess;
 type LlmConfig = import("../core/models.ts").LlmConfig;
 

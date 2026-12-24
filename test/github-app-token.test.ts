@@ -15,7 +15,7 @@ test("GitHub App installation tokens", async (ctx) => {
   ctx.after(() => { globalThis.fetch = realFetch; Date.now = realNow; rmSync(home, { recursive: true, force: true }); });
 
   const { createGitHubAppJwt, appInstallationToken, appPostingActive, ghOwnerOf, forgetGithubRepos } = await import("../core/git.ts");
-  const { store } = await import("../core/store.ts");
+  const { store } = await import("../core/store.net.ts");
   const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
   const pem = privateKey.export({ type: "pkcs1", format: "pem" }).toString();
 

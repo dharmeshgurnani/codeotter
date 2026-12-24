@@ -1,8 +1,8 @@
 // The audit log.
 import { AsyncLocalStorage } from "node:async_hooks";
 import { AUDIT_DAYS, AUDIT_MAX } from "./config.ts";
-import { auditStore, PB_URL, store } from "./store.ts";
-import type { AuditEntry, AuditQuery } from "./store.ts";
+import { auditStore, PB_URL, store } from "./store.net.ts";
+import type { AuditEntry, AuditQuery } from "./store.net.ts";
 import type { Body, Field, PageData, Row, SettingsPage } from "./settings-pages.ts";
 import type { CellObject, Tone } from "./views.ts";
 

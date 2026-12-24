@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { parseDiff } from "./diff.ts";
 import { runtimeDir } from "./providers.ts";
-import { downloadFile, downloads, findPython, sha256File, TAR } from "./local-models.ts";
+import { downloadFile, downloads, findPython, sha256File, TAR } from "./local-models.net.ts";
 import type { DiffHunk } from "./diff.ts";
 
 export const ANALYZER_IDS = ["gitleaks", "semgrep", "trivy"] as const;

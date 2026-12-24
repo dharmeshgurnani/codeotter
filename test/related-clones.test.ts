@@ -89,7 +89,7 @@ test("related repositories on Forgejo and Gitea: cached clones and git grep", { 
     const rel = await import("../core/related.ts");
     const clones = await import("../core/clones.ts");
     const { FORGES } = await import("../core/config.ts");
-    const { resetOutbound } = await import("../core/outbound.ts");
+    const { resetOutbound } = await import("../core/outbound.net.ts");
     const defaults = { ...clones.CLONE_LIMITS };
     clones.setCloneSpawn((cmd, args, opts) => { calls.push({ args, cwd: String(opts.cwd), env: opts.env || {}, shell: opts.shell }); return spawn(cmd, args, opts); });
     const fetches = () => calls.filter((c) => c.args.includes("fetch")).length;

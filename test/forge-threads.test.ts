@@ -5,8 +5,8 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { countReactions, makeForge, secretMatches } from "../core/forges.ts";
-import type { ForgeComment, ForgeConfig, ThreadComment } from "../core/forges.ts";
+import { countReactions, makeForge, secretMatches } from "../core/forges.forge.ts";
+import type { ForgeComment, ForgeConfig, ThreadComment } from "../core/forges.forge.ts";
 import { serverBlocks } from "./helpers/server-blocks.ts";
 
 type Body = Record<string, unknown>;

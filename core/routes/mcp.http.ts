@@ -11,8 +11,8 @@ import { parseDiff } from "../diff.ts";
 import { isMcpToken, mcpTokenUser } from "../mcp-tokens.ts";
 import { handleMcpMessage, MCP_PROTOCOL_VERSION, SUPPORTED_MCP_VERSIONS } from "../mcp.ts";
 import type { JsonRpcResponse } from "../mcp.ts";
-import { sameSite, session } from "./middleware.ts";
-import type { Env } from "./middleware.ts";
+import { sameSite, session } from "./middleware.http.ts";
+import type { Env } from "./middleware.http.ts";
 
 export const mcpRoutes = new Hono<Env>();
 

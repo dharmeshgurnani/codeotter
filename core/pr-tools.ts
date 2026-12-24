@@ -1,6 +1,6 @@
 // Pull request tools and comment commands.
 import { APP_URL, attribution, IS_SERVER } from "./config.ts";
-import { store } from "./store.ts";
+import { store } from "./store.net.ts";
 import { createPrComment, forgeId, forgeOf, ghAsApp, ghAsync, isForgeRepo, parsePrUrl, prUrlFor, readPr, repos } from "./git.ts";
 import { askModel, llmConfig } from "./models.ts";
 import { compressDiff, dynamicContextFiles, extendDiffContext, parseDiff } from "./diff.ts";
@@ -11,8 +11,8 @@ import { CATCH_UP_EVERY, HANDLED_COMMENTS, lastCatchUp, remember, webhookHealthy
 import { repoOf } from "./views.ts";
 import { fixFindings, fixStacked, hunkAt } from "./fix.ts";
 import { overrideChecks } from "./merge-checks.ts";
-import { countReactions } from "./forges.ts";
-import type { ForgeComment, ThreadComment } from "./forges.ts";
+import { countReactions } from "./forges.forge.ts";
+import type { ForgeComment, ThreadComment } from "./forges.forge.ts";
 import { noteReply } from "./learned.ts";
 import { audit, orgOfRepo, withActor } from "./audit.ts";
 import type { Guide, PullRequest, ReviewSettings } from "./context.ts";

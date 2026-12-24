@@ -208,7 +208,7 @@ test("static analyzers", async (ctx) => {
       } finally {
         globalThis.fetch = realFetch;
       }
-      const { downloads } = await import("../core/local-models.ts");
+      const { downloads } = await import("../core/local-models.net.ts");
       assert.match(downloads.get("analyzer:gitleaks")?.error || "", /Checksum mismatch/);
       assert(!existsSync(join(A.analyzerDir("gitleaks"), asset.file)));
       assert.equal(A.analyzerBin("gitleaks").source, "path");

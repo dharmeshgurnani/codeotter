@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { REPO_RE } from "./config.ts";
 import { ghAsync, isForgeRepo } from "./git.ts";
 import type { Finding } from "./engines.ts";
-import type { PrFile } from "./forges.ts";
+import type { PrFile } from "./forges.forge.ts";
 import { isTestFile } from "./test-files.ts";
 
 export type ChangedFile = PrFile;

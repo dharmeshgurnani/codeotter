@@ -44,7 +44,7 @@ test("audit log access", async (ctx) => {
   };
   ctx.after(() => { globalThis.fetch = realFetch; delete process.env.PB_URL; rmSync(home, { recursive: true, force: true }); });
 
-  const { app } = await import("../core/app.ts");
+  const { app } = await import("../core/app.http.ts");
   const { settingsPages } = await import("../core/settings-pages.ts");
   const as = (token: string, path: string, init: RequestInit = {}) => app.request(path, { ...init, headers: { ...(token ? { cookie: `pr_auth=${token}` } : {}), "content-type": "application/json" } });
 

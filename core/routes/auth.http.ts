@@ -6,14 +6,14 @@ import { join } from "node:path";
 import { getCookie } from "hono/cookie";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { APP_URL } from "../config.ts";
-import { PB_URL, store } from "../store.ts";
-import type { AuthResult } from "../store.ts";
+import { PB_URL, store } from "../store.net.ts";
+import type { AuthResult } from "../store.net.ts";
 import { forgetGithubRepos } from "../git.ts";
-import { guardedFetch } from "../outbound.ts";
+import { guardedFetch } from "../outbound.net.ts";
 import { ENTRA_TENANT_RE, entraTenant, LOGIN_PROVIDERS, oauthFlows } from "../settings-pages.ts";
 import { admit, currentUser, NOT_INVITED, SSO_PB, ssoEmail, ssoRequired, userView } from "../access.ts";
 import { actorOf, audit } from "../audit.ts";
-import { cookie, own, session } from "./middleware.ts";
+import { cookie, own, session } from "./middleware.http.ts";
 
 export const auth = new Hono();
 

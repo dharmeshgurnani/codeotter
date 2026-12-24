@@ -2,8 +2,8 @@
 import { Hono } from "hono";
 import { requestOrg } from "../access.ts";
 import { auditFilter, exportAudit } from "../audit.ts";
-import { gate } from "./middleware.ts";
-import type { Env } from "./middleware.ts";
+import { gate } from "./middleware.http.ts";
+import type { Env } from "./middleware.http.ts";
 
 export const auditRoutes = new Hono<Env>();
 auditRoutes.use(gate("owner"));

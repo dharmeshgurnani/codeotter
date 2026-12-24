@@ -1,19 +1,19 @@
 // Onboarding wizard routes.
 import { Hono } from "hono";
 import type { Context } from "hono";
-import { makeForge } from "../forges.ts";
+import { makeForge } from "../forges.forge.ts";
 import { APP_URL, FORGE_IDS, forgeActive, forgeOrigin, FORGES } from "../config.ts";
 import { contextNote, LOCAL, LOCAL_LLM, LOCAL_S1, modelCache, modelReady, PROVIDERS, S1_PROVIDERS } from "../providers.ts";
-import { downloadModel, downloads, localStatus } from "../local-models.ts";
-import { PB_URL, store } from "../store.ts";
+import { downloadModel, downloads, localStatus } from "../local-models.net.ts";
+import { PB_URL, store } from "../store.net.ts";
 import { applyGithubToken, ghAsync, repoLabel, repos, repositoryChoices } from "../git.ts";
 import { llmConfig, s1Config } from "../models.ts";
 import { reposChanged } from "../queue.ts";
 import { AZURE_ORG_RE, entraTenant, FORGE_CONNECTIONS, LOGIN_PROVIDERS, oauthProvider } from "../settings-pages.ts";
 import { audit, auditRepos, settingsChanges } from "../audit.ts";
-import { guardedFetch } from "../outbound.ts";
-import { errorMessage, gate, isRecord, jsonBody, own } from "./middleware.ts";
-import type { Env } from "./middleware.ts";
+import { guardedFetch } from "../outbound.net.ts";
+import { errorMessage, gate, isRecord, jsonBody, own } from "./middleware.http.ts";
+import type { Env } from "./middleware.http.ts";
 
 export const onboarding = new Hono<Env>();
 onboarding.use(gate("admin"));

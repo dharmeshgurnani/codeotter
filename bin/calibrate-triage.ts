@@ -194,7 +194,7 @@ async function main(): Promise<void> {
     const { REPO_RE } = await import("../core/config.ts");
     const { modelReady, RUNTIMES, S1_PROVIDERS } = await import("../core/providers.ts");
     const { s1ConfigFrom } = await import("../core/models.ts");
-    const { downloadModel, downloads, sidecars, stopSidecar } = await import("../core/local-models.ts");
+    const { downloadModel, downloads, sidecars, stopSidecar } = await import("../core/local-models.net.ts");
     const { TRIAGE_STOP } = await import("../core/review.ts");
     const step = Number(o.step ?? TRIAGE_STOP.step);
     if (!(step >= 1 && step <= 100)) fail("--step must be between 1 and 100");

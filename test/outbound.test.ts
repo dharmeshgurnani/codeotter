@@ -14,7 +14,7 @@ test("outbound limits", async (ctx) => {
   globalThis.fetch = async () => { calls++; return reply(); };
   ctx.after(() => { globalThis.fetch = realFetch; rmSync(home, { recursive: true, force: true }); });
 
-  const { guarded, guardedFetch, setLimit, limitFor, resetOutbound, pauseUntil, DEFAULT_LIMIT } = await import("../core/outbound.ts");
+  const { guarded, guardedFetch, setLimit, limitFor, resetOutbound, pauseUntil, DEFAULT_LIMIT } = await import("../core/outbound.net.ts");
   const url = "https://git.example.test/api";
 
   ctx.diagnostic("limits resolve by key, then family, then default");

@@ -20,7 +20,7 @@ test("outbound calls refuse redirects", async (ctx) => {
   ctx.after(() => { globalThis.fetch = realFetch; rmSync(home, { recursive: true, force: true }); });
 
   const { listModels } = await import("../core/providers.ts");
-  const { app } = await import("../core/app.ts");
+  const { app } = await import("../core/app.http.ts");
   await listModels("anthropic", { provider: "anthropic", baseUrl: "https://api.anthropic.test", apiKey: "k" });
   await listModels("openai", { provider: "openai", baseUrl: "https://api.openai.test/v1", apiKey: "k" });
   await listModels("s1-typesafe", { provider: "jev", baseUrl: "https://api.typesafe.test", apiKey: "k" });

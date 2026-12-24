@@ -28,7 +28,7 @@ test("related repositories", async (ctx) => {
   };
   try {
     const rel = await import("../core/related.ts");
-    const { store } = await import("../core/store.ts");
+    const { store } = await import("../core/store.net.ts");
     const { SETTINGS_PAGES } = await import("../core/settings-pages.ts");
     const { reviewConfig } = await import("../core/context.ts");
     const { extractChangedSymbols, blastRadius } = await import("../core/diff.ts");

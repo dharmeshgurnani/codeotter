@@ -42,7 +42,7 @@ test("stored reviews: full listing, light guard queries, one-time file import", 
   };
   ctx.after(() => { globalThis.fetch = realFetch; rmSync(home, { recursive: true, force: true }); });
 
-  const { store } = await import("../core/store.ts");
+  const { store } = await import("../core/store.net.ts");
   await store.init();
   assert.equal(settings.fileReviewsImported, true);
   const lookups = () => reviewGets.filter((u) => (u.searchParams.get("filter") || "").startsWith("url=")).length;

@@ -98,7 +98,7 @@ test("analytics: metering, cost and the scoped report", async (ctx) => {
   events.push(...seed.map((e, i) => ({ id: `s${i}`, kind: e.kind, repo: e.repo, url: e.url, at: e.at, data: e })));
 
   const { initializeCore } = await import("../core/server.ts");
-  const { app } = await import("../core/app.ts");
+  const { app } = await import("../core/app.http.ts");
   await initializeCore();
   const get = async (path: string, token: string) => { const res = await app.request(path, { headers: { cookie: `pr_auth=${token}` } }); return { status: res.status, body: (await res.json()) as Report & Json }; };
   const stat = (r: Report, label: string) => r.sections.find((s) => s.id === "totals")?.items?.find((i) => i.label === label);

@@ -10,7 +10,7 @@ test("PocketBase superuser password", async (ctx) => {
   try {
     process.env.CODEOTTER_HOME = home;
     delete process.env.PB_ADMIN_PASSWORD;
-    const { pbPassword } = await import("../core/store.ts");
+    const { pbPassword } = await import("../core/store.net.ts");
     const file = join(home, "pb_data", ".pb_admin_password");
 
     assert.equal(pbPassword(false), "", "no password and no file: nothing to sign in with");

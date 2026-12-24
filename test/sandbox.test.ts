@@ -22,7 +22,7 @@ test("sandbox run", async (ctx) => {
   globalThis.fetch = (async () => new Response("", { status: 404 })) as typeof fetch;
   const S = await import("../core/sandbox.ts");
   const E = await import("../core/engines.ts");
-  const { store } = await import("../core/store.ts");
+  const { store } = await import("../core/store.net.ts");
   const SHA = "a".repeat(40);
 
   const calls: Call[] = [];

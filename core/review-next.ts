@@ -1,13 +1,13 @@
 // The ranked queue of open pull requests.
 import { openPrs, parsePrUrl, repoLabel } from "./git.ts";
-import { store } from "./store.ts";
+import { store } from "./store.net.ts";
 import { parseLinkedIssueRefs } from "./context.ts";
 import { ticketRefs, trackerSettings } from "./trackers.ts";
 import { visibleRepos } from "./access.ts";
 import type { Viewer } from "./access.ts";
-import type { PullRequest } from "./forges.ts";
+import type { PullRequest } from "./forges.forge.ts";
 import type { ReviewRecord } from "./review.ts";
-import type { QueueSetting, TriageResult } from "./store.ts";
+import type { QueueSetting, TriageResult } from "./store.net.ts";
 import type { TrackerSettings } from "./trackers.ts";
 import type { Cell, ReportSection, Tone } from "./views.ts";
 

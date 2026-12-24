@@ -2,8 +2,8 @@
 import assert from "node:assert/strict";
 import { createHmac, timingSafeEqual, randomBytes } from "node:crypto";
 import { test } from "node:test";
-import { makeForge, oauthEndpoints, repoFromUrl, secretMatches } from "../core/forges.ts";
-import type { ForgeComment, ForgeConfig } from "../core/forges.ts";
+import { makeForge, oauthEndpoints, repoFromUrl, secretMatches } from "../core/forges.forge.ts";
+import type { ForgeComment, ForgeConfig } from "../core/forges.forge.ts";
 import { serverBlocks } from "./helpers/server-blocks.ts";
 
 type Body = Record<string, unknown> & { body?: string; position?: Record<string, unknown>; state?: string; name?: string; token?: string };

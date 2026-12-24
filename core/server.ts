@@ -2,11 +2,10 @@
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { serve } from "@hono/node-server";
 import { CODEOTTER_HOME, forgeOrigin, FORGES, IS_SERVER, OWNER_RE, PORT, REPO, ROOT } from "./config.ts";
 import { PROVIDERS } from "./providers.ts";
-import { stopSidecars } from "./local-models.ts";
-import { PB_URL, store } from "./store.ts";
+import { stopSidecars } from "./local-models.net.ts";
+import { PB_URL, store } from "./store.net.ts";
 import { applyGithubToken, forgeId, openPrs, parsePrUrl, readPr, repos } from "./git.ts";
 import { llmConfig, s1Config } from "./models.ts";
 import type { LlmConfig, S1Config } from "./models.ts";
@@ -19,9 +18,9 @@ import { redeliverGitHubFailures, syncForwarders } from "./queue.ts";
 import { repoOf } from "./views.ts";
 import { AZURE_ORG_RE } from "./settings-pages.ts";
 import { checkRepoScope } from "./access.ts";
-import { app } from "./app.ts";
-import { DIST } from "./routes/site.ts";
-import { isRecord } from "./routes/middleware.ts";
+import { listen } from "./app.http.ts";
+import { DIST } from "./routes/site.http.ts";
+import { isRecord } from "./routes/middleware.http.ts";
 
 if (IS_SERVER) {
   for (const sig of ["SIGINT", "SIGTERM"]) process.once(sig, () => { stopSidecars(); process.exit(); });
@@ -145,13 +144,11 @@ export async function repositoryDiff(repo: string, pr: string) {
 
 if (IS_SERVER) {
   await initializeCore();
-  const server = serve({ fetch: app.fetch, port: Number(PORT) }, async () => {
+  listen(Number(PORT), async () => {
     console.log(`CodeOtter on http://localhost:${PORT} (repo ${REPO || "none"}, model ${(await llmConfig()).model}, store ${PB_URL ? `PocketBase ${PB_URL}` : "scores/"})`);
     syncForwarders().catch((e) => console.warn(`[forwarder] ${e.message}`));
     redeliverGitHubFailures().catch((e) => console.warn(`[webhook github] redelivery: ${e.message}`));
-  });
-  server.setTimeout(0);
-  server.on("error", (e) => {
+  }, (e) => {
     console.error(e.code === "EADDRINUSE" ? `Port ${PORT} is already in use (set PORT to pick another)` : `Cannot listen on ${PORT}: ${e.message}`);
     process.exit(1);
   });
