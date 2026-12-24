@@ -191,7 +191,7 @@ type GqlVars = Record<string, string | number | null>;
 
 async function githubGraphql(g: Partial<GithubProjectsSetting>, query: string, variables: GqlVars): Promise<Record<string, unknown>> {
   const raw = g.token
-    ? await call(GITHUB_GRAPHQL, { method: "POST", headers: { authorization: `Bearer ${g.token}`, "content-type": "application/json", accept: "application/json" }, body: JSON.stringify({ query, variables }) }, "github", "GitHub")
+    ? await call(GITHUB_GRAPHQL, { method: "POST", headers: { authorization: `Bearer ${g.token}`, "content-type": "application/json", accept: "application/json" }, body: JSON.stringify({ query, variables }) }, "github:projects", "GitHub")
     : JSON.parse(await ghAsync(["api", "graphql", "-f", `query=${query}`, ...Object.entries(variables).filter(([, v]) => v !== null).flatMap(([k, v]) => [typeof v === "number" ? "-F" : "-f", `${k}=${v}`])])) as unknown;
   if (!isObj(raw)) throw new Error("GitHub returned no data");
   if (Array.isArray(raw.errors) && raw.errors.length) throw new Error(`GitHub: ${str(isObj(raw.errors[0]) ? raw.errors[0].message : "") || "query failed"}`);

@@ -127,7 +127,7 @@ auth.get("/github/manifest/callback", async (c) => {
   const fail = (msg: string) => c.redirect(`${returnTo}?error=${encodeURIComponent(msg)}`, 302);
   const state = getCookie(c, "pr_manifest");
   if (!state || state !== c.req.query("state")) return fail("GitHub app creation state mismatch, try again");
-  const conv = await guardedFetch("github", "GitHub", `https://api.github.com/app-manifests/${encodeURIComponent(String(c.req.query("code")))}/conversions`, { method: "POST", headers: { accept: "application/vnd.github+json", "user-agent": "CodeOtter" }, redirect: "error", signal: AbortSignal.timeout(15000) });
+  const conv = await guardedFetch("github:anon", "GitHub", `https://api.github.com/app-manifests/${encodeURIComponent(String(c.req.query("code")))}/conversions`, { method: "POST", headers: { accept: "application/vnd.github+json", "user-agent": "CodeOtter" }, redirect: "error", signal: AbortSignal.timeout(15000) });
   if (!conv.ok) return fail(`GitHub rejected the app manifest (${conv.status})`);
   const app = (await conv.json()) as GithubAppConversion;
   const o = await store.getOAuth();

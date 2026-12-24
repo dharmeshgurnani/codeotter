@@ -36,8 +36,8 @@ test("outbound calls refuse redirects", async (ctx) => {
   assert.deepEqual(seen.map((s) => [s.redirect, s.timed]), [["error", true]]);
   seen.length = 0;
   const { guardedFetch } = await import("../core/outbound.net.ts");
-  await guardedFetch("github", "GitHub", "https://api.github.test/user", { signal: AbortSignal.timeout(1000) });
-  await guardedFetch("github", "GitHub", "https://api.github.test/user", { redirect: "manual" });
+  await guardedFetch("github:token", "GitHub", "https://api.github.test/user", { signal: AbortSignal.timeout(1000) });
+  await guardedFetch("github:token", "GitHub", "https://api.github.test/user", { redirect: "manual" });
   assert.deepEqual(seen.map((s) => s.redirect), ["error", "manual"]);
   ctx.diagnostic("guardedFetch refuses redirects when the caller says nothing");
   ctx.diagnostic("the GitHub App manifest conversion refuses redirects and has a timeout");

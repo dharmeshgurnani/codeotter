@@ -70,7 +70,11 @@ Every call to a git server, model provider or issue tracker goes through `core/o
 
 | Key | Service |
 | --- | --- |
-| `github` | GitHub REST, the `gh` CLI and GitHub Projects (with or without its own token) |
+| `github:app` | GitHub App endpoints signed with the App's JWT (installations, tokens, webhook deliveries) |
+| `github:app:<installation>` | GitHub REST and `gh` with that App installation's token |
+| `github:token` | GitHub REST and `gh` with the saved token, `GH_TOKEN` / `GITHUB_TOKEN` or the `gh` login |
+| `github:projects` | GitHub Projects with its own token (without one it goes through `gh`) |
+| `github:anon` | Unauthenticated GitHub REST |
 | `<kind>:<origin>` | Forgejo, Gitea, GitLab, Bitbucket, Bitbucket Data Center, Azure DevOps (e.g. `gitlab:https://gitlab.com`) |
 | `llm:<provider>` | The language model provider |
 | `s1:<provider>` | The decision model (System One) provider |

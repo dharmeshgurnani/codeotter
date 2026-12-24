@@ -49,7 +49,7 @@ export function availableUpdate(): { version: string; url: string } | null {
   if (process.env.CODEOTTER_UPDATE_CHECK === "0") return null;
   if (Date.now() - release.at > 6 * 3600e3) {
     release.at = Date.now();
-    guardedFetch("github", "Release check", "https://api.github.com/repos/dharmeshgurnani/CodeOtter/releases/latest", { headers: { accept: "application/vnd.github+json", "user-agent": "CodeOtter" }, redirect: "error", signal: AbortSignal.timeout(5000) })
+    guardedFetch("github:anon", "Release check", "https://api.github.com/repos/dharmeshgurnani/CodeOtter/releases/latest", { headers: { accept: "application/vnd.github+json", "user-agent": "CodeOtter" }, redirect: "error", signal: AbortSignal.timeout(5000) })
       .then((r) => (r.ok ? (r.json() as Promise<{ tag_name?: unknown }>) : null))
       .then((j) => {
         const v = String(j?.tag_name || "").replace(/^v/, "");
