@@ -525,6 +525,10 @@ export async function repositoryChoices(owner = ""): Promise<string[]> {
 }
 
 export async function openPrs(repo: string, { strict = false } = {}): Promise<PullRequest[]> {
+  if (!REPO_RE.test(repo)) {
+    if (strict) throw new Error(`Invalid repository ${repo}`);
+    return [];
+  }
   if (isForgeRepo(repo)) return forgeOf(repo).openPrs(repo);
   try {
     return ghPrRows(JSON.parse(await ghAsync("pr", "list", "-R", repo, "--json", "number,title,body,author,url,createdAt,updatedAt,additions,deletions,changedFiles,headRefName,headRefOid,isDraft,labels,baseRefName,reviewRequests,latestReviews", "--limit", "200")));

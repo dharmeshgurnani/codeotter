@@ -9,9 +9,8 @@ import type { LocalModel } from "../local-models.net.ts";
 import { PB_URL, store } from "../store.net.ts";
 import { applyGithubToken, ghAsync, repoLabel, repos, repositoryChoices } from "../git.ts";
 import { llmConfig, s1Config } from "../models.ts";
-import { reposChanged } from "../queue.ts";
 import { AZURE_ORG_RE, entraTenant, FORGE_CONNECTIONS, LOGIN_PROVIDERS, oauthProvider, SETTINGS_PAGES } from "../settings-pages.ts";
-import { audit, auditRepos, settingsChanges } from "../audit.ts";
+import { audit, settingsChanges } from "../audit.ts";
 import { guardedFetch } from "../outbound.net.ts";
 import { errorMessage, gate, isRecord, jsonBody, own } from "./middleware.http.ts";
 import type { Env } from "./middleware.http.ts";
@@ -141,13 +140,10 @@ onboarding.post("/save-models", async (c) => {
 
 onboarding.post("/save-repos", async (c) => {
   const body = await jsonBody(c);
-  const nextRepos: string[] = Array.isArray(body.repos) ? body.repos.filter((r): r is string => typeof r === "string" && r !== "") : [];
-  if (!nextRepos.length) throw new Error("Please select at least one repository");
-  const before = await repos();
-  await store.setSetting("repos", nextRepos);
-  await auditRepos(before, nextRepos);
-  reposChanged(before, nextRepos).catch((e) => console.warn(`[repos] ${e.message}`));
-  return c.json({ ok: true, repos: nextRepos });
+  const list: string[] = Array.isArray(body.repos) ? body.repos.filter((r): r is string => typeof r === "string" && r.trim() !== "") : [];
+  if (!list.length) throw new Error("Please select at least one repository");
+  await SETTINGS_PAGES.repos.save({ repos: { list } });
+  return c.json({ ok: true, repos: await repos() });
 });
 
 onboarding.post("/complete", async (c) => {
