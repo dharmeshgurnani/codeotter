@@ -1032,27 +1032,29 @@ const accountsPage: SettingsPage & { invite(v: Body): Promise<void> } = {
     if (body.invite) return this.invite(rec(body.invite));
     if (!body.accounts) return;
     const v = rec(body.accounts);
-    const users = await store.users();
-    const next = new Map<string, Role | "" | undefined>(users.map((u) => [u.id, u.role]));
-    const changed = (v.rows ? arr(v.rows).map(rec).filter((r) => r.edited) : arr(v.list).map((it) => (typeof it === "string" ? { id: it } : rec(it)))).filter((it) => !String(it.id).startsWith("invite:"));
-    if (v.list) for (const u of users) if (!changed.some((it) => it.id === u.id)) throw new Error("Removing accounts is not supported yet; change the role instead");
-    const access = { ...((await store.getSetting("access")) || {}) };
-    let accessChanged = false;
-    for (const it of changed) {
-      const values = rec(rec(it.settings).values);
-      const role = values.role;
-      if (!role) continue;
-      if (!isRole(role)) throw new Error(`Unknown role ${role}`);
-      const id = it.id;
-      if (typeof id !== "string" || !next.has(id)) throw new Error("Unknown account");
-      next.set(id, role);
-      if (role === "developer") access[id] = await assignableRepos(values.repos);
-      else delete access[id];
-      accessChanged = true;
-    }
-    if (![...next.values()].includes("owner")) throw new Error("At least one owner is required");
-    if (accessChanged) await store.setSetting("access", access);
-    for (const [id, role] of next) if (role !== users.find((u) => u.id === id)?.role && isRole(role)) await store.setRole(id, role);
+    await accessQueue(async () => {
+      const users = await store.users();
+      const next = new Map<string, Role | "" | undefined>(users.map((u) => [u.id, u.role]));
+      const changed = (v.rows ? arr(v.rows).map(rec).filter((r) => r.edited) : arr(v.list).map((it) => (typeof it === "string" ? { id: it } : rec(it)))).filter((it) => !String(it.id).startsWith("invite:"));
+      if (v.list) for (const u of users) if (!changed.some((it) => it.id === u.id)) throw new Error("Removing accounts is not supported yet; change the role instead");
+      const access = { ...((await store.getSetting("access")) || {}) };
+      let accessChanged = false;
+      for (const it of changed) {
+        const values = rec(rec(it.settings).values);
+        const role = values.role;
+        if (!role) continue;
+        if (!isRole(role)) throw new Error(`Unknown role ${role}`);
+        const id = it.id;
+        if (typeof id !== "string" || !next.has(id)) throw new Error("Unknown account");
+        next.set(id, role);
+        if (role === "developer") access[id] = await assignableRepos(values.repos);
+        else delete access[id];
+        accessChanged = true;
+      }
+      if (![...next.values()].includes("owner")) throw new Error("At least one owner is required");
+      if (accessChanged) await store.setSetting("access", access);
+      for (const [id, role] of next) if (role !== users.find((u) => u.id === id)?.role && isRole(role)) await store.setRole(id, role);
+    });
   },
   async invite(v) {
     const login = String(v.login || "").trim().toLowerCase();
@@ -1066,16 +1068,21 @@ const accountsPage: SettingsPage & { invite(v: Body): Promise<void> } = {
     if ((spec.pb === "microsoft" || spec.pb === SSO_PB) && !email) throw new Error(`${spec.label} invites match by email address`);
     if (email && !["github", "microsoft", SSO_PB].includes(spec.pb)) throw new Error(`${spec.label} invites match by username`);
     if (spec.pb === SSO_PB && !emailDomainAllowed(login, (await store.getSetting("sso"))?.domains)) throw new Error("SSO invites need an email in an allowed domain (Admin / Auth providers)");
-    const invites = ((await store.getSetting("invites")) || []).filter((i) => !(i.pb === spec.pb && i.login === login));
-    invites.push({ id: randomBytes(8).toString("hex"), provider, pb: spec.pb, login, role, repos: role === "developer" ? await assignableRepos(v.repos) : [], at: new Date().toISOString() });
-    await store.setSetting("invites", invites);
+    const repoList = role === "developer" ? await assignableRepos(v.repos) : [];
+    await accessQueue(async () => {
+      const invites = ((await store.getSetting("invites")) || []).filter((i) => !(i.pb === spec.pb && i.login === login));
+      invites.push({ id: randomBytes(8).toString("hex"), provider, pb: spec.pb, login, role, repos: repoList, at: new Date().toISOString() });
+      await store.setSetting("invites", invites);
+    });
   },
   actions: {
     async uninvite(body) {
       const id = String(body?.item || "").replace(/^invite:/, "");
-      const invites = (await store.getSetting("invites")) || [];
-      if (!invites.some((i) => i.id === id)) throw new Error("Unknown invite");
-      await store.setSetting("invites", invites.filter((i) => i.id !== id));
+      await accessQueue(async () => {
+        const invites = (await store.getSetting("invites")) || [];
+        if (!invites.some((i) => i.id === id)) throw new Error("Unknown invite");
+        await store.setSetting("invites", invites.filter((i) => i.id !== id));
+      });
       return { message: "Invite removed." };
     },
   },
