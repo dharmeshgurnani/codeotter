@@ -134,6 +134,17 @@ test("git server adapters", async (ctx) => {
       assert.equal(hooks.length, 0);
       assert.equal(sent.at(-1)?.url, `${API}/hooks/%7B0b0e0c0a-0000-4000-8000-000000000001%7D`);
       ctx.diagnostic("Bitbucket Cloud: repository webhook added once with its secret, removed by uuid");
+
+      const bbSince = "2026-11-01T00:00:00.000Z";
+      reset([
+        ["GET", `${API}/pullrequests?q=`, (u) => (u.includes("page=2")
+          ? { values: [{ id: 51 }] }
+          : { values: Array.from({ length: 50 }, (_, i) => ({ id: i + 1 })), next: `${API}/pullrequests?q=x&page=2` })],
+        ["GET", /\/pullrequests\/\d+\/comments\?/, (u) => (u.includes("/pullrequests/51/") ? { values: [{ id: 700, content: { raw: "/review" }, created_on: "2026-11-01T00:01:00Z", user: { nickname: "lead" } }] } : { values: [] })],
+      ]);
+      const bbAll = await bb.commentsSince("bitbucket~team/app", bbSince);
+      assert.deepEqual(bbAll.map((c) => [c.id, c.prNumber, c.body]), [[700, 51, "/review"]], "a comment on the 51st updated PR is read");
+      ctx.diagnostic("Bitbucket Cloud: the command poll reads every PR updated since the last poll");
     }
 
     {
@@ -210,8 +221,32 @@ test("git server adapters", async (ctx) => {
       const reply = dc.route!("pr:comment:added", { pullRequest: { id: 9 }, comment: { id: 1 }, commentParentId: 3 });
       assert.deepEqual([reply?.comment?.id, reply?.inThread], [1, true], "a reply is a thread-reply candidate");
       ctx.diagnostic("Bitbucket Data Center: webhook added once, removed by id; comment events routed");
+
+      const since = "2026-11-01T00:00:00.000Z", t = Date.parse(since);
+      reset([
+        ["GET", `${API}/pull-requests?state=OPEN&order=NEWEST&limit=100&start=0`, () => ({ values: Array.from({ length: 100 }, (_, i) => ({ id: i + 1, updatedDate: t - 1000 })), isLastPage: false, nextPageStart: 100 })],
+        ["GET", `${API}/pull-requests?state=OPEN&order=NEWEST&limit=100&start=100`, () => ({ values: [{ id: 205, updatedDate: t + 60_000 }], isLastPage: true })],
+        ["GET", `${API}/pull-requests/205/activities`, () => ({ values: [{ action: "COMMENTED", comment: { id: 9001, text: "/review", author: { slug: "lead" }, createdDate: t + 60_000 } }], isLastPage: true })],
+      ]);
+      const dcSince = await dc.commentsSince("bitbucketdc~PROJ/app", since);
+      assert.deepEqual(dcSince.map((c) => [c.id, c.prNumber, c.body]), [[9001, 205, "/review"]], "an updated PR past the first page of open PRs is read");
+      assert.ok(!sent.some((s) => /pull-requests\/\d+\/activities/.test(s.url) && !s.url.includes("/205/")), "PRs not updated since the poll are skipped");
+      ctx.diagnostic("Bitbucket Data Center: the command poll pages every open PR and reads the updated ones");
     }
 
+    {
+      const gl = makeForge("gitlab", { kind: "gitlab", label: "GitLab", url: "https://gl.example", token: "t" });
+      const P = "https://gl.example/api/v4/projects/grp%2Fshop";
+      reset([
+        ["GET", `${P}/merge_requests?state=opened`, (u) => (u.endsWith("&page=1")
+          ? Array.from({ length: 100 }, (_, i) => ({ iid: i + 1 }))
+          : [{ iid: 140 }])],
+        ["GET", /\/merge_requests\/\d+\/notes\?/, (u) => (u.includes("/merge_requests/140/") ? [{ id: 9, body: "/review", created_at: "2026-11-01T00:01:00Z", author: { id: 4, username: "lead" } }] : [])],
+      ]);
+      const glAll = await gl.commentsSince("gitlab~grp/shop", "2026-11-01T00:00:00.000Z");
+      assert.deepEqual(glAll.map((c) => [c.id, c.prNumber, c.body]), [[9, 140, "/review"]], "a note on the 101st updated MR is read");
+      ctx.diagnostic("GitLab: the command poll reads every MR updated since the last poll");
+    }
     {
       const f: ForgeConfig = { kind: "azure", label: "Azure DevOps", fixed: true, url: "https://dev.azure.com", token: "pat", orgs: ["contoso"] };
       const az = makeForge("azure", f);
@@ -272,6 +307,18 @@ test("git server adapters", async (ctx) => {
       const wi = await az.issue("azure~contoso/Web Shop/api", 7);
       assert.deepEqual([wi?.title, wi?.body, wi?.state, wi?.labels, wi?.url], ["Tax", "Rate is wrong", "Active", ["billing", "urgent"], "https://dev.azure.com/contoso/Web%20Shop/_workitems/edit/7"]);
       ctx.diagnostic("Azure DevOps: PR status on the iteration, ranged inline threads, thread ids, 4000-char limit, work items");
+
+      const since = "2026-11-01T00:00:00.000Z";
+      reset([
+        ["GET", `${G}/pullrequests?searchCriteria.status=active`, (u) => (u.includes("$skip=0")
+          ? { value: Array.from({ length: 100 }, (_, i) => ({ pullRequestId: i + 1, status: "active" })) }
+          : { value: [{ pullRequestId: 131, status: "active" }] })],
+        ["GET", /\/pullRequests\/\d+\/threads\?/, (u) => (u.includes("/pullRequests/131/threads") ? { value: [{ id: 80, comments: [{ id: 1, content: "/review", publishedDate: "2026-11-01T00:01:00Z", author: { uniqueName: "lead@contoso.com" } }] }] } : { value: [] })],
+      ]);
+      const azSince = await az.commentsSince("azure~contoso/Web Shop/api", since);
+      assert.deepEqual(azSince.map((c) => [c.id, c.prNumber, c.body]), [["80:1", 131, "/review"]], "a comment on the 101st active PR is read");
+      assert.deepEqual(sent.filter((x) => x.url.includes("searchCriteria.status=active")).map((x) => /\$skip=(\d+)/.exec(x.url)?.[1]), ["0", "100"], "active PRs paged to the short page");
+      ctx.diagnostic("Azure DevOps: the command poll reads every active PR the PR list shows");
 
       reset([["GET", "https://dev.azure.com/contoso/_apis/projects/Web%20Shop?", () => ({ visibility: "public" })]]);
       assert.equal(await az.trusted("azure~contoso/Web Shop/api", {} as ForgeComment), false, "public projects take commands from nobody");
