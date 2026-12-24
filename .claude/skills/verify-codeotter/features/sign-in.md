@@ -15,6 +15,14 @@ An owner turns on a sign-in provider. The first account to sign in becomes the o
 - Sidebar: `System`, then `Auth providers`, to turn a provider on.
 - Sidebar: `Sign in` at the bottom, or `/login`, to sign in.
 
+## Where it lives
+
+- `web/src/login-page.tsx`: the sign-in page.
+- `core/routes/auth.http.ts`: OAuth2 sign-in through PocketBase and the session.
+- `core/access.ts`: roles, `admit()` and invites, bootstrap and recovery.
+- `core/settings-pages.ts`: the `oauth` page (Auth providers).
+- `core/pb_migrations/`: the `users` collection.
+
 ## Driving it with control
 
 Preconditions:

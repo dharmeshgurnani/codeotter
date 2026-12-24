@@ -16,6 +16,15 @@ A developer reviews a change that is not a pull request yet. The `codeotter` com
 - Run `codeotter ci --diff <file>` in a pipeline.
 - Call the `codeotter_review_diff` tool on `/mcp`.
 
+## Where it lives
+
+- `tui/codeotter.ts`: the `codeotter review` and `codeotter ci` commands.
+- `tui/review-output.ts`: the scorecard and JSON output.
+- `core/routes/mcp.http.ts`: the `/mcp` endpoint.
+- `core/mcp.ts`: the MCP tools, `codeotter_review_diff` among them.
+- `core/review.ts`: the review both entry points run.
+- `core/diff-parse.ts`: the diff parser.
+
 ## Driving it with control
 
 Preconditions:

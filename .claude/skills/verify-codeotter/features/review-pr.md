@@ -16,6 +16,16 @@ Home lists the open pull requests of the active organization. Choosing one revie
 - Open `/review?pr=<pull request address>`.
 - Push to the pull request or comment on it: the webhook queues a review.
 
+## Where it lives
+
+- `web/src/home-page.tsx`: the open and reviewed pull request lists.
+- `web/src/review-page.tsx`: the review page.
+- `core/routes/reviews.http.ts`: starting, streaming and listing reviews.
+- `core/review.ts`: one review from fetch to stored result.
+- `core/engines.ts`: prompts, scoring and `judge()`.
+- `core/comments.ts`: the comments posted to the git server.
+- `core/queue.ts`: `enqueuePr()`, the one queue for pull request work.
+
 ## Driving it with control
 
 Preconditions:

@@ -15,6 +15,14 @@ A new CodeOtter sends every page to a three-step wizard: connect a git server, c
 - Open any page of an instance that has not been set up.
 - Open `/onboarding`.
 
+## Where it lives
+
+- `web/src/onboarding-page.tsx`: the three-step wizard.
+- `core/routes/onboarding.http.ts`: status, provider test, repository listing and adding.
+- `web/src/App.tsx`: the redirect to `/onboarding` while the instance is not set up.
+- `core/forges.forge.ts`: listing repositories and registering the webhook on a non-GitHub server.
+- `core/settings-pages.ts`: the model and git provider values the wizard saves.
+
 ## Driving it with control
 
 Preconditions:
