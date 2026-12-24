@@ -1,7 +1,7 @@
 // CodeOtter's own oxlint rules: AGENTS.md rules that a check can enforce.
 type Loc = { start: { line: number }; end: { line: number } };
 type Comment = { type: "Line" | "Block" | "Shebang"; value: string; loc: Loc };
-type Node = { type: string; value?: unknown; loc?: Loc; superClass?: Node | null; quasis?: { value: { cooked: string | null } }[]; regex?: { pattern: string }; name?: string; callee?: Node; object?: Node; property?: Node; arguments?: Node[]; properties?: Node[]; key?: Node; test?: Node | null; left?: Node; right?: Node; operator?: string };
+type Node = { type: string; value?: unknown; loc?: Loc; superClass?: Node | null; quasis?: { value: { cooked: string | null } }[]; regex?: { pattern: string }; name?: string; callee?: Node; object?: Node; property?: Node; arguments?: Node[]; properties?: Node[]; key?: Node; test?: Node | null; left?: Node; right?: Node; operator?: string; id?: Node; init?: Node | null; expression?: Node; parent?: Node | null };
 type Context = { filename: string; sourceCode: { text: string; getAllComments: () => Comment[] }; report: (r: { node?: Node; loc?: Loc; message: string }) => void };
 
 const FORGE_PATH = /\/api\/v\d+\/|\/rest\/(\$\{\}|api\/latest\/|build-status\/|search\/)|_apis\/|api\.bitbucket\.org\/2\.0/;
@@ -15,6 +15,8 @@ const DIFF_MESSAGE = "A hunk line can start with --- or +++ too (a removed SQL c
 const REDIRECT_MESSAGE = "fetch follows redirects by default and carries the key to the next host. Fix: pass redirect: \"error\" in an object literal, or in core/ use guardedFetch, which refuses redirects. \"follow\" is only for a download without credentials. See AGENTS.md (Never send credentials to a PR-supplied host or follow API redirects).";
 
 const PAGE_MESSAGE = "A fixed page limit drops the rest of the list without an error. Fix: read until the server has no more pages (pbAll in core/store.net.ts, or stop on a short page); if a limit is needed, throw when it is reached. See AGENTS.md (No silent page limit).";
+
+const UNREF_MESSAGE = "An unref'd time limit lets Node exit, or a test end, before the limit fires, and the promise never settles. Fix: delete the unref and clearTimeout when the work settles. See AGENTS.md (Time limits stay referenced).";
 
 const calls = (node: Node, name: string) => node.callee?.type === "MemberExpression" && node.callee.property?.name === name;
 
@@ -109,4 +111,26 @@ const pageCap = {
   },
 };
 
-export default { meta: { name: "codeotter" }, rules: { "forge-paths": forgePaths, "no-comments": noComments, "no-classes": noClasses, "no-loading-text": noLoadingText, "diff-headers": diffHeaders, "fetch-redirect": fetchRedirect, "page-cap": pageCap } };
+const inPromiseExecutor = (node: Node): boolean => {
+  for (let n: Node | null | undefined = node; n; n = n.parent) {
+    if (/Function/.test(n.type) && n.parent?.type === "NewExpression" && n.parent.callee?.name === "Promise") return true;
+  }
+  return false;
+};
+const isSetTimeout = (node?: Node | null) => node?.type === "CallExpression" && node.callee?.name === "setTimeout";
+const noUnrefDeadline = {
+  meta: { type: "problem" },
+  create(context: Context) {
+    const timers = new Set<string>();
+    return {
+      VariableDeclarator(node: Node) { if (node.id?.name && isSetTimeout(node.init) && inPromiseExecutor(node)) timers.add(node.id.name); },
+      CallExpression(node: Node) {
+        if (!calls(node, "unref") || !inPromiseExecutor(node)) return;
+        const target = node.callee?.object;
+        if (isSetTimeout(target) || (target?.name && timers.has(target.name))) context.report({ node, message: UNREF_MESSAGE });
+      },
+    };
+  },
+};
+
+export default { meta: { name: "codeotter" }, rules: { "forge-paths": forgePaths, "no-comments": noComments, "no-classes": noClasses, "no-loading-text": noLoadingText, "diff-headers": diffHeaders, "fetch-redirect": fetchRedirect, "page-cap": pageCap, "no-unref-deadline": noUnrefDeadline } };

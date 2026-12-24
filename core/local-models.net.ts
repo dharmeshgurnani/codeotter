@@ -129,7 +129,6 @@ export async function ensureRuntime(name: string): Promise<string> {
         let log = "";
         let timedOut = false;
         const timer = setTimeout(() => { timedOut = true; try { p.kill("SIGKILL"); } catch {} }, 1800000);
-        timer.unref?.();
         p.stdout.on("data", (d) => { log = (log + d).slice(-2000); });
         p.stderr.on("data", (d) => { log = (log + d).slice(-2000); });
         p.on("error", (e) => { clearTimeout(timer); reject(e); });
