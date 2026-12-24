@@ -51,7 +51,7 @@ Every language model takes this path, hosted or local. A run stops after 24 step
 The app labels this engine **System One**. It is a small model that answers fixed questions instead of writing text. It evaluates structured rubrics and merge-policy criteria in one fast pass (`POST /v1/systemone`):
 
 - **6 calibrated scores (0–100)**: `Quality`, `Blast Radius`, `Correctness Risk`, `Test Coverage`, `Readability` and `PR Hygiene`.
-- **9 pre-merge gates**: `Title`, `Description`, `Security` (injection, auth bypass, secrets, SSRF, XSS), `Complexity`, `Tests`, `Documentation`, `Scope`, `Repository guidelines` ([`AGENTS.md` / `CLAUDE.md`](/docs/repository-guidelines)) and `Issue requirements` (the diff checked against the linked issue's acceptance criteria).
+- **9 pre-merge gates**: `Title`, `Description`, `Security` (injection, auth bypass, secrets, SSRF, XSS), `Complexity`, `Tests`, `Documentation`, `Scope`, `Repository guidelines` ([`AGENTS.md` / `CLAUDE.md`](/docs/repository-guidelines)) and `Issue requirements` (the diff checked against the linked issue's acceptance criteria). `Repository guidelines` runs when the repository has a guide and `Issue requirements` when the pull request links an issue; a [local decision model](/docs/local-gguf-sidecar) skips both and answers the other seven.
 
 <Callout type="warn" title="Scores come from a model or not at all">
   A decision model that fails to start, errors or skips a question fails the review, with the model's error on the
