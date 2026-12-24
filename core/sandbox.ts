@@ -202,10 +202,11 @@ async function loadOwner(): Promise<string> {
   await store.setSetting("sandboxOwner", id);
   return id;
 }
-/** The server and the CLI can share one data directory, so each labels its own containers. */
+const unsavedOwner = randomBytes(8).toString("hex");
+/** The server and the CLI can share one data directory, so each labels its own containers; without the store, this process's own id. */
 async function sandboxOwner(): Promise<string> {
-  ownerId ||= loadOwner().catch((e) => { ownerId = null; throw e; });
-  return `${await ownerId}${IS_SERVER ? "" : "-cli"}`;
+  const id = await (ownerId ||= loadOwner().catch((e) => { ownerId = null; throw e; })).catch(() => unsavedOwner);
+  return `${id}${IS_SERVER ? "" : "-cli"}`;
 }
 
 const RM_PAUSE_MS = 1000;

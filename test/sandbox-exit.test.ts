@@ -61,6 +61,16 @@ test("sandbox containers are removed on every exit path", async (ctx) => {
   };
 
   try {
+    const { getSetting } = store;
+    store.getSetting = (async () => { throw new Error("PocketBase auth 400"); }) as typeof getSetting;
+    const unsaved = await start();
+    store.getSetting = getSetting;
+    assert.match(of("run")[0].args.find((a) => a.startsWith("codeotter.owner=")) || "", /^codeotter\.owner=[0-9a-f]{16}-cli$/);
+    unsaved.ac.abort();
+    await unsaved.done;
+    assert.equal(await store.getSetting("sandboxOwner"), null, "nothing saved while the store fails");
+    ctx.diagnostic("store unreadable: the run still starts, labelled with this process's own id");
+
     holdRemovals = true;
     const cancelled = await start();
     cancelled.ac.abort();
