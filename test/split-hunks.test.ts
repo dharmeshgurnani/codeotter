@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
-import { splitHunks } from "../core/diff.ts";
+
+Object.assign(process.env, { CODEOTTER_HOME: mkdtempSync(join(tmpdir(), "codeotter-split-hunks-")), CODEOTTER_UPDATE_CHECK: "0", PB_URL: "" });
+const { splitHunks } = await import("../core/diff.ts");
 
 test("splitHunks keeps '--- ' and '++ ' content lines inside hunks", () => {
   const diff = [

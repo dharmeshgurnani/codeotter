@@ -135,7 +135,7 @@ test("related repositories on Forgejo and Gitea: cached clones and git grep", { 
     assert.ok(!existsSync(join(work, "boom")));
     assert.deepEqual(at(await impact(["gitea~acme/web"], ["--open-files-in-pager=boom"])), ["opts.ts:1"], "a symbol is never an option");
     const src = { url: `${gitea.origin}/acme/web.git`, header: "token gitea-secret-token", ref: "HEAD" };
-    const service = { key: `gitea:${gitea.origin}`, label: "Gitea" };
+    const service = { key: `gitea:${gitea.origin}` as const, label: "Gitea" };
     assert.deepEqual(await clones.searchClone(src, service, "totalPrice\nmin", 5), [], "a newline is not a second pattern");
     assert.deepEqual(await clones.searchClone(src, service, "total.rice", 5), [], "fixed string");
     for (const url of ["file:///etc/repo.git", "ssh://h/x.git", "https://user:pw@h/x.git", "--upload-pack=x"]) await assert.rejects(clones.searchClone({ ...src, url }, service, "x", 5), /Refusing a clone URL/);

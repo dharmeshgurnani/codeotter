@@ -8,6 +8,7 @@ import { PROVIDERS, S1_PROVIDERS } from "./providers.ts";
 import { ensureSidecar } from "./local-models.net.ts";
 import { refusesTemperature } from "./sampling.ts";
 import { guardedFetch } from "./outbound.net.ts";
+import type { OutboundKey } from "./outbound.net.ts";
 import type { LlmConfig, S1Answers, S1Config, S1Questions, S1State } from "./models.ts";
 
 const headersFor = (apiKey: string): Record<string, string | null> => ({ "user-agent": "codeotter", ...(apiKey ? {} : { authorization: null }) });
@@ -81,7 +82,7 @@ const withSignatures = (messages: unknown[], seen: Signatures): unknown[] => !se
     : m);
 
 interface Wire { fetch: typeof globalThis.fetch; failure: () => unknown }
-function wire(key: string, label: string, errorLabel: string, base: string, provider: string, timeoutMs: number, convert: (res: Response) => Promise<Response>, retryBody: (status: number, reply: string, body: string) => string = () => ""): Wire {
+function wire(key: OutboundKey, label: string, errorLabel: string, base: string, provider: string, timeoutMs: number, convert: (res: Response) => Promise<Response>, retryBody: (status: number, reply: string, body: string) => string = () => ""): Wire {
   let failure: unknown;
   const timeout = AbortSignal.timeout(timeoutMs);
   return {

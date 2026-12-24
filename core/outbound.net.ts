@@ -1,4 +1,7 @@
 // Rate limits and circuit breaker for outbound calls.
+import type { ForgeKind } from "./forges.forge.ts";
+
+export type OutboundKey = "github" | "hf" | `${ForgeKind}:${string}` | `llm:${string}` | `s1:${string}` | `tracker:${string}` | `sso:${string}`;
 export interface Limit {
   minGapMs: number;
   failures: number;
@@ -20,7 +23,7 @@ interface State {
 }
 let states = new Map<string, State>();
 
-export function setLimit(key: string, limit: Partial<Limit> | null): void {
+export function setLimit(key: OutboundKey | ForgeKind | "llm" | "s1" | "tracker" | "sso", limit: Partial<Limit> | null): void {
   if (limit) LIMITS[key] = limit;
   else delete LIMITS[key];
 }
@@ -40,7 +43,7 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const cancelled = (e: unknown): Outcome => (e instanceof Error && e.name === "AbortError" ? "none" : "fail");
 
 /** Runs `call` under the limits and circuit breaker of `key`. */
-export async function guarded<T>(key: string, label: string, call: () => Promise<T>, judge: (v: T) => Outcome = () => "ok", judgeError: (e: unknown) => Outcome = cancelled): Promise<T> {
+export async function guarded<T>(key: OutboundKey, label: string, call: () => Promise<T>, judge: (v: T) => Outcome = () => "ok", judgeError: (e: unknown) => Outcome = cancelled): Promise<T> {
   const lim = limitFor(key);
   const s = stateOf(key);
   const now = Date.now();
@@ -101,6 +104,6 @@ export function judgeResponse(res: Response): Outcome {
   return res.status >= 500 || res.status === 429 ? "fail" : "ok";
 }
 
-export function guardedFetch(key: string, label: string, url: string | URL, init?: RequestInit): Promise<Response> {
+export function guardedFetch(key: OutboundKey, label: string, url: string | URL, init?: RequestInit): Promise<Response> {
   return guarded(key, label, () => fetch(url, init), judgeResponse);
 }

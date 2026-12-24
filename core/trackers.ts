@@ -1,6 +1,7 @@
 // Jira, Linear and GitHub Projects tickets as linked issues.
 import { store } from "./store.net.ts";
 import { guardedFetch } from "./outbound.net.ts";
+import type { OutboundKey } from "./outbound.net.ts";
 import { ghAsync } from "./git.ts";
 import { OWNER_RE, REPO_RE } from "./config.ts";
 import type { LinkedIssue } from "./context.ts";
@@ -107,7 +108,7 @@ export function adfToText(node: unknown): string {
   return walk(node, 0).replace(/\n{3,}/g, "\n\n").trim();
 }
 
-async function call(url: string, init: RequestInit, key = `tracker:${new URL(url).host}`, label = new URL(url).host): Promise<unknown> {
+async function call(url: string, init: RequestInit, key: OutboundKey = `tracker:${new URL(url).host}`, label = new URL(url).host): Promise<unknown> {
   const res = await guardedFetch(key, label, url, { ...init, redirect: "manual", signal: AbortSignal.timeout(TIMEOUT_MS) });
   if (res.status >= 300 && res.status < 400) throw new Error(`${new URL(url).host} answered with a redirect; set the address it redirects to`);
   const text = await res.text();

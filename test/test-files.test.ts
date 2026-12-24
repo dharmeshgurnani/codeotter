@@ -1,8 +1,13 @@
 import assert from "node:assert";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { isTestFile } from "../core/test-files.ts";
-import { blastRadius } from "../core/diff.ts";
-import { computeBlastRadius } from "../tui/codeotter.ts";
+
+Object.assign(process.env, { CODEOTTER_HOME: mkdtempSync(join(tmpdir(), "codeotter-test-files-")), CODEOTTER_UPDATE_CHECK: "0", PB_URL: "" });
+const { blastRadius } = await import("../core/diff.ts");
+const { computeBlastRadius } = await import("../tui/codeotter.ts");
 
 const shouldBeTests = [
     "test/util.test.ts",

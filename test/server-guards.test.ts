@@ -6,9 +6,11 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { serverBlocks } from "./helpers/server-blocks.ts";
 import { makeForge, type ForgeConfig } from "../core/forges.forge.ts";
-import { PROVIDERS } from "../core/providers.ts";
 import type { LlmConfig } from "../core/models.ts";
 import { anthropicStream, openAiStream } from "./helpers/llm-stream.ts";
+
+Object.assign(process.env, { CODEOTTER_HOME: mkdtempSync(join(tmpdir(), "codeotter-server-guards-")), CODEOTTER_UPDATE_CHECK: "0", PB_URL: "" });
+const { PROVIDERS } = await import("../core/providers.ts");
 
 type PrRef = { repo: string; number: number; selfHosted: boolean };
 type RepoIds = { OWNER_RE: RegExp; REPO_RE: RegExp; parsePrUrl: (value: unknown) => PrRef | null; validPrUrl: (value: string) => boolean; cleanRepo: (value: string, org?: string) => string; prUrlFor: (repo: string, n: number) => string };

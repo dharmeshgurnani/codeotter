@@ -75,14 +75,9 @@ const optStringArray = (v: unknown, name: string, maxItems = 200): string[] | un
   return v;
 };
 
-class RpcParamError extends Error {
-  readonly code: number;
-  constructor(code: number, message: string) {
-    super(message);
-    this.code = code;
-  }
-}
-const invalidParams = (msg: string) => new RpcParamError(-32602, msg);
+type RpcParamError = Error & { rpcCode: number };
+const isRpcParamError = (e: unknown): e is RpcParamError => e instanceof Error && typeof (e as Partial<RpcParamError>).rpcCode === "number";
+const invalidParams = (msg: string): RpcParamError => Object.assign(new Error(msg), { rpcCode: -32602 });
 
 const okText = (data: unknown) => ({
   content: [{ type: "text", text: typeof data === "string" ? data : JSON.stringify(data, null, 2) }],
@@ -590,8 +585,8 @@ export async function handleMcpMessage(raw: unknown, ctx: McpContext): Promise<J
 
     return { jsonrpc: "2.0", id, error: { code: -32601, message: `Method not found: ${method}` } };
   } catch (err) {
-    if (err instanceof RpcParamError) {
-      return { jsonrpc: "2.0", id, error: { code: err.code, message: err.message } };
+    if (isRpcParamError(err)) {
+      return { jsonrpc: "2.0", id, error: { code: err.rpcCode, message: err.message } };
     }
     return { jsonrpc: "2.0", id, error: { code: -32603, message: err instanceof Error ? err.message : String(err) } };
   }
