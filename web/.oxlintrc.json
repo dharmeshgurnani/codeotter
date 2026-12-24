@@ -8,7 +8,8 @@
     "typescript/ban-ts-comment": "error",
     "react/forbid-elements": ["error", { "forbid": [{ "element": "table", "message": "One table. Fix: render it through DataTable from web/src/components/data-table.tsx. See AGENTS.md (One table)." }] }],
     "codeotter/no-comments": "error",
-    "codeotter/no-loading-text": "error"
+    "codeotter/no-loading-text": "error",
+    "codeotter/no-swallowed-load": "error"
   },
   "overrides": [
     { "files": ["src/components/data-table.tsx", "src/components/markdown.tsx"], "rules": { "react/forbid-elements": "off" } }

@@ -1,7 +1,7 @@
 // CodeOtter's own oxlint rules: AGENTS.md rules that a check can enforce.
 type Loc = { start: { line: number }; end: { line: number } };
 type Comment = { type: "Line" | "Block" | "Shebang"; value: string; loc: Loc };
-type Node = { type: string; value?: unknown; loc?: Loc; superClass?: Node | null; quasis?: { value: { cooked: string | null } }[]; regex?: { pattern: string }; name?: string; callee?: Node; object?: Node; property?: Node; arguments?: Node[]; properties?: Node[]; key?: Node; test?: Node | null; left?: Node; right?: Node; operator?: string; id?: Node; init?: Node | null; expression?: Node; parent?: Node | null };
+type Node = { type: string; value?: unknown; loc?: Loc; superClass?: Node | null; quasis?: { value: { cooked: string | null } }[]; regex?: { pattern: string }; name?: string; callee?: Node; object?: Node; property?: Node; arguments?: Node[]; properties?: Node[]; key?: Node; test?: Node | null; left?: Node; right?: Node; operator?: string; id?: Node; init?: Node | null; expression?: Node; parent?: Node | null; body?: Node | Node[] | null };
 type Context = { filename: string; sourceCode: { text: string; getAllComments: () => Comment[] }; report: (r: { node?: Node; loc?: Loc; message: string }) => void };
 
 const FORGE_PATH = /\/api\/v\d+\/|\/rest\/(\$\{\}|api\/latest\/|build-status\/|search\/)|_apis\/|api\.bitbucket\.org\/2\.0/;
@@ -21,6 +21,8 @@ const UNREF_MESSAGE = "An unref'd time limit lets Node exit, or a test end, befo
 const STRIP_MESSAGE = "This leaves an unterminated <script or <!-- in the text. Fix: also match the end of the text: /<!--[\\s\\S]*?(-->|$)/g for comments, /<[^>]*(>|$)/g for tags. See AGENTS.md (Escape and strip with a complete pattern).";
 
 const ESCAPE_MESSAGE = "A hand-written escape misses characters, usually the backslash. Fix: escapeRegExp(text) from core/regexp.ts. See AGENTS.md (Escape and strip with a complete pattern).";
+
+const SWALLOW_MESSAGE = "The page stays empty and nobody learns why. Fix: show the error (setError, toast.error) in the catch. Allowed only in a setInterval poll, which tries again, and inside a catch block, where an error is already on screen. See AGENTS.md (Failed loads are shown).";
 
 const calls = (node: Node, name: string) => node.callee?.type === "MemberExpression" && node.callee.property?.name === name;
 
@@ -162,4 +164,22 @@ const htmlStrip = {
   },
 };
 
-export default { meta: { name: "codeotter" }, rules: { "forge-paths": forgePaths, "no-comments": noComments, "no-classes": noClasses, "no-loading-text": noLoadingText, "diff-headers": diffHeaders, "fetch-redirect": fetchRedirect, "page-cap": pageCap, "no-unref-deadline": noUnrefDeadline, "regexp-escape": regexpEscape, "html-strip": htmlStrip } };
+const isEmptyFunction = (fn?: Node) => !!fn?.body && !Array.isArray(fn.body) && fn.body.type === "BlockStatement" && Array.isArray(fn.body.body) && !fn.body.body.length;
+const errorIsHandledElsewhere = (node: Node): boolean => {
+  for (let n: Node | null | undefined = node; n; n = n.parent) {
+    if (n.type === "CatchClause" || (n.type === "CallExpression" && n.callee?.name === "setInterval")) return true;
+  }
+  return false;
+};
+const noSwallowedLoad = {
+  meta: { type: "problem" },
+  create(context: Context) {
+    return {
+      CallExpression(node: Node) {
+        if (calls(node, "catch") && isEmptyFunction(node.arguments?.[0]) && !errorIsHandledElsewhere(node)) context.report({ node, message: SWALLOW_MESSAGE });
+      },
+    };
+  },
+};
+
+export default { meta: { name: "codeotter" }, rules: { "forge-paths": forgePaths, "no-comments": noComments, "no-classes": noClasses, "no-loading-text": noLoadingText, "diff-headers": diffHeaders, "fetch-redirect": fetchRedirect, "page-cap": pageCap, "no-unref-deadline": noUnrefDeadline, "regexp-escape": regexpEscape, "html-strip": htmlStrip, "no-swallowed-load": noSwallowedLoad } };

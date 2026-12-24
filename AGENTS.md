@@ -26,6 +26,7 @@ Rules for anyone (human or agent) changing this codebase. Keep them; they encode
 - **Settings is a collapsed sidebar group of links**, no landing page. Each link is a server-registered page.
 - **Cards keep their geometry** regardless of data: reserve the subtitle and button rows.
 - **Skeletons, not "Loading…"**: every page has a skeleton mirroring its real layout (`web/src/components/skeletons.tsx`).
+- **Failed loads are shown.** A `fetch` that fails puts its error on the page or in a toast; `.catch(() => {})` is only for a poll that tries again or a refresh after an error already shown.
 - **Every clickable thing shows a pointer**; disabled controls show not-allowed (global rule in `web/src/index.css`).
 
 ## Engineering rules
@@ -73,6 +74,7 @@ Each rule and what enforces it. A "review" rule that is broken twice gets a chec
 | Provider addresses and default models live only in `core/provider-defs.ts` | the CLI builds its list from `PROVIDER_DEFS`; `test/providers.test.ts` (no second copy, no unlisted model id) |
 | One Playwright package in `web/` | `test/agents-md-rules.test.ts` |
 | Workflows: least permissions, time limits, pinned actions, no stored token | `test/agents-md-rules.test.ts` |
+| Failed loads are shown | `pnpm lint` (`codeotter/no-swallowed-load` in `web/`) |
 | Outbound calls through `guardedFetch` with a known key | `pnpm lint` (bare `fetch`), `OutboundKey` type in `core/outbound.net.ts` |
 | No classes in `core/` | `pnpm lint` (`codeotter/no-classes`) |
 | No code comments | `pnpm lint` (`codeotter/no-comments`, root and `web/`) |
