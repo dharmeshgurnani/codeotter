@@ -39,6 +39,7 @@ Rules for anyone (human or agent) changing this codebase. Keep them; they encode
 - **No silent page limit.** A list is read to its last page (`pbAll` in `core/store.net.ts` for PocketBase), or the call throws when it reaches a limit. Never stop at page N and return what fits.
 - **Time limits stay referenced.** Never `unref()` the `setTimeout` that ends a promise: clear it when the work settles. `unref()` is for background intervals.
 - **Escape and strip with a complete pattern.** Text in a `RegExp` goes through `escapeRegExp` (`core/regexp.ts`). Removing HTML comments or tags also matches one that never closes: `(-->|$)`, `(>|$)`.
+- **Workflows start from nothing.** Every file in `.github/workflows/` sets top-level `permissions` without write access (a job asks for what it writes), `timeout-minutes` on each job, actions pinned to a full commit SHA, and `persist-credentials: false` on checkout.
 - **One Playwright.** `web/` depends on `@playwright/test` only, types included; a second direct `playwright` dependency drifts on the next bump.
 - **Storage** is PocketBase when `PB_URL` is set (Docker sets it), else JSON files. Schema lives in `core/pb_migrations/`.
 - **Tests never touch the live installation.** Every test that imports `core/` sets `CODEOTTER_HOME` to a temp dir first and stubs `fetch` or `child_process` where a network or `gh` call would happen.
@@ -71,6 +72,7 @@ Each rule and what enforces it. A "review" rule that is broken twice gets a chec
 | Escape and strip with a complete pattern | `pnpm lint` (`codeotter/regexp-escape`, `codeotter/html-strip`) |
 | Provider addresses and default models live only in `core/provider-defs.ts` | the CLI builds its list from `PROVIDER_DEFS`; `test/providers.test.ts` (no second copy, no unlisted model id) |
 | One Playwright package in `web/` | `test/agents-md-rules.test.ts` |
+| Workflows: least permissions, time limits, pinned actions, no stored token | `test/agents-md-rules.test.ts` |
 | Outbound calls through `guardedFetch` with a known key | `pnpm lint` (bare `fetch`), `OutboundKey` type in `core/outbound.net.ts` |
 | No classes in `core/` | `pnpm lint` (`codeotter/no-classes`) |
 | No code comments | `pnpm lint` (`codeotter/no-comments`, root and `web/`) |
