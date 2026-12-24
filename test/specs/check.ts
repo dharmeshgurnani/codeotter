@@ -1,16 +1,16 @@
-// Checks the TLA+ model of the review queue with TLC, on local Java or in Docker.
+// Checks the TLA+ models in this folder with TLC, on local Java or in Docker.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-
 const JAR_URL = "https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar";
 const JAR_SHA256 = "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88";
 const JAVA_IMAGE = "eclipse-temurin:21-jre-alpine@sha256:5d7689f47d670aca766b9503a70bccc2d73b4eb9221ae8f714ae958313c4ce70";
 const JAVA_ARGS = ["-Xmx512m", "-XX:+UseParallelGC", "-cp"];
 const TLC_OK = 0;
 const TLC_INVARIANT_VIOLATED = 12;
+const TLC_PROPERTY_VIOLATED = 13;
 
 const specs = import.meta.dirname;
 const cache = join(homedir(), ".cache", "codeotter");
@@ -31,9 +31,9 @@ async function ensureJar(): Promise<void> {
 
 const hasJava = spawnSync("java", ["-version"]).status === 0;
 
-function tlc(config: string): { status: number | null; output: string } {
+function tlc(module: string, config: string): { status: number | null; output: string } {
   const meta = mkdtempSync(join(tmpdir(), "codeotter-tlc-"));
-  const args = (dir: string, states: string) => ["tlc2.TLC", "-workers", "2", "-metadir", states, "-config", `${dir}/${config}`, `${dir}/ReviewQueue.tla`];
+  const args = (dir: string, states: string) => ["tlc2.TLC", "-workers", "2", "-metadir", states, "-config", `${dir}/${config}`, `${dir}/${module}.tla`];
   try {
     const r = hasJava
       ? spawnSync("java", [...JAVA_ARGS, jar, ...args(specs, meta)], { encoding: "utf8" })
@@ -45,8 +45,11 @@ function tlc(config: string): { status: number | null; output: string } {
   }
 }
 
-function expectStatus(config: string, status: number, text: string, label: string): void {
-  const r = tlc(config);
+const checked = new Set<string>();
+function expectStatus(module: string, variant: string, status: number, text: string, label: string): void {
+  const config = `${module}${variant}.cfg`;
+  checked.add(config);
+  const r = tlc(module, config);
   if (r.status !== status || !r.output.includes(text)) {
     console.error(r.output);
     throw new Error(`${config}: expected TLC exit ${status} with "${text}", got ${r.status}`);
@@ -54,7 +57,42 @@ function expectStatus(config: string, status: number, text: string, label: strin
   console.log(`✓ ${label} (${/(\d[\d,]*) distinct states found/.exec(r.output.split("\n").filter((l) => /distinct states found/.test(l)).at(-1) || "")?.[1] || "?"} states)`);
   if (process.argv.includes("--trace")) console.log(r.output);
 }
+const holds = (module: string, variant: string, label: string) => expectStatus(module, variant, TLC_OK, "No error has been found", label);
+const breaks = (module: string, variant: string, invariant: string, label: string) => expectStatus(module, variant, TLC_INVARIANT_VIOLATED, `Invariant ${invariant} is violated`, label);
+const neverSettles = (module: string, variant: string, label: string) => expectStatus(module, variant, TLC_PROPERTY_VIOLATED, "Temporal properties were violated", label);
 
 await ensureJar();
-expectStatus("ReviewQueue.cfg", TLC_OK, "No error has been found", "every commit the queue records was reviewed, and the newest commit is reviewed or out of tries");
-expectStatus("ReviewQueueBefore248.cfg", TLC_INVARIANT_VIOLATED, "Invariant HeadNotSkipped is violated", "the queue as it was before #248 is caught");
+
+holds("ReviewQueue", "", "every commit the queue records was reviewed, and the newest commit is reviewed or out of tries");
+breaks("ReviewQueue", "Before248", "HeadNotSkipped", "the queue as it was before #248 is caught");
+
+holds("WebhookDelivery", "", "only signed deliveries enqueue, a remembered id enqueues once, and only the queue reviews, after the answer");
+breaks("WebhookDelivery", "NoSignatureCheck", "UnsignedNeverEnqueued", "a skipped signature check is caught");
+breaks("WebhookDelivery", "LateRemember", "RepeatNotEnqueued", "an await between looking up and remembering a delivery id is caught");
+breaks("WebhookDelivery", "LateAnswer", "AnsweredBeforeReview", "an answer that waits for the routing is caught");
+breaks("WebhookDelivery", "InlineReview", "OnlyQueueReviews", "a review outside the queue is caught");
+breaks("WebhookDelivery", "FindingForgets", "RepeatNeverEnqueued", "known: a delivery id is forgotten after a restart or 5000 newer ids");
+breaks("WebhookDelivery", "FindingDropsRetry", "DroppedWasRouted", "known: a redelivery is dropped although routing the first one failed");
+
+holds("OutboundBreaker", "", "an open breaker admits nothing, one probe runs at a time and frees its slot, starts are spaced and pauses hold");
+holds("OutboundBreaker", "Reopens", "the same when an old call closes the breaker and it opens again while the probe still runs");
+breaks("OutboundBreaker", "LateOpen", "OpensAtLimit", "a breaker that opens one failure late is caught");
+breaks("OutboundBreaker", "NoFailFast", "OpenAdmitsNothing", "a call let through before the cool-down ends is caught");
+breaks("OutboundBreaker", "ManyProbes", "OneProbe", "a second probe is caught");
+breaks("OutboundBreaker", "StuckProbe", "ProbeSlotIsFreed", "a refused probe that keeps its slot is caught");
+breaks("OutboundBreaker", "ShorterPause", "PauseHolds", "a shorter pause that replaces a longer one is caught");
+breaks("OutboundBreaker", "NoSpacing", "SpacedStarts", "a pause that ignores reserved starts is caught");
+breaks("OutboundBreaker", "FindingSentWhileOpen", "NothingSentWhileOpen", "known: a call that was waiting when the breaker opened is still sent");
+breaks("OutboundBreaker", "FindingSentWhilePaused", "NothingSentWhilePaused", "known: a call that was waiting when a Retry-After came is still sent");
+
+holds("SandboxCleanup", "", "the container and temp tree of every run are removed after a time-out, a cancel or a clean exit, the tree last");
+neverSettles("SandboxCleanup", "NoRemoval", "a killed client without docker rm is caught");
+neverSettles("SandboxCleanup", "OneRemoval", "a single docker rm that races the container's creation is caught");
+breaks("SandboxCleanup", "TreeFirst", "TreeOutlivesContainer", "a tree removed before its container is caught");
+neverSettles("SandboxCleanup", "NoExitCleanup", "an exit without stopSandboxes() is caught");
+breaks("SandboxCleanup", "FindingCancelThenExit", "NoneRunsAfterExit", "known: an exit right after a cancel or time-out can leave the container running");
+breaks("SandboxCleanup", "FindingCreateDuringExit", "NoneLeftAfterExit", "known: an exit while Docker creates the container leaves it behind, not started");
+breaks("SandboxCleanup", "FindingStartDuringExit", "NoneRunsAfterExit", "known: a docker client that outlives CodeOtter can start the container during the exit");
+
+const unchecked = readdirSync(specs).filter((f) => f.endsWith(".cfg") && !checked.has(f));
+if (unchecked.length) throw new Error(`Not checked: ${unchecked.join(", ")}`);
