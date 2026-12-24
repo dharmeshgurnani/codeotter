@@ -43,7 +43,7 @@ test("GitHub App installation tokens", async (ctx) => {
     calls.push({ url, method: init.method || "GET", auth, redirect: init.redirect });
     assert.match(auth, /^Bearer [\w-]+\.[\w-]+\.[\w-]+$/, "app endpoints get the JWT");
     if (url === "https://api.github.com/repos/acme/shop/installation" || url === "https://api.github.com/repos/acme/api/installation") return Response.json({ id: 77 });
-    if (url === "https://api.github.com/repos/other/repo/installation") return new Response("{}", { status: 404 });
+    if (url === "https://api.github.com/repos/other/repo/installation" || url === "https://api.github.com/repos/acme/pat-only/installation") return new Response("{}", { status: 404 });
     if (url === "https://api.github.com/repos/broken/repo/installation") return new Response("{}", { status: 500 });
     if (url === "https://api.github.com/app/installations/77/access_tokens" && init.method === "POST") {
       tokenN++;
@@ -66,22 +66,27 @@ test("GitHub App installation tokens", async (ctx) => {
   assert.deepEqual(calls.map((c) => `${c.method} ${c.url}`), ["GET https://api.github.com/repos/acme/shop/installation", "POST https://api.github.com/app/installations/77/access_tokens"]);
   assert.ok(calls.every((c) => c.redirect === "error"), "redirects are not followed");
   assert.equal(await appInstallationToken("acme/shop"), "ghs_token1");
-  assert.equal(await appInstallationToken("acme/api"), "ghs_token1", "one installation per owner");
   assert.equal(calls.length, 2, "cached: no further requests");
-  ctx.diagnostic("token minted once per owner and reused");
+  assert.equal(await appInstallationToken("acme/pat-only"), "", "a repository outside a selected-repositories installation never borrows its owner's token");
+  assert.equal(calls.at(-1)?.url, "https://api.github.com/repos/acme/pat-only/installation");
+  assert.equal(await appInstallationToken("acme/api"), "ghs_token1", "another repository in the same installation shares its token");
+  assert.deepEqual(calls.slice(2).map((c) => `${c.method} ${c.url}`), ["GET https://api.github.com/repos/acme/pat-only/installation", "GET https://api.github.com/repos/acme/api/installation"], "the installation is looked up per repository, the token minted once per installation");
+  assert.equal(await appInstallationToken("ACME/API"), "ghs_token1");
+  assert.equal(calls.length, 4);
+  ctx.diagnostic("installation looked up once per repository, token minted once per installation");
 
   const start = Date.now();
   Date.now = () => start + 54 * 60_000;
   assert.equal(await appInstallationToken("acme/shop"), "ghs_token1", "54 minutes in: still valid");
   Date.now = () => start + 56 * 60_000;
   assert.equal(await appInstallationToken("acme/shop"), "ghs_token2", "within five minutes of expiry: renewed");
-  assert.deepEqual(calls.slice(2).map((c) => c.method), ["POST"], "renewal skips the installation lookup");
+  assert.deepEqual(calls.slice(4).map((c) => c.method), ["POST"], "renewal skips the installation lookup");
   Date.now = realNow;
   ctx.diagnostic("token renewed five minutes before it expires");
 
   const before = calls.length;
   assert.equal(await appInstallationToken("other/repo"), "", "not installed: the operator posts");
-  assert.equal(await appInstallationToken("other/repo"), "");
+  assert.equal(await appInstallationToken("Other/Repo"), "", "a miss is remembered case-insensitively");
   assert.equal(calls.length, before + 1, "a miss is remembered");
   await assert.rejects(appInstallationToken("broken/repo"), /installation lookup answered 500/);
   ctx.diagnostic("not installed or failing: falls back (ghAsApp catches the error)");
@@ -119,14 +124,14 @@ test("GitHub App installation tokens", async (ctx) => {
   assert.equal(await appInstallationToken("acme"), "ghs_inst1", "owner matched case-insensitively");
   assert.equal(await appInstallationToken("ACME"), "ghs_inst1");
   assert.equal(listed.length, 2, "second call is served from the cache");
-  assert.equal(await appInstallationToken("acme/web"), "ghs_inst1", "a repository write reuses the owner's installation and token");
-  assert.equal(listed.length, 2);
+  assert.equal(await appInstallationToken("acme/web"), "", "an owner's installation is not assumed to cover each of its repositories");
+  assert.deepEqual(listed.slice(2), ["GET https://api.github.com/repos/acme/web/installation"]);
   assert.equal(await appInstallationToken("other"), "ghs_inst2");
   assert.equal(await appInstallationToken("stranger"), "", "an owner without an installation gets nothing");
   assert.equal(await appInstallationToken(""), "", "no owner and several installations: never guess");
   installs = [{ id: 9, account: { login: "solo" } }];
   assert.equal(await appInstallationToken(""), "ghs_inst9", "no owner and one installation: that one");
-  ctx.diagnostic("installation tokens per owner, cached, and never guessed between installations");
+  ctx.diagnostic("owner installation tokens cached, and never guessed between installations or repositories");
 
   const listedBefore = listed.length;
   forgetGithubRepos();
