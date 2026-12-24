@@ -47,6 +47,7 @@ assert.equal(formatWalkthrough([
 ]), '├─ src/\n│  ├─ ui/\n│  │  └─ app.ts\n│  │       Render the view.\n│  │       Preserve focus.\n│  └─ index.ts\n│       Start the app.\n└─ README.md\n     Update usage.');
 assert(reviewComplete(complete), 'zero is a valid model score');
 assert(!reviewComplete({ ...complete, pending: { narrative: true } }));
+assert(reviewComplete({ ...complete, review: { ...complete.review, summary: '' } }), 'a review with scores and no summary (System One alone, CodeReviewer) is complete');
 assert.match(formatRepositoryReview({ pr: complete.pr, record: complete }), /one summary/);
 const withEngines = { ...complete, engines: { llm: 'microsoft/codereviewer', s1: 'private-engine' } };
 assert(!formatRepositoryReview({ pr: complete.pr, record: withEngines }).includes('codereviewer'));

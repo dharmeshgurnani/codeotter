@@ -77,7 +77,7 @@ export function repositoryReviewSkeleton(pr?: PullRequest): ReviewSections {
 export const repoFromPr = (pr: PullRequest | undefined, origins: Origins = {}) => repoFromUrl(pr?.url ?? "", origins);
 export function reviewComplete(record: ReviewRecord | null | undefined): record is CompleteReviewRecord {
   return !!record && !record.pending && !record.error && SCORE_KEYS.every(k => Number.isFinite(record.review?.scores?.[k]))
-    && Number.isFinite(record.blast?.score) && !!record.review?.summary?.trim();
+    && Number.isFinite(record.blast?.score);
 }
 export function repositoryRows(board: Omit<RepositoryBoard, "repos"> & { repos?: string[] }, repo: string): RepositoryRow[] {
   const rows = new Map<string, RepositoryRow>();
@@ -108,7 +108,7 @@ export function repositoryReviewSections(row: RepositoryRow | undefined): Review
     scores.push(`${key.padEnd(19)} ${Number.isFinite(value) ? `${value}/100` : pending?.scores ? `${PLACEHOLDER}/100` : "---"}`);
   }
   scores.push(`blast_radius        ${pending?.scores ? `${PLACEHOLDER}/100` : Number.isFinite(record.blast?.score) ? `${record.blast?.score}/100` : "---"}`);
-  const summary = record.review?.summary || (pending?.narrative ? PARAGRAPH : "No summary returned.");
+  const summary = record.review?.summary || (pending?.narrative ? PARAGRAPH : "");
   lines.push(`GATES · ${record.gates?.length || 0}`, "─".repeat(28));
   for (const gate of record.gates || []) {
     lines.push(`  ${pending?.gates ? PLACEHOLDER : gate.pass ? "PASS" : "FAIL"}  ${gate.label}`);
