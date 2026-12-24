@@ -49,6 +49,7 @@ function load({ ghComments = [] as Row[], giteaReviews = {} as Record<number, Ro
     createGitHubAppJwt: () => "jwt",
     forgetGithubRepos: () => {},
     store: { getSetting: async (k: string) => settings.get(k) ?? null, setSetting: async (k: string, v: unknown) => { settings.set(k, v); } },
+    deliveryStore: { add: async () => {}, since: async () => [], trim: async () => 0 },
     triageConfig: async () => ({ auto: false }),
     reviewConfig: async () => ({ auto: false, ...(settings.get("review") as object) }),
     repoOf: (pr: { url: string }) => String(pr.url),

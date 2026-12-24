@@ -100,6 +100,13 @@ export interface AuditStore {
   list(q: AuditQuery): Promise<{ items: AuditEntry[]; total: number }>;
   trim(max: number, before: string): Promise<number>;
 }
+export interface SeenDelivery { at: string; key: string }
+export interface DeliveryStore {
+  add(d: SeenDelivery): Promise<void>;
+  /** Oldest first. */
+  since(at: string): Promise<SeenDelivery[]>;
+  trim(max: number, before: string): Promise<number>;
+}
 
 function findPocketBase() {
   const isWin = process.platform === "win32";
@@ -412,7 +419,16 @@ const isAuditEntry = (x: unknown): x is AuditEntry => isObj(x) && ["at", "actor"
 const AUDIT = join(CODEOTTER_HOME, "audit.jsonl");
 let auditChain: Promise<unknown> = Promise.resolve();
 const withAuditLock = <T>(fn: () => Promise<T>): Promise<T> => { const run = auditChain.then(fn, fn); auditChain = run.catch(() => {}); return run; };
-const readAudit = (): AuditEntry[] => (existsSync(AUDIT) ? readFileSync(AUDIT, "utf8").split("\n") : []).flatMap((line) => { try { const e: unknown = line ? JSON.parse(line) : null; return isAuditEntry(e) ? [e] : []; } catch { return []; } });
+const readJsonl = <T>(file: string, is: (x: unknown) => x is T): T[] => (existsSync(file) ? readFileSync(file, "utf8").split("\n") : []).flatMap((line) => { try { const e: unknown = line ? JSON.parse(line) : null; return is(e) ? [e] : []; } catch { return []; } });
+function trimJsonl(file: string, all: { at: string }[], max: number, before: string): number {
+  const keep = all.filter((e) => e.at >= before).slice(-max);
+  if (keep.length === all.length) return 0;
+  const tmp = `${file}.${process.pid}.tmp`;
+  writeFileSync(tmp, keep.map((e) => `${JSON.stringify(e)}\n`).join(""));
+  replaceFile(tmp, file);
+  return all.length - keep.length;
+}
+const readAudit = () => readJsonl(AUDIT, isAuditEntry);
 const auditMatch = (q: AuditQuery) => (e: AuditEntry) => (!q.action || e.action === q.action) && (!q.actor || e.actor === q.actor) && (!q.org || !e.org || e.org === q.org);
 const fileAudit: AuditStore = {
   add: (e) => withAuditLock(async () => appendFileSync(AUDIT, `${JSON.stringify(e)}\n`)),
@@ -420,21 +436,29 @@ const fileAudit: AuditStore = {
     const all = readAudit().filter(auditMatch(q)).reverse();
     return { items: all.slice((q.page - 1) * q.perPage, q.page * q.perPage), total: all.length };
   },
-  trim: (max, before) => withAuditLock(async () => {
-    const all = readAudit();
-    const keep = all.filter((e) => e.at >= before).slice(-max);
-    if (keep.length === all.length) return 0;
-    const tmp = `${AUDIT}.${process.pid}.tmp`;
-    writeFileSync(tmp, keep.map((e) => `${JSON.stringify(e)}\n`).join(""));
-    replaceFile(tmp, AUDIT);
-    return all.length - keep.length;
-  }),
+  trim: (max, before) => withAuditLock(async () => trimJsonl(AUDIT, readAudit(), max, before)),
 };
 const pbAuditFilter = (q: AuditQuery) => {
   const parts = [q.action && ["action", q.action], q.actor && ["actor", q.actor]].filter((x): x is string[] => Array.isArray(x)).map(([k, v]) => decodeURIComponent(pbFilterEq(k, v)));
   if (q.org) parts.push(`(${decodeURIComponent(pbFilterEq("org", q.org))} || org="")`);
   return parts.length ? `&filter=${encodeURIComponent(parts.join(" && "))}` : "";
 };
+async function pbTrim(collection: string, max: number, before: string): Promise<number> {
+  let dropped = 0;
+  const drop = async (ids: unknown[]) => { for (const id of ids) { await pb(`collections/${collection}/records/${encodeURIComponent(String(id))}`, { method: "DELETE" }); dropped++; } };
+  for (let i = 0; i < 50; i++) {
+    const old = pbItems(await pb(`collections/${collection}/records?perPage=200&fields=id&filter=${encodeURIComponent(`at<"${before.replace(/["\\]/g, "")}"`)}`));
+    if (!old.length) break;
+    await drop(old.map((x) => x.id));
+  }
+  for (let i = 0; i < 50; i++) {
+    const r = await pb(`collections/${collection}/records?perPage=1&fields=id`);
+    const total = Number(isObj(r) && r.totalItems) || 0;
+    if (total <= max) break;
+    await drop(pbItems(await pb(`collections/${collection}/records?perPage=${Math.min(200, total - max)}&sort=at,created&fields=id`)).map((x) => x.id));
+  }
+  return dropped;
+}
 const pbAudit: AuditStore = {
   add: async (e) => { await pb("collections/audit/records", { method: "POST", body: JSON.stringify(e) }); },
   async list(q) {
@@ -442,22 +466,20 @@ const pbAudit: AuditStore = {
     const items = pbItems(r).flatMap((x): AuditEntry[] => (isAuditEntry(x) ? [{ at: x.at, actor: x.actor, actorName: x.actorName, action: x.action, target: x.target, org: x.org, detail: x.detail }] : []));
     return { items, total: Number(isObj(r) && r.totalItems) || 0 };
   },
-  async trim(max, before) {
-    let dropped = 0;
-    const drop = async (ids: unknown[]) => { for (const id of ids) { await pb(`collections/audit/records/${encodeURIComponent(String(id))}`, { method: "DELETE" }); dropped++; } };
-    for (let i = 0; i < 50; i++) {
-      const old = pbItems(await pb(`collections/audit/records?perPage=200&fields=id&filter=${encodeURIComponent(`at<"${before.replace(/["\\]/g, "")}"`)}`));
-      if (!old.length) break;
-      await drop(old.map((x) => x.id));
-    }
-    for (let i = 0; i < 50; i++) {
-      const r = await pb("collections/audit/records?perPage=1&fields=id");
-      const total = Number(isObj(r) && r.totalItems) || 0;
-      if (total <= max) break;
-      await drop(pbItems(await pb(`collections/audit/records?perPage=${Math.min(200, total - max)}&sort=at,created&fields=id`)).map((x) => x.id));
-    }
-    return dropped;
-  },
+  trim: (max, before) => pbTrim("audit", max, before),
 };
 export const auditStore: AuditStore = PB_URL ? pbAudit : fileAudit;
+const DELIVERIES = join(CODEOTTER_HOME, "deliveries.jsonl");
+const isSeenDelivery = (x: unknown): x is SeenDelivery => isObj(x) && typeof x.at === "string" && typeof x.key === "string";
+const fileDeliveries: DeliveryStore = {
+  add: async (d) => appendFileSync(DELIVERIES, `${JSON.stringify(d)}\n`),
+  since: async (at) => readJsonl(DELIVERIES, isSeenDelivery).filter((d) => d.at >= at),
+  trim: async (max, before) => trimJsonl(DELIVERIES, readJsonl(DELIVERIES, isSeenDelivery), max, before),
+};
+const pbDeliveries: DeliveryStore = {
+  add: async (d) => { await pb("collections/deliveries/records", { method: "POST", body: JSON.stringify(d) }); },
+  since: (at) => pbAll(`deliveries/records?sort=at,created&fields=at,key&filter=${encodeURIComponent(`at>="${isoSince(at)}"`)}`, (x) => (isSeenDelivery(x) ? [{ at: x.at, key: x.key }] : [])),
+  trim: (max, before) => pbTrim("deliveries", max, before),
+};
+export const deliveryStore: DeliveryStore = PB_URL ? pbDeliveries : fileDeliveries;
 export const store: Store = PB_URL ? pbStore : (fileStore as Store);

@@ -12,6 +12,7 @@ interface Queue {
   verifySignature: (secret: string, raw: Buffer, signature: string | undefined) => boolean;
   handleWebhook: (src: string, headers: Headers, raw: Buffer) => Promise<{ status: number; body: unknown }>;
   enqueuePr: (repo: string, pr: { url: string; headRefOid: string }) => void;
+  loadDeliveries: () => Promise<void>;
   webhookHealthy: (src: string) => boolean;
   pollDue: (src: string) => boolean;
   ensureForgeHook: (repo: string) => Promise<boolean>;
@@ -26,7 +27,7 @@ test("Webhooks and the PR queue", async () => {
 
 const block = serverBlocks("pr-events", "webhooks", "forwarder", "forge-hooks");
 
-function load({ scoreFails = false, repos = ["acme/app", "gitea~acme/lib", "bitbucket~team/app", "azure~contoso/Web Shop/api"], trusted = true, activeReviews = new Map<string, { done: boolean }>(), reviewHead = async (): Promise<string | undefined> => undefined } = {}) {
+function load({ scoreFails = false, repos = ["acme/app", "gitea~acme/lib", "bitbucket~team/app", "azure~contoso/Web Shop/api"], trusted = true, activeReviews = new Map<string, { done: boolean }>(), reviewHead = async (): Promise<string | undefined> => undefined, saved = [] as { at: string; key: string }[], storeDown = { repos: false, seen: false, deliveries: false } } = {}) {
   const settings = new Map<string, unknown>([["review", { auto: true, commands: true }], ["triage", { auto: false }], ["githubApp", { webhookSecret: "gh-secret" }], ["giteaWebhook", { secret: "gt-secret" }], ["bitbucketWebhook", { secret: "bb-secret" }], ["azureWebhook", { secret: "az-secret" }]]);
   const calls: unknown[][] = [];
   const forgeHooks: { id: number; config: { url: string; secret: string } }[] = [];
@@ -62,7 +63,12 @@ function load({ scoreFails = false, repos = ["acme/app", "gitea~acme/lib", "bitb
     AUTO: { id: "auto", name: "auto" },
     withActor: (_actor: unknown, fn: () => unknown) => fn(),
     forgetGithubRepos: () => {},
-    store: { getSetting: async (k: string) => settings.get(k) ?? null, setSetting: async (k: string, v: unknown) => { settings.set(k, v); } },
+    store: { getSetting: async (k: string) => { if (storeDown.seen && k === "commandsSeen") throw new Error("storage down"); return settings.get(k) ?? null; }, setSetting: async (k: string, v: unknown) => { settings.set(k, v); } },
+    deliveryStore: {
+      add: async (d: { at: string; key: string }) => { if (storeDown.deliveries) throw new Error("storage down"); saved.push(d); },
+      since: async (at: string) => saved.filter((d) => d.at >= at),
+      trim: async () => 0,
+    },
     triageConfig: async () => ({ auto: false, ...(settings.get("triage") || {}) }),
     reviewConfig: async () => ({ auto: false, commands: false, ...(settings.get("review") || {}) }),
     effectiveRules: async (_repo: string, ui: object) => ui,
@@ -70,7 +76,7 @@ function load({ scoreFails = false, repos = ["acme/app", "gitea~acme/lib", "bitb
     shaMatch: (a = "", b = "") => !!a && !!b && (a.startsWith(b) || b.startsWith(a)),
     repoOf: (pr: { url: string }) => String(pr.url).replace("https://github.com/", "").split("/pull/")[0],
     ghEnv: () => process.env,
-    repos: async () => repos,
+    repos: async () => { if (storeDown.repos) throw new Error("storage down"); return repos; },
     openPrs: async () => [],
     forgeId: (r: string) => /^([a-z]+)~/.exec(r)?.[1] || "",
     isForgeRepo: (r: string) => /^[a-z]+~/.test(r),
@@ -88,8 +94,8 @@ function load({ scoreFails = false, repos = ["acme/app", "gitea~acme/lib", "bitb
     collectFeedback: async (repo: string, url: string, final: boolean) => { calls.push(["feedback", repo, url, final]); },
   };
   const names = Object.keys(stubs);
-  const api = new Function(...names, `${block}; return { verifySignature, handleWebhook, routeWebhook, enqueuePr, webhookHealthy, pollDue, noteDelivery, ensureForgeHook, removeForgeHook, reposChanged, forwarderStatus, PR_QUEUE, WEBHOOK_LAST, HANDLED_COMMENTS, lastCatchUp, pending: () => PR_QUEUE.size || prDraining };`)(...names.map((n) => stubs[n])) as Queue;
-  return { ...api, calls, settings, forgeHooks };
+  const api = new Function(...names, `${block}; return { verifySignature, loadDeliveries, handleWebhook, routeWebhook, enqueuePr, webhookHealthy, pollDue, noteDelivery, ensureForgeHook, removeForgeHook, reposChanged, forwarderStatus, PR_QUEUE, WEBHOOK_LAST, HANDLED_COMMENTS, lastCatchUp, pending: () => PR_QUEUE.size || prDraining };`)(...names.map((n) => stubs[n])) as Queue;
+  return { ...api, calls, settings, forgeHooks, saved, storeDown };
 }
 
 const sign = (secret: string, body: string | Buffer, prefix = "sha256=") => prefix + createHmac("sha256", secret).update(body).digest("hex");
@@ -327,6 +333,76 @@ const settle = async (api: Queue) => { for (let i = 0; i < 100 && api.pending();
   await settle(api);
   assert.deepStrictEqual(api.calls, [["score", "https://dev.azure.com/contoso/Web%20Shop/_git/api/pullrequest/31", "azure~contoso/Web Shop/api"], ["sync", "https://dev.azure.com/contoso/Web%20Shop/_git/api/pullrequest/31"], ["command", "azure~contoso/Web Shop/api", "77:2", "ask"]]);
   console.log("✓ Azure DevOps deliveries: shared-secret header, notification ids de-duplicated, active PRs only, thread comments");
+}
+
+const opened = (number: number) => ({ action: "opened", repository: { full_name: "acme/app" }, pull_request: { number, html_url: `https://github.com/acme/app/pull/${number}`, head: { sha: "a".repeat(40) } } });
+const scores = (api: ReturnType<typeof load>) => api.calls.filter((c) => c[0] === "score").length;
+
+{
+  const api = load({ storeDown: { repos: true, seen: false, deliveries: false } });
+  const send = () => deliver(api, "github", { event: "pull_request", body: opened(21), secret: "gh-secret", delivery: "r1" });
+  assert.strictEqual((await send()).statusCode, 202, "answered before routing fails");
+  await settle(api);
+  assert.strictEqual(scores(api), 0);
+  assert.deepStrictEqual(api.saved, [], "a delivery that was not routed is not saved");
+  api.storeDown.repos = false;
+  assert.strictEqual((await send()).statusCode, 202);
+  await settle(api);
+  assert.strictEqual(scores(api), 1, "the redelivery is routed");
+  api.settings.delete("autoReviewed");
+  await send();
+  await settle(api);
+  assert.strictEqual(scores(api), 1, "and remembered once it was");
+  console.log("✓ a redelivery is routed after routing the first one failed");
+}
+
+{
+  const api = load({ storeDown: { repos: false, seen: true, deliveries: false } });
+  const body = { action: "created", repository: { full_name: "acme/app" }, issue: { number: 7, pull_request: {} }, comment: { id: 56, body: "/review", html_url: "https://github.com/acme/app/pull/7#issuecomment-56", created_at: "2026-11-01T10:00:00Z", author_association: "MEMBER" } };
+  const send = () => deliver(api, "github", { event: "issue_comment", body, secret: "gh-secret", delivery: "r2" });
+  await send();
+  await settle(api);
+  assert.deepStrictEqual(api.calls, []);
+  api.storeDown.seen = false;
+  await send();
+  await send();
+  await settle(api);
+  assert.deepStrictEqual(api.calls, [["command", "acme/app", 56, "review"]]);
+  console.log("✓ a redelivered command runs once after the first delivery failed before running it");
+}
+
+{
+  const first = load();
+  await deliver(first, "github", { event: "pull_request", body: opened(22), secret: "gh-secret", delivery: "r3" });
+  await settle(first);
+  assert.deepStrictEqual(first.saved.map((d) => d.key), ["github:r3"]);
+  const restarted = load({ saved: first.saved });
+  await restarted.loadDeliveries();
+  const send = (delivery: string) => deliver(restarted, "github", { event: "pull_request", body: opened(22), secret: "gh-secret", delivery });
+  assert.strictEqual((await send("r3")).statusCode, 202);
+  await settle(restarted);
+  assert.strictEqual(scores(restarted), 0, "the same delivery id is dropped after a restart");
+  await send("r4");
+  await settle(restarted);
+  assert.strictEqual(scores(restarted), 1, "a new id is routed");
+  const later = load({ saved: [{ at: new Date(Date.now() - 4 * 24 * 3600e3).toISOString(), key: "github:r3" }] });
+  await later.loadDeliveries();
+  await deliver(later, "github", { event: "pull_request", body: opened(22), secret: "gh-secret", delivery: "r3" });
+  await settle(later);
+  assert.strictEqual(scores(later), 1, "an id older than three days is not loaded");
+  console.log("✓ delivery ids are remembered across a restart, for three days");
+}
+
+{
+  const api = load({ storeDown: { repos: false, seen: false, deliveries: true } });
+  const send = () => deliver(api, "github", { event: "pull_request", body: opened(23), secret: "gh-secret", delivery: "r5" });
+  await send();
+  await settle(api);
+  api.settings.delete("autoReviewed");
+  await send();
+  await settle(api);
+  assert.strictEqual(scores(api), 1, "an id the store refused is still remembered in memory");
+  console.log("✓ a delivery is routed once when its id cannot be saved");
 }
 
 console.log("All webhook tests passed");

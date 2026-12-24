@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import { randomBytes, createHmac, timingSafeEqual } from "node:crypto";
 import { secretMatches } from "./forges.forge.ts";
 import { APP_URL, FORGE_API, FORGES, IS_SERVER, PORT, REPO_RE } from "./config.ts";
-import { store } from "./store.net.ts";
+import { deliveryStore, store } from "./store.net.ts";
 import { guardedFetch } from "./outbound.net.ts";
 import { createGitHubAppJwt, forgeId, forgeOf, forgetGithubRepos, ghEnv, isForgeRepo, nativeRepo, normalizeForgePr, openPrs, repos } from "./git.ts";
 import { effectiveRules, reviewConfig, shaMatch } from "./context.ts";
@@ -162,6 +162,8 @@ if (IS_SERVER) setInterval(async () => {
 // <webhooks>
 const WEBHOOK_LAST: Record<string, WebhookDelivery> = {};
 const SEEN_DELIVERIES = new Set<string>();
+const DELIVERIES_KEPT = 20000;
+const DELIVERIES_KEPT_FOR = 3 * 24 * 3600e3;
 export const HANDLED_COMMENTS = new Set<string>();
 export const remember = (set: Set<string>, key: string, max = 5000) => {
   if (set.has(key)) return false;
@@ -169,6 +171,20 @@ export const remember = (set: Set<string>, key: string, max = 5000) => {
   if (set.size > max) set.delete(set.values().next().value!);
   return true;
 };
+const deliveriesSince = () => new Date(Date.now() - DELIVERIES_KEPT_FOR).toISOString();
+/** Call before the first webhook is accepted. */
+export async function loadDeliveries() {
+  for (const { key } of await deliveryStore.since(deliveriesSince())) remember(SEEN_DELIVERIES, key, DELIVERIES_KEPT);
+}
+let deliveriesSaved = 0;
+async function saveDelivery(key: string) {
+  try {
+    await deliveryStore.add({ at: new Date().toISOString(), key });
+    if (deliveriesSaved++ % 200 === 0) await deliveryStore.trim(DELIVERIES_KEPT, deliveriesSince());
+  } catch (e) {
+    console.warn(`[webhook] delivery id not saved: ${(e as Error).message}`);
+  }
+}
 const WEBHOOK_HEALTHY_FOR = 10 * 60e3;
 export const webhookHealthy = (src: string) => Date.now() - (WEBHOOK_LAST[src]?.at || 0) < WEBHOOK_HEALTHY_FOR;
 export const webhookUrl = (src: string) => `${APP_URL}/webhooks/${src}`;
@@ -224,7 +240,13 @@ export async function handleWebhook(src: string, h: HookHeaders, body: Buffer): 
   }
   if (forge?.hookBody) ({ event, delivery } = forge.hookBody(payload));
   noteDelivery(src, event, delivery);
-  if (!delivery || remember(SEEN_DELIVERIES, `${src}:${delivery}`)) routeWebhook(src, event, payload).catch((e: Error) => console.warn(`[webhook ${src}] ${event}: ${e.message}`));
+  const key = delivery && `${src}:${delivery}`;
+  if (!key || remember(SEEN_DELIVERIES, key, DELIVERIES_KEPT)) {
+    routeWebhook(src, event, payload).then(() => (key ? saveDelivery(key) : undefined), (e: Error) => {
+      SEEN_DELIVERIES.delete(key);
+      console.warn(`[webhook ${src}] ${event}: ${e.message}`);
+    });
+  }
   return reply(202, { ok: true });
 }
 async function routeWebhook(src: string, event: string, x: GitHubPayload | null) {
@@ -264,12 +286,18 @@ async function routeWebhook(src: string, event: string, x: GitHubPayload | null)
 async function handleComment(repo: string, c: PrComment) {
   const command = parseCommand(c.body);
   if (!command || !commentPrNumber(c) || !commandEnabled(command.cmd, await reviewConfig(repo))) return;
-  if (!remember(HANDLED_COMMENTS, `${repo}#${c.id}`)) return;
-  const seen = (await store.getSetting("commandsSeen")) || {};
-  const at = Date.parse(c.created_at || "");
-  if (at && !(Date.parse(seen[repo] || "") >= at)) {
-    seen[repo] = new Date(at).toISOString();
-    await store.setSetting("commandsSeen", seen);
+  const key = `${repo}#${c.id}`;
+  if (!remember(HANDLED_COMMENTS, key)) return;
+  try {
+    const seen = (await store.getSetting("commandsSeen")) || {};
+    const at = Date.parse(c.created_at || "");
+    if (at && !(Date.parse(seen[repo] || "") >= at)) {
+      seen[repo] = new Date(at).toISOString();
+      await store.setSetting("commandsSeen", seen);
+    }
+  } catch (e) {
+    HANDLED_COMMENTS.delete(key);
+    throw e;
   }
   if (command.cmd !== "override" && !(await commenterTrusted(repo, c).catch(() => false))) return;
   await runCommand(repo, c, command);

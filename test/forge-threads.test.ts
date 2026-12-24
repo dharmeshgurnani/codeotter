@@ -181,6 +181,7 @@ test("Forge review threads and replies", async (ctx) => {
         spawn: () => { throw new Error("no spawn in tests"); },
         createGitHubAppJwt: () => "jwt", forgetGithubRepos: () => {},
         store: { getSetting: async (k: string) => settings.get(k) ?? null, setSetting: async (k: string, v: unknown) => { settings.set(k, v); } },
+        deliveryStore: { add: async () => {}, since: async () => [], trim: async () => 0 },
         triageConfig: async () => ({ auto: false }),
         reviewConfig: async () => ({ auto: false, commands: true }),
         repoOf: (pr: { url: string }) => String(pr.url), ghEnv: () => process.env,
