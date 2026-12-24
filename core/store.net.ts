@@ -49,6 +49,7 @@ export interface SettingsMap {
   primaryProvider: string;
   onboardingComplete: boolean;
   fileReviewsImported: boolean;
+  sandboxOwner: string;
   runtimeDevices: Record<string, { device: string; model: string }>;
   issueTrackers: TrackerSettings;
   sso: SsoSetting;

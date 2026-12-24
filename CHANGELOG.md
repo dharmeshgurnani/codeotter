@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Sandbox containers are removed on every exit.** Stopping CodeOtter right after a cancel or time-out could leave the pull request's container running, and stopping it while Docker created the container left it behind. The exit now stops the docker client and removes the container, and the server removes its own leftovers at start ([Sandbox run](https://docs.codeotter.io/docs/review-context#sandbox-run), #405, #406, #407).
 - **Changed lines that start with `--` or `++` are counted and read everywhere.** A removed SQL comment or an added `++i` was still taken for a file header in line counts, `/fix` prompts and the lookup of changed symbols. One diff parser now serves the server and the CLI (#394).
 - **More accounts and repositories than one page.** With PocketBase, accounts past the first 200 were missing from the account list, and GitHub repository lists stopped at 1,000. Every list is read to its last page (#394).
 - **Redirects are refused by default.** Every outbound call that carries a key fails on a redirect instead of following it, model requests and webhook redelivery included (#394).

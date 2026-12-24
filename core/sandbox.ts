@@ -1,10 +1,11 @@
 // Sandbox runs of the configured test command in Docker.
-import { execFileSync, spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import type { ChildProcess, SpawnOptions } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, lstatSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
+import { IS_SERVER } from "./config.ts";
 import { store } from "./store.net.ts";
 import { askModel, askSystemOne } from "./models.ts";
 import type { LlmConfig, S1Config, S1Questions } from "./models.ts";
@@ -68,14 +69,15 @@ export function dockerEnv(src: NodeJS.ProcessEnv = process.env): NodeJS.ProcessE
   return Object.fromEntries(keep.filter((k) => src[k] !== undefined).map((k) => [k, src[k]]));
 }
 export interface ExecResult { code: number | null; out: string; truncated: boolean; timedOut: boolean; aborted: boolean; }
-interface ExecOpts { env: NodeJS.ProcessEnv; timeoutMs: number; signal?: AbortSignal; cap?: number; onKill?: () => void; }
-export function exec(cmd: string, args: string[], { env, timeoutMs, signal, cap = LIMITS.output, onKill }: ExecOpts): Promise<ExecResult> {
+interface ExecOpts { env: NodeJS.ProcessEnv; timeoutMs: number; signal?: AbortSignal; cap?: number; onSpawn?: (p: ChildProcess) => void; onKill?: () => void; }
+export function exec(cmd: string, args: string[], { env, timeoutMs, signal, cap = LIMITS.output, onSpawn, onKill }: ExecOpts): Promise<ExecResult> {
   return new Promise((res, rej) => {
     if (signal?.aborted) { res({ code: null, out: "", truncated: false, timedOut: false, aborted: true }); return; }
     let p: ChildProcess;
     try {
       p = spawnFn(cmd, args, { env, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
     } catch (e) { rej(e); return; }
+    onSpawn?.(p);
     let out = "";
     let truncated = false;
     let settled = false;
@@ -158,12 +160,13 @@ export async function chooseTargets(files: string[], allowed: string[], llm: Llm
   throw new Error("No model to choose test targets");
 }
 
-export interface StepSpec { name: string; image: string; dir: string; volume?: string; script: string; args: string[]; network: boolean; user: string; }
+export interface StepSpec { name: string; owner: string; image: string; dir: string; volume?: string; script: string; args: string[]; network: boolean; user: string; }
 export function dockerRunArgs(s: StepSpec): string[] {
   if (/[,=]/.test(s.dir)) throw new Error("The sandbox directory path holds a comma or equals sign");
   return [
     "run", "--rm", "--name", s.name,
     "--label", "codeotter.sandbox=1",
+    "--label", `codeotter.owner=${s.owner}`,
     "--network", s.network ? "bridge" : "none",
     "--read-only",
     "--cap-drop", "ALL",
@@ -191,7 +194,22 @@ export const containerUser = (): string => {
   return uid !== undefined && uid !== 0 && gid !== undefined ? `${uid}:${gid}` : "65534:65534";
 };
 
-const live = new Set<string>();
+let ownerId: Promise<string> | null = null;
+async function loadOwner(): Promise<string> {
+  const saved = await store.getSetting("sandboxOwner");
+  if (saved) return saved;
+  const id = randomBytes(8).toString("hex");
+  await store.setSetting("sandboxOwner", id);
+  return id;
+}
+/** The server and the CLI can share one data directory, so each labels its own containers. */
+async function sandboxOwner(): Promise<string> {
+  ownerId ||= loadOwner().catch((e) => { ownerId = null; throw e; });
+  return `${await ownerId}${IS_SERVER ? "" : "-cli"}`;
+}
+
+const RM_PAUSE_MS = 1000;
+const live = new Map<string, ChildProcess | null>();
 const trees = new Set<string>();
 const rmOnce = (name: string): Promise<void> => new Promise((res) => {
   const t = setTimeout(res, 20000);
@@ -203,21 +221,52 @@ const rmOnce = (name: string): Promise<void> => new Promise((res) => {
   } catch { end(); }
 });
 const removeContainer = async (name: string): Promise<void> => {
+  await rmOnce(name);
+  await new Promise((res) => setTimeout(res, RM_PAUSE_MS));
+  await rmOnce(name);
   live.delete(name);
-  await rmOnce(name);
-  await new Promise((res) => setTimeout(res, 1000));
-  await rmOnce(name);
 };
-export const liveSandboxes = (): string[] => [...live];
+export const liveSandboxes = (): string[] => [...live.keys()];
+/** Blocks until the containers are gone: it runs while the process exits. */
 export function stopSandboxes(): void {
-  for (const name of [...live]) {
-    live.delete(name);
-    try { execFileSync(DOCKER, ["rm", "-f", name], { env: dockerEnv(), stdio: "ignore", windowsHide: true, timeout: 10000 }); } catch {}
+  for (const client of live.values()) { try { client?.kill("SIGKILL"); } catch {} }
+  const rm = (names: string[]): string[] => {
+    const r = spawnSync(DOCKER, ["rm", "-f", ...names], { env: dockerEnv(), encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], windowsHide: true, timeout: 10000 });
+    const removed = new Set(String(r.stdout || "").split(/\s+/));
+    return names.filter((n) => !removed.has(n));
+  };
+  let left = [...live.keys()];
+  if (left.length) left = rm(left);
+  if (left.length) {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, RM_PAUSE_MS);
+    rm(left);
   }
+  live.clear();
   for (const base of trees) { try { rmSync(base, { recursive: true, force: true }); } catch {} }
   trees.clear();
 }
 process.on("exit", stopSandboxes);
+/** Removes containers that an earlier process of this installation left behind. */
+export async function sweepSandboxes(): Promise<void> {
+  if (containerSetup()) return;
+  const owner = await sandboxOwner();
+  const docker = async (args: string[]): Promise<string> => {
+    const r = await exec(DOCKER, args, { env: dockerEnv(), timeoutMs: 20000 });
+    if (r.code !== 0) throw new Error(r.timedOut ? `docker ${args[0]} timed out` : oneLine(r.out, 300) || `docker ${args[0]} exited ${r.code}`);
+    return r.out;
+  };
+  let listed: string;
+  try {
+    listed = await docker(["ps", "-a", "--filter", "label=codeotter.sandbox=1", "--filter", `label=codeotter.owner=${owner}`, "--format", "{{.Names}}"]);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return;
+    throw e;
+  }
+  const names = lines(listed).filter((n) => /^codeotter-sbx-[0-9a-f]+$/.test(n) && !live.has(n));
+  if (!names.length) return;
+  await docker(["rm", "-f", ...names]);
+  console.log(`[sandbox] removed ${names.length} container(s) left by an earlier run`);
+}
 
 export interface FetchSource { url: string; header: string; ref: string; }
 export const SAFE_REF = /^refs\/(?:heads|pull|pull-requests|merge-requests)\/[^\s~^:?*[\\\x00-\x1f\x7f+-][^\s~^:?*[\\\x00-\x1f\x7f]{0,250}$/u;
@@ -360,17 +409,18 @@ export async function runSandbox({ settings: s, sha, source, files, llm = null, 
       ...(s.setup ? [{ step: "setup" as const, script: s.setup, args: [], network: s.setupNetwork }] : []),
       { step: "test", script: s.test, args: run.targets, network: false },
     ];
+    const owner = await sandboxOwner();
     let output = "";
     for (const st of steps) {
       if (left() <= 0) { run.output = output.slice(-OUTPUT_KEEP); return done("timeout", `No result within ${s.timeoutSec} s`); }
       const name = `codeotter-sbx-${randomBytes(6).toString("hex")}`;
-      live.add(name);
+      live.set(name, null);
       const t0 = Date.now();
       let r: ExecResult;
       try {
-        r = await exec(DOCKER, dockerRunArgs({ name, image: s.image, ...tree, script: st.script, args: st.args, network: st.network, user }), { env: dockerEnv(), timeoutMs: left(), signal, onKill: () => { removals.push(removeContainer(name)); } });
+        r = await exec(DOCKER, dockerRunArgs({ name, owner, image: s.image, ...tree, script: st.script, args: st.args, network: st.network, user }), { env: dockerEnv(), timeoutMs: left(), signal, onSpawn: (p) => { live.set(name, p); }, onKill: () => { removals.push(removeContainer(name)); } });
       } finally {
-        live.delete(name);
+        if (!removals.length) live.delete(name);
       }
       run.steps.push({ step: st.step, exitCode: r.code, ms: Date.now() - t0, network: st.network, timedOut: r.timedOut });
       output += `${output ? "\n" : ""}$ ${st.step}\n${r.out}`;

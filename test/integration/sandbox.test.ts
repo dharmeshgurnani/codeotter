@@ -206,6 +206,7 @@ test("sandbox runs on a live Docker daemon, every provider", { skip: skip || fal
       GITLAB_URL: local.gitlab.origin, GITLAB_TOKEN: tok.gitlab, BITBUCKET_DC_URL: local.bitbucketdc.origin, BITBUCKET_DC_TOKEN: tok.bitbucketdc,
       BITBUCKET_TOKEN: tok.bitbucket, AZURE_DEVOPS_TOKEN: tok.azure, GIT_SSL_CAINFO: join(tls, "cert.pem"),
     });
+    mkdirSync(join(work, "home"));
     delete process.env.GITHUB_TOKEN;
     delete process.env.BITBUCKET_USER;
     const S: Sandbox = await import("../../core/sandbox.ts");
@@ -369,6 +370,20 @@ test("sandbox runs on a live Docker daemon, every provider", { skip: skip || fal
     const left = docker(["ps", "-a", "--filter", "label=codeotter.sandbox=1", "--format", "{{.Names}}"]).split("\n").filter((n) => ours.has(n.trim()));
     assert.deepEqual(left, []);
     log(`${ours.size} sandbox containers started, none left`);
+
+    const owner = cRun.args.find((a) => a.startsWith("codeotter.owner="))!;
+    const leftover = `codeotter-sbx-${randomBytes(6).toString("hex")}`, foreign = `codeotter-sbx-${randomBytes(6).toString("hex")}`;
+    const create = (name: string, label: string) => docker(["create", "--name", name, "--label", "codeotter.sandbox=1", "--label", label, RUN_IMAGE, "sleep", "300"]);
+    try {
+      create(leftover, owner);
+      create(foreign, `${owner}-other`);
+      await S.sweepSandboxes();
+      assert(!exists(leftover), "this installation's leftover removed");
+      assert(exists(foreign), "another installation's container kept");
+    } finally {
+      try { docker(["rm", "-f", leftover, foreign], 60000); } catch {}
+    }
+    log("start-up sweep: own leftover removed, another installation's container kept");
 
     if (!APP_IMAGE) { log("CODEOTTER_SANDBOX_IMAGE not set: containerized CodeOtter not tested"); return; }
     const root = join(import.meta.dirname, "..", "..");
