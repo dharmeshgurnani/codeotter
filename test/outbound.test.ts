@@ -86,6 +86,58 @@ test("outbound limits", async (ctx) => {
   await Promise.all([guardedFetch("s1:a", "S", url), guardedFetch("s1:a", "S", url), guardedFetch("s1:a", "S", url)]);
   assert.ok(Date.now() - t1 >= 75, "three starts span two gaps");
 
+  ctx.diagnostic("calls waiting for a slot are not sent once the breaker opens, and one of them can be the probe");
+  setLimit("tracker", { failures: 2, coolMs: 5000, minGapMs: 30 });
+  calls = 0;
+  reply = () => new Response("down", { status: 502 });
+  const burst = await Promise.allSettled(Array.from({ length: 5 }, () => guardedFetch("tracker:g", "G", url)));
+  assert.equal(calls, 2, "only the two calls that opened the breaker were sent");
+  assert.deepEqual(burst.map((r) => r.status), ["fulfilled", "fulfilled", "rejected", "rejected", "rejected"]);
+  for (const r of burst.slice(2)) assert.match(String(r.status === "rejected" && r.reason), /G is failing \(2 errors in a row\)/);
+  setLimit("tracker", { failures: 1, coolMs: 20, minGapMs: 60 });
+  let release = () => {};
+  let sent = 0;
+  const failing = guarded("tracker:h", "H", async () => "down", () => "fail");
+  const waiting = [1, 2].map(() => guarded("tracker:h", "H", () => { sent++; return new Promise<void>((r) => { release = r; }); }));
+  const second = assert.rejects(waiting[1], /H is failing/);
+  await failing;
+  await second;
+  assert.equal(sent, 1, "after the cool-down one waiting call is the probe and the next is refused");
+  release();
+  await waiting[0];
+  assert.equal(await guarded("tracker:h", "H", async () => "up"), "up", "the probe closed the breaker");
+
+  ctx.diagnostic("a call waiting for a slot holds for a Retry-After that arrives meanwhile, and starts stay spaced");
+  setLimit("llm", { minGapMs: 80, maxWaitMs: 1000 });
+  const starts: number[] = [];
+  const pausedAt = Date.now();
+  const pause = guarded("llm:c", "P", async () => "slow down", () => pausedAt + 250);
+  const held = [1, 2].map(() => guarded("llm:c", "P", async () => { starts.push(Date.now()); }));
+  await Promise.all([pause, ...held]);
+  assert.ok(starts[0] - pausedAt >= 240, `the first waiting call held for the pause (${starts[0] - pausedAt} ms)`);
+  assert.ok(starts[1] - starts[0] >= 50, `the second kept its distance (${starts[1] - starts[0]} ms)`);
+  const long = guarded("llm:d", "P", async () => "slow down", () => Date.now() + 120_000);
+  await assert.rejects(Promise.all([long, guarded("llm:d", "P", async () => assert.fail("sent during the pause"))]), /P rate limit: try again in 1\d\d s/);
+
+  ctx.diagnostic("a call sent before the breaker opened neither closes it nor counts, but its pause holds");
+  setLimit("s1", { failures: 1, coolMs: 200 });
+  const late = (until?: number) => {
+    let end = () => {};
+    const done = guarded("s1:b", "L", () => new Promise<void>((r) => { end = r; }), () => until ?? "ok");
+    return () => { end(); return done; };
+  };
+  const lateSuccess = late();
+  const latePause = late(Date.now() + 350);
+  const openedAt = Date.now();
+  await guarded("s1:b", "L", async () => "down", () => "fail");
+  await lateSuccess();
+  await assert.rejects(guarded("s1:b", "L", async () => "early"), /L is failing/, "the late success did not end the cool-down");
+  await latePause();
+  await assert.rejects(guarded("s1:b", "L", async () => "early"), /L is failing/, "nor did the late pause");
+  await new Promise((r) => setTimeout(r, 210));
+  await guarded("s1:b", "L", async () => "up");
+  assert.ok(Date.now() - openedAt >= 330, "the probe waited for the late pause");
+
   ctx.diagnostic("reset clears all state");
   resetOutbound();
   reply = () => new Response("{}");

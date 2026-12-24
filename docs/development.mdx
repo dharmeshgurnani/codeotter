@@ -48,7 +48,7 @@ CI does not run it: run it by hand after changing sign-in.
 | --- | --- | --- |
 | `ReviewQueue` | `enqueuePr()`, `drainPrQueue()`, `handlePr()` in `core/queue.ts` | A commit is recorded as reviewed only after a review of it finished. Once pushes stop, the newest commit ends up reviewed or out of tries. |
 | `WebhookDelivery` | `handleWebhook()`, `remember()`, `routeWebhook()`, `saveDelivery()`, `loadDeliveries()` in `core/queue.ts` | Only a signed delivery enqueues. A delivery id enqueues once while it is remembered, and a saved id is still remembered after a restart. Only the id of a delivery that was routed, or is being routed, is remembered. Only the queue reviews, after the answer. |
-| `OutboundBreaker` | `guarded()`, `record()` in `core/outbound.net.ts` | An open breaker admits no new call before the cool-down. One probe runs at a time and always frees its slot. Starts are spaced and a pause holds for later calls. |
+| `OutboundBreaker` | `guarded()`, `record()` in `core/outbound.net.ts` | No call is sent while the breaker is open, not even one that was already waiting. The cool-down always runs its full time, then one probe runs at a time and always frees its slot. Starts are spaced and a pause holds for later and waiting calls. |
 | `SandboxCleanup` | `runSandbox()`, `exec()`, `removeContainer()`, `stopSandboxes()` in `core/sandbox.ts` | The temp tree is always removed, and only after its container. The container is removed after a time-out, a cancel or an exit, except in the exit races below. |
 
 ```bash
@@ -59,7 +59,7 @@ node test/specs/check.ts --trace
 
 It uses local Java, or Docker when there is none, and downloads the checker once to `~/.cache/codeotter`. Besides the passing runs there are two kinds that must fail:
 
-- **Broken variants**, such as `OutboundBreakerManyProbes.cfg`, switch off one guard of the code and prove the model can catch that bug. `ReviewQueueBefore248.cfg` is the queue before [#248](https://github.com/dharmeshgurnani/codeotter/issues/248); `WebhookDeliveryBefore410.cfg` and `WebhookDeliveryBefore411.cfg` are the webhook handling before [#410](https://github.com/dharmeshgurnani/codeotter/issues/410) and [#411](https://github.com/dharmeshgurnani/codeotter/issues/411).
+- **Broken variants**, such as `OutboundBreakerManyProbes.cfg`, switch off one guard of the code and prove the model can catch that bug. `*Before<N>.cfg` is the code before issue N was fixed, such as `ReviewQueueBefore248.cfg` for [#248](https://github.com/dharmeshgurnani/codeotter/issues/248); `WebhookDeliveryBefore410.cfg` and `WebhookDeliveryBefore411.cfg` are the webhook handling before [#410](https://github.com/dharmeshgurnani/codeotter/issues/410) and [#411](https://github.com/dharmeshgurnani/codeotter/issues/411).
 - **Known gaps**, named `*Finding*.cfg`, check a stronger promise than the code keeps today. For example, `SandboxCleanupFindingCancelThenExit.cfg` shows that an exit right after a cancel can leave the container running. When you fix one, move its invariant to the passing `.cfg` and delete the finding.
 
 The models check the design, not the TypeScript. They assume that `docker rm -f` works when the container exists, and they leave out a crash or `SIGKILL` of CodeOtter. When you change one of the functions above, change its model too.
@@ -78,8 +78,8 @@ Every call to a git server, model provider or issue tracker goes through `core/o
 
 Per key:
 
-- **Rate limits**: a `Retry-After` answer (403, 429, 503) or a spent `X-RateLimit-Remaining` / `RateLimit-Remaining` holds later calls until the reset. A wait longer than `maxWaitMs` fails at once with `<service> rate limit: try again in N s`; the review queue retries later.
-- **Circuit breaker**: `failures` consecutive 5xx, 429, network errors or time-outs open it, and calls fail at once with `<service> is failing` for `coolMs`. Then one call goes through: success closes it, failure reopens it. A 4xx answer means the service is up.
+- **Rate limits**: a `Retry-After` answer (403, 429, 503) or a spent `X-RateLimit-Remaining` / `RateLimit-Remaining` holds later calls, and calls already waiting, until the reset. A total wait longer than `maxWaitMs` fails at once with `<service> rate limit: try again in N s`; the review queue retries later.
+- **Circuit breaker**: `failures` consecutive 5xx, 429, network errors or time-outs open it, and calls fail at once with `<service> is failing` for `coolMs`. A call that was waiting for its turn fails when its wait ends. Then one call goes through: success closes it, failure reopens it. Results of calls sent before it opened do not count, but their `Retry-After` does. A 4xx answer means the service is up.
 - **Spacing**: request starts at least `minGapMs` apart.
 
 Defaults: `minGapMs: 0`, `failures: 5`, `coolMs: 30000`, `maxWaitMs: 60000`. To limit a service, add a row to `LIMITS` in `core/outbound.net.ts`, by full key or by family:
