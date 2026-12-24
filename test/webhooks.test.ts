@@ -150,13 +150,13 @@ const settle = async (api: Queue) => { for (let i = 0; i < 100 && api.pending();
   await deliver(api, "github", { event: "pull_request", body: pr, secret: "gh-secret", delivery: "d1" });
   await deliver(api, "github", { event: "pull_request", body: pr, secret: "gh-secret", delivery: "d2" });
   await settle(api);
-  assert.deepStrictEqual(api.calls, [["score", "https://github.com/acme/app/pull/7", "acme/app"], ["sync", "https://github.com/acme/app/pull/7"]]);
+  assert.deepStrictEqual(api.calls, [["score", "https://github.com/acme/app/pull/7", "acme/app"]], "score() posts per the repository settings; the queue posts nothing itself");
   assert.strictEqual((api.settings.get("autoReviewed") as Record<string, string>)["https://github.com/acme/app/pull/7"], "a".repeat(40));
   assert.ok(api.webhookHealthy("github") && !api.webhookHealthy("gitea"));
   assert.ok(api.pollDue("github"), "a catch-up is still due until one has run");
   api.lastCatchUp.github = Date.now();
   assert.ok(!api.pollDue("github") && api.pollDue("gitea"), "poll backs off for a forge with recent deliveries");
-  console.log("✓ pull_request accepted with 202, duplicate delivery and same head ignored, head reviewed once");
+  console.log("✓ pull_request accepted with 202, duplicate delivery and same head ignored, head reviewed once, no extra comment sync");
 }
 
 {
@@ -268,7 +268,7 @@ const settle = async (api: Queue) => { for (let i = 0; i < 100 && api.pending();
   const comment = { action: "created", repository: { full_name: "acme/lib" }, is_pull: true, issue: { number: 4 }, comment: { id: 9, body: "/ask why", html_url: "https://git.example/acme/lib/pulls/4#issuecomment-9", created_at: "2026-11-01T11:00:00Z" } };
   await deliver(api, "gitea", { event: "issue_comment", body: comment, secret: "gt-secret" });
   await settle(api);
-  assert.deepStrictEqual(api.calls, [["score", "https://git.example/acme/lib/pulls/4", "gitea~acme/lib"], ["sync", "https://git.example/acme/lib/pulls/4"], ["command", "gitea~acme/lib", 9, "ask"]]);
+  assert.deepStrictEqual(api.calls, [["score", "https://git.example/acme/lib/pulls/4", "gitea~acme/lib"], ["command", "gitea~acme/lib", 9, "ask"]]);
   console.log("✓ Gitea deliveries: hex signature, synchronized, is_pull comments, per-forge secrets");
 }
 
@@ -309,7 +309,7 @@ const settle = async (api: Queue) => { for (let i = 0; i < 100 && api.pending();
   await send("pullrequest:comment_created", { pullrequest: pr, repository: repo, comment: { id: 81, content: { raw: "/review" }, user: { account_id: "acc-1", nickname: "lead" }, created_on: "2026-11-02T09:00:00Z" } });
   await send("pullrequest:comment_created", { pullrequest: pr, repository: repo, comment: { id: 82, content: { raw: "/review" }, deleted: true, created_on: "2026-11-02T09:01:00Z" } });
   await settle(api);
-  assert.deepStrictEqual(api.calls, [["score", "https://bitbucket.org/team/app/pull-requests/5", "bitbucket~team/app"], ["sync", "https://bitbucket.org/team/app/pull-requests/5"], ["command", "bitbucket~team/app", 81, "review"]]);
+  assert.deepStrictEqual(api.calls, [["score", "https://bitbucket.org/team/app/pull-requests/5", "bitbucket~team/app"], ["command", "bitbucket~team/app", 81, "review"]]);
   console.log("✓ Bitbucket deliveries: signed, de-duplicated, open PRs only, onboarded repositories only, comment commands");
 }
 
@@ -331,7 +331,7 @@ const settle = async (api: Queue) => { for (let i = 0; i < 100 && api.pending();
   await send({ id: "evt-3", eventType: "git.pullrequest.updated", resource: { ...pr, repository: { webUrl: "https://dev.azure.com/contoso/Web%20Shop/_git/other" } } });
   await send({ id: "evt-4", eventType: "ms.vss-code.git-pullrequest-comment-event", resource: { pullRequest: pr, comment: { id: 2, content: "/ask why", publishedDate: "2026-11-02T10:00:00Z", author: { id: "u-1", uniqueName: "lead@contoso.com" }, _links: { threads: { href: "https://dev.azure.com/contoso/_apis/git/repositories/r1/pullRequests/31/threads/77" } } } } });
   await settle(api);
-  assert.deepStrictEqual(api.calls, [["score", "https://dev.azure.com/contoso/Web%20Shop/_git/api/pullrequest/31", "azure~contoso/Web Shop/api"], ["sync", "https://dev.azure.com/contoso/Web%20Shop/_git/api/pullrequest/31"], ["command", "azure~contoso/Web Shop/api", "77:2", "ask"]]);
+  assert.deepStrictEqual(api.calls, [["score", "https://dev.azure.com/contoso/Web%20Shop/_git/api/pullrequest/31", "azure~contoso/Web Shop/api"], ["command", "azure~contoso/Web Shop/api", "77:2", "ask"]]);
   console.log("✓ Azure DevOps deliveries: shared-secret header, notification ids de-duplicated, active PRs only, thread comments");
 }
 
