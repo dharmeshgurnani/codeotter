@@ -610,6 +610,41 @@ export async function resolveFixedComments(pr: Pick<PullRequest, "url" | "number
 }
 // </resolve-fixed>
 
+type PrCommentRow = { id?: number | string; body?: unknown; user?: { id?: unknown; login?: unknown } | null };
+interface OwnComments { mine: PrCommentRow[]; isMine: (user: PrCommentRow["user"]) => boolean; edit: (id: number | string, body: string) => Promise<unknown> }
+const FALLBACK_MARK = "<!-- codeotter:suggestion-comment -->";
+const MAX_COMMENT = 60000;
+const rowsOf = (raw: unknown): PrCommentRow[] => (Array.isArray(raw) ? raw.flat() : []) as PrCommentRow[];
+async function ownPrComments(repo: string, n: number): Promise<OwnComments> {
+  const forgeAuthor = isForgeRepo(repo) ? await forgeOf(repo).me(repo) : null;
+  const github = isForgeRepo(repo) ? null : await githubCommenter(repo).catch(() => null);
+  const raw: unknown = isForgeRepo(repo) ? await forgeOf(repo).comments(repo, n) : JSON.parse(await ghAsync(["api", "--paginate", "--slurp", `repos/${repo}/issues/${n}/comments?per_page=100`]));
+  const isMine = (user: PrCommentRow["user"]) => isForgeRepo(repo)
+    ? !!forgeAuthor && forgeAuthor.id !== undefined && forgeAuthor.id !== "" && String(user?.id ?? "") === String(forgeAuthor.id)
+    : !!github && typeof user?.login === "string" && user.login.toLowerCase() === github.login.toLowerCase();
+  return {
+    mine: rowsOf(raw).filter((c) => typeof c?.body === "string" && isMine(c.user)),
+    isMine,
+    edit: async (id, body) => {
+      if (isForgeRepo(repo)) return forgeOf(repo).editComment(repo, n, id, body);
+      if (!github) throw new Error("No GitHub identity to edit the comment as");
+      return github.gh(["api", "--method", "PATCH", `repos/${repo}/issues/comments/${Number(id)}`, "-f", `body=${body}`]);
+    },
+  };
+}
+async function postedSuggestions(repo: string, n: number, own: OwnComments): Promise<string[]> {
+  const inline: PrCommentRow[] = isForgeRepo(repo)
+    ? ((await forgeOf(repo).reviewThreads?.(repo, n)) ?? []).flat()
+    : rowsOf(JSON.parse(await ghAsync(["api", "--paginate", "--slurp", `repos/${repo}/pulls/${n}/comments?per_page=100`])));
+  return [...inline.filter((c) => typeof c?.body === "string" && own.isMine(c.user)), ...own.mine].map((c) => String(c.body));
+}
+async function postFallback(r: InlineTarget, repo: string, own: OwnComments, body: string, sections: string): Promise<void> {
+  const prev = own.mine.find((c) => String(c.body).includes(FALLBACK_MARK));
+  const merged = prev?.id ? `${String(prev.body)}\n\n${sections}` : "";
+  if (prev?.id && merged.length <= MAX_COMMENT) await own.edit(prev.id, merged);
+  else await createPrComment(r.pr.url, repo, r.pr.number, body);
+}
+
 export async function postInlineSuggestionsOnPr(r: InlineTarget, repo = repoOf(r.pr), { findingIdx = null, agentPrompts }: { findingIdx?: number | string | null; agentPrompts?: boolean } = {}): Promise<InlineResult> {
   if (!r?.pr?.number || !repo || !REPO_RE.test(repo)) throw new Error("Invalid PR or repository");
   const withPrompts = agentPrompts ?? (await reviewConfig(repo)).agentPrompts;
@@ -630,7 +665,7 @@ export async function postInlineSuggestionsOnPr(r: InlineTarget, repo = repoOf(r
       "",
   ).trim();
 
-  const comments = candidates
+  const built = candidates
     .map((rawF): InlineComment | null => {
       const f = deriveSuggestionFromDetail(rawF, "");
       if (!f.file) return null;
@@ -655,13 +690,21 @@ export async function postInlineSuggestionsOnPr(r: InlineTarget, repo = repoOf(r
       };
     })
     .filter((c): c is InlineComment => !!c);
+  if (!built.length) return { posted: 0, mode: "none", comments: [] };
 
+  const own = await ownPrComments(repo, r.pr.number);
+  const existing = await postedSuggestions(repo, r.pr.number, own);
+  const comments = built.filter((c) => {
+    const { marker, heading } = inlineAnchor(c.finding);
+    return !existing.some((b) => b.includes(marker) && b.includes(heading));
+  });
   if (!comments.length) return { posted: 0, mode: "none", comments: [] };
 
   if (isForgeRepo(repo)) {
     if (!validPrUrl(r.pr.url) || repoOf(r.pr) !== repo || Number(r.pr.url.split("/").at(-1)) !== Number(r.pr.number)) throw new Error("PR and repository mismatch");
     const failed = await forgeOf(repo).inline(repo, r.pr.number, comments, rawHeadSha);
-    if (failed.length) await createPrComment(r.pr.url, repo, r.pr.number, failed.map((c) => c.body).join("\n\n"));
+    const sections = failed.map((c) => c.body).join("\n\n");
+    if (failed.length) await postFallback(r, repo, own, `${FALLBACK_MARK}\n${sections}`, sections);
     return { posted: comments.length, mode: !failed.length ? "inline_review" : failed.length === comments.length ? "pr_comment_fallback" : "mixed", comments: comments.map((c) => ({ path: c.path, line: c.line })) };
   }
 
@@ -725,17 +768,14 @@ export async function postInlineSuggestionsOnPr(r: InlineTarget, repo = repoOf(r
       }
   }
   if (failed.length) {
-    const fallbackBody = [
-      `<!-- codeotter:suggestion-comment -->`,
-      `### 🦦 CodeOtter — Inline Suggestion${failed.length === 1 ? "" : "s"}`,
-      ...failed.flatMap((c) => [
-        "",
-        `#### \`${c.path}:L${c.line}\` — **${c.finding.title || "Suggested fix"}** (\`${String(c.finding.severity || "low").toUpperCase()}\`)`,
-        ...(c.finding.detail ? [String(c.finding.detail).split("\n\n@@")[0].trim()] : []),
-        ...(c.finding.suggestion ? [fence(String(c.finding.suggestion), "suggestion")] : []),
-      ]),
-    ].join("\n");
-    await ghAsApp(repo, "pr", "comment", r.pr.url, "--body", fallbackBody);
+    const sections = failed.flatMap((c) => [
+      "",
+      inlineAnchor(c.finding).marker,
+      `#### \`${c.path}:L${c.line}\` — **${c.finding.title || "Suggested fix"}** (\`${String(c.finding.severity || "low").toUpperCase()}\`)`,
+      ...(c.finding.detail ? [String(c.finding.detail).split("\n\n@@")[0].trim()] : []),
+      ...(c.finding.suggestion ? [fence(String(c.finding.suggestion), "suggestion")] : []),
+    ]).join("\n").replace(/^\n/, "");
+    await postFallback(r, repo, own, [FALLBACK_MARK, `### 🦦 CodeOtter — Inline Suggestion${failed.length === 1 ? "" : "s"}`, "", sections].join("\n"), sections);
   }
   return {
     posted: comments.length,
@@ -746,13 +786,9 @@ export async function postInlineSuggestionsOnPr(r: InlineTarget, repo = repoOf(r
 
 export async function syncPrComments(r: CommentTarget, repo = repoOf(r.pr), { postScores = false, postReview = false, postInlineSuggestions = false, resolveFixed = [], triage = null, extra = [] }: { postScores?: boolean; postReview?: boolean; postInlineSuggestions?: boolean; resolveFixed?: Finding[]; triage?: TriageResult | null; extra?: [string, string, string][] } = {}): Promise<string[]> {
   if (!postScores && !postReview && !postInlineSuggestions && !resolveFixed.length && !triage && !extra.length) return [];
-  const forgeAuthor = isForgeRepo(repo) ? await forgeOf(repo).me(repo) : null;
-  const github = isForgeRepo(repo) ? null : await githubCommenter(repo).catch(() => null);
-  let existingComments: { id?: number | string; body?: unknown; user?: { id?: unknown; login?: unknown } | null }[] = [];
+  let own: OwnComments;
   try {
-    const raw = isForgeRepo(repo) ? JSON.stringify(await forgeOf(repo).comments(repo, r.pr.number)) : await ghAsync(["api", "--paginate", "--slurp", `repos/${repo}/issues/${r.pr.number}/comments?per_page=100`]).then((s) => JSON.stringify(JSON.parse(s).flat()));
-    const parsed: unknown = JSON.parse(raw);
-    if (Array.isArray(parsed)) existingComments = parsed as typeof existingComments;
+    own = await ownPrComments(repo, r.pr.number);
   } catch (e) {
     if (isForgeRepo(repo)) throw e;
     r.commentError = [r.commentError, `Listing PR comments: ${(e as Error).message}`].filter(Boolean).join("; ");
@@ -760,19 +796,10 @@ export async function syncPrComments(r: CommentTarget, repo = repoOf(r.pr), { po
   }
 
   const upsert = async (marker: string, body: string, label: string): Promise<string> => {
-    const mine = (c: (typeof existingComments)[number]) => isForgeRepo(repo)
-      ? !!forgeAuthor && forgeAuthor.id !== undefined && forgeAuthor.id !== "" && String(c.user?.id ?? "") === String(forgeAuthor.id)
-      : !!github && typeof c.user?.login === "string" && c.user.login.toLowerCase() === github.login.toLowerCase();
-    const existing = existingComments.find((c) => typeof c?.body === "string" && c.body.includes(marker) && mine(c));
+    const existing = own.mine.find((c) => String(c.body).includes(marker));
     if (existing?.id) {
-      if (isForgeRepo(repo)) {
-        await forgeOf(repo).editComment(repo, r.pr.number, existing.id, body);
-        return `${label} (updated)`;
-      }
-      if (github) {
-        await github.gh(["api", "--method", "PATCH", `repos/${repo}/issues/comments/${Number(existing.id)}`, "-f", `body=${body}`]);
-        return `${label} (updated)`;
-      }
+      await own.edit(existing.id, body);
+      return `${label} (updated)`;
     }
     await createPrComment(r.pr.url, repo, r.pr.number, body);
     return label;
