@@ -10,7 +10,7 @@ test("review file names", async (ctx) => {
   Object.assign(process.env, { CODEOTTER_HOME: home, PATH: dirname(process.execPath) });
   delete process.env.PB_URL;
   ctx.after(() => rmSync(home, { recursive: true, force: true }));
-  const { store, SCORES } = await import("../core/store.ts");
+  const { store, SCORES } = await import("../core/store.net.ts");
   type Review = Parameters<typeof store.put>[0];
   const review = (url: string, title: string) => ({ pr: { url, number: 1, title }, review: { verdict: "comment", scores: { quality: 50 }, findings: [] }, blast: { score: 1 }, at: "2026-12-01T00:00:00Z" }) as unknown as Review;
 
