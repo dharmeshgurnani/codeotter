@@ -1,7 +1,7 @@
 // Model Context Protocol dispatch, tools and prompts.
 import { REPO_RE, VERSION } from "./config.ts";
 import { S1_GATES, S1_SCORES, customGates } from "./engines.ts";
-import { store } from "./store.ts";
+import { store } from "./store.net.ts";
 import { parsePrUrl, validPrUrl } from "./git.ts";
 import { reviewConfig } from "./context.ts";
 import { repoRules } from "./learned.ts";

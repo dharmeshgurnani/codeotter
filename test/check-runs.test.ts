@@ -25,7 +25,7 @@ test("check runs and check overrides", async (ctx) => {
   const json = (x: unknown, status = 200) => new Response(JSON.stringify(x), { status, headers: { "content-type": "application/json" } });
 
   const mc = await import("../core/merge-checks.ts");
-  const { store, auditStore } = await import("../core/store.ts");
+  const { store, auditStore } = await import("../core/store.net.ts");
   const { forgetAppTokens } = await import("../core/git.ts");
   const { parseCommand } = await import("../core/pr-tools.ts");
   type Gate = import("../core/engines.ts").Gate;

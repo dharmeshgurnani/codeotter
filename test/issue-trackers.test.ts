@@ -24,7 +24,7 @@ test("issue trackers", async (ctx) => {
   const { ticketRefs, adfToText, fetchJiraTicket, fetchLinearTicket, fetchGithubProjectItem, githubIssueProjectFields, withProjectFields, githubProjects, linkedTickets, clearTicketCache, trackerKeys, jiraBase } = await import("../core/trackers.ts");
   const { fetchLinkedIssues, issueLabel } = await import("../core/context.ts");
   const { SETTINGS_PAGES } = await import("../core/settings-pages.ts");
-  const { store } = await import("../core/store.ts");
+  const { store } = await import("../core/store.net.ts");
 
   const jira = { url: "https://acme.atlassian.net", email: "dev@acme.test", token: "jira-secret", projects: ["ABC", "OPS"] };
   const linear = { apiKey: "lin_api_secret", teams: ["ENG"] };
@@ -211,7 +211,7 @@ test("issue trackers", async (ctx) => {
   assert.deepEqual(await withProjectFields(base, { github }), base, "a GitHub error leaves the issue as it was");
   const noGh = await withProjectFields(base, { github: { projects: ["acme/4"] } });
   assert.deepEqual(noGh, base, "without a token and without gh the issue is unchanged");
-  const { guarded, resetOutbound, setLimit } = await import("../core/outbound.ts");
+  const { guarded, resetOutbound, setLimit } = await import("../core/outbound.net.ts");
   setLimit("github", { failures: 1, coolMs: 60_000 });
   resetOutbound();
   reply = () => json({ message: "down" }, 502);

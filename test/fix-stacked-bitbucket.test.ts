@@ -45,8 +45,8 @@ test("/fix stacked on Bitbucket Cloud and Data Center", async (ctx) => {
   };
   ctx.after(() => { globalThis.fetch = realFetch; rmSync(home, { recursive: true, force: true }); });
   const { fixStacked } = await import("../core/fix.ts");
-  const { makeForge } = await import("../core/forges.ts");
-  const { store } = await import("../core/store.ts");
+  const { makeForge } = await import("../core/forges.forge.ts");
+  const { store } = await import("../core/store.net.ts");
 
   const HEAD = "abc1234def5678abc1234def5678abc1234def56";
   const BRANCH = "codeotter/fix-7-abc1234";

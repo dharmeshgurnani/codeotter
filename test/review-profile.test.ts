@@ -15,7 +15,7 @@ test("review profile", async (ctx) => {
   const { PROFILES, REVIEW_DEFAULTS, postable, resolveReview, reviewConfig, storedReview } = await import("../core/context.ts");
   const { prompt } = await import("../core/engines.ts");
   const { syncPrComments } = await import("../core/review.ts");
-  const { store } = await import("../core/store.ts");
+  const { store } = await import("../core/store.net.ts");
   const realFetch = globalThis.fetch;
   try {
     assert.deepEqual(resolveReview({}), REVIEW_DEFAULTS);

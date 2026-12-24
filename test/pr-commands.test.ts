@@ -1,7 +1,7 @@
 // Pull request comment commands.
 import assert from "node:assert";
 import { serverBlock } from "./helpers/server-blocks.ts";
-import { makeForge } from "../core/forges.ts";
+import { makeForge } from "../core/forges.forge.ts";
 import { test } from "node:test";
 
 type Commands = {

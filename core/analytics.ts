@@ -1,9 +1,9 @@
 // Review-run and suggestion events, and the Analytics report.
-import { store } from "./store.ts";
+import { store } from "./store.net.ts";
 import { ANALYTICS_DAYS } from "./config.ts";
 import { mergedPrs, repoLabel } from "./git.ts";
 import { duration } from "./review-next.ts";
-import type { PullRequest } from "./forges.ts";
+import type { PullRequest } from "./forges.forge.ts";
 import { seesAll, visibleRepos } from "./access.ts";
 import type { Viewer } from "./access.ts";
 import type { Severity } from "./engines.ts";

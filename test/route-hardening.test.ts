@@ -20,8 +20,8 @@ test("route hardening", async (ctx) => {
   ctx.after(() => { globalThis.fetch = realFetch; rmSync(home, { recursive: true, force: true }); });
 
   const { initializeCore } = await import("../core/server.ts");
-  const { app } = await import("../core/app.ts");
-  const { store } = await import("../core/store.ts");
+  const { app } = await import("../core/app.http.ts");
+  const { store } = await import("../core/store.net.ts");
   await initializeCore();
   const post = async (path: string, body: unknown): Promise<[number, Record<string, unknown>]> => {
     const res = await app.request(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });

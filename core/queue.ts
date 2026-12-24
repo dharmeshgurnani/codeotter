@@ -1,10 +1,10 @@
 // The pull request queue, polls, webhooks and forge hooks.
 import { spawn } from "node:child_process";
 import { randomBytes, createHmac, timingSafeEqual } from "node:crypto";
-import { secretMatches } from "./forges.ts";
+import { secretMatches } from "./forges.forge.ts";
 import { APP_URL, FORGE_API, FORGES, IS_SERVER, PORT, REPO_RE } from "./config.ts";
-import { store } from "./store.ts";
-import { guardedFetch } from "./outbound.ts";
+import { store } from "./store.net.ts";
+import { guardedFetch } from "./outbound.net.ts";
 import { createGitHubAppJwt, forgeId, forgeOf, forgetGithubRepos, ghEnv, isForgeRepo, nativeRepo, normalizeForgePr, openPrs, repos } from "./git.ts";
 import { effectiveRules, reviewConfig, shaMatch } from "./context.ts";
 import { skipReason } from "./repo-rules.ts";
@@ -15,8 +15,8 @@ import { repoOf } from "./views.ts";
 import { AUTO, withActor } from "./audit.ts";
 import { collectFeedback } from "./learned.ts";
 import type { ChildProcess } from "node:child_process";
-import type { HookHeaders } from "./forges.ts";
-import type { WebhookDelivery } from "./store.ts";
+import type { HookHeaders } from "./forges.forge.ts";
+import type { WebhookDelivery } from "./store.net.ts";
 import type { PrComment } from "./pr-tools.ts";
 
 export interface QueuedPr { url: string; number?: number; headRefOid: string; isDraft?: boolean; labels?: ({ name?: string } | null)[]; title?: string; author?: { login?: string }; baseRefName?: string }

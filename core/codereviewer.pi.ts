@@ -1,9 +1,9 @@
 // CodeReviewer as a Pi model.
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
 import type { AssistantMessage, AssistantMessageEventStream, ToolCall } from "@earendil-works/pi-ai";
-import { ensureSidecar } from "./local-models.ts";
-import { guardedFetch } from "./outbound.ts";
-import type { LocalModel } from "./local-models.ts";
+import { ensureSidecar } from "./local-models.net.ts";
+import { guardedFetch } from "./outbound.net.ts";
+import type { LocalModel } from "./local-models.net.ts";
 import type { LlmConfig } from "./models.ts";
 
 interface Hunk { file: string; diff: string; header?: string }

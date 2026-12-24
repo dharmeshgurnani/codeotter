@@ -19,10 +19,10 @@ test("custom pre-merge checks", async (ctx) => {
 
   const { normalizeChecks, normalizeReview, REVIEW_DEFAULTS } = await import("../core/context.ts");
   const { judge, s1Questions, scoreWithSystemOne } = await import("../core/engines.ts");
-  const { sidecars } = await import("../core/local-models.ts");
+  const { sidecars } = await import("../core/local-models.net.ts");
   const { checksStatus } = await import("../core/merge-checks.ts");
   const { formatReviewComment, formatScoresComment } = await import("../core/comments.ts");
-  type LocalModel = import("../core/local-models.ts").LocalModel;
+  type LocalModel = import("../core/local-models.net.ts").LocalModel;
   type Gate = import("../core/engines.ts").Gate;
 
   const checks = normalizeChecks([

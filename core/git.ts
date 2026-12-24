@@ -5,10 +5,10 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { defaultRepo, FORGE_API, FORGE_IDS, FORGES, OWNER_RE, REPO_RE } from "./config.ts";
-import { PB_URL, store } from "./store.ts";
-import { guarded, guardedFetch } from "./outbound.ts";
-import { FIX_BRANCH_RE, MERGED_MAX, ownReview } from "./forges.ts";
-import type { ApiOptions, GitFetch, PullRequest, StackedOps } from "./forges.ts";
+import { PB_URL, store } from "./store.net.ts";
+import { guarded, guardedFetch } from "./outbound.net.ts";
+import { FIX_BRANCH_RE, MERGED_MAX, ownReview } from "./forges.forge.ts";
+import type { ApiOptions, GitFetch, PullRequest, StackedOps } from "./forges.forge.ts";
 
 export interface ParsedPr { repo: string; number: number; selfHosted: boolean }
 export interface GitHubAppConfig { id?: string | number; pem?: string; owner?: string }

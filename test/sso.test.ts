@@ -117,7 +117,7 @@ globalThis.fetch = async (input, init) => {
 ctx.after(() => { globalThis.fetch = realFetch; rmSync(home, { recursive: true, force: true }); });
 
 const { SETTINGS_PAGES } = await import("../core/settings-pages.ts");
-const { app } = await import("../core/app.ts");
+const { app } = await import("../core/app.http.ts");
 const oauthPage = SETTINGS_PAGES.oauth;
 const ssoRow = async () => ((await oauthPage.load()) as unknown as OAuthPage).values.signin.rows.find((r) => r.id === "sso");
 const save = (values: Record<string, unknown>, toggle = true) => oauthPage.save({ signin: { rows: [{ id: "sso", edited: true, toggle, settings: { values } }] } });

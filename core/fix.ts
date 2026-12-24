@@ -1,5 +1,5 @@
 // Fix with AI prompts and the /fix command.
-import { store } from "./store.ts";
+import { store } from "./store.net.ts";
 import { createPrComment, forgeOf, githubStacked, isForgeRepo, readPr } from "./git.ts";
 import { audit, orgOfRepo } from "./audit.ts";
 import { askModel, llmConfig } from "./models.ts";
@@ -8,7 +8,7 @@ import { deriveSuggestionFromDetail } from "./engines.ts";
 import { postInlineSuggestionsOnPr, resolvePr } from "./review.ts";
 import type { PullRequest } from "./context.ts";
 import type { Finding } from "./engines.ts";
-import type { FixFile, StackedOps } from "./forges.ts";
+import type { FixFile, StackedOps } from "./forges.forge.ts";
 
 export interface PromptPr { url: string; number: number; title?: string; headRefName?: string; baseRefName?: string }
 export interface PromptContext { repo: string; pr: PromptPr; guide?: string | null }

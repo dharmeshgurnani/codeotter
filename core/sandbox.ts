@@ -5,7 +5,7 @@ import { randomBytes } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, lstatSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { store } from "./store.ts";
+import { store } from "./store.net.ts";
 import { askModel, askSystemOne } from "./models.ts";
 import type { LlmConfig, S1Config, S1Questions } from "./models.ts";
 

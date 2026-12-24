@@ -16,9 +16,9 @@ test("audit log", async (ctx) => {
   ctx.after(() => { globalThis.fetch = realFetch; rmSync(home, { recursive: true, force: true }); });
 
   const { initializeCore } = await import("../core/server.ts");
-  const { app } = await import("../core/app.ts");
+  const { app } = await import("../core/app.http.ts");
   const { audit, exportAudit, MASK, settingsChanges, trimAudit } = await import("../core/audit.ts");
-  const { auditStore } = await import("../core/store.ts");
+  const { auditStore } = await import("../core/store.net.ts");
   await initializeCore();
   const post = (path: string, body: unknown) => app.request(path, { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json" } });
   const raw = () => readFileSync(join(home, "audit.jsonl"), "utf8");

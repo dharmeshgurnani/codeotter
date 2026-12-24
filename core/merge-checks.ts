@@ -1,11 +1,11 @@
 // Merge checks on the head commit and their overrides.
 import { APP_URL } from "./config.ts";
-import { store } from "./store.ts";
+import { store } from "./store.net.ts";
 import { appApi, appInstallationToken, forgeOf, ghAsApp, githubGet, isForgeRepo, parsePrUrl, prUrlFor } from "./git.ts";
 import { reviewConfig } from "./context.ts";
 import { audit, currentActor, orgOfRepo } from "./audit.ts";
 import type { Finding, Gate } from "./engines.ts";
-import type { ForgeComment } from "./forges.ts";
+import type { ForgeComment } from "./forges.forge.ts";
 import type { ReviewRecord } from "./review.ts";
 
 export const CHECKS_CONTEXT = "codeotter/checks";

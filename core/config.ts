@@ -3,8 +3,9 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, existsSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { makeForge } from "./forges.ts";
-import type { Forge, ForgeConfig } from "./forges.ts";
+import { makeForge } from "./forges.forge.ts";
+import type { Forge, ForgeConfig } from "./forges.forge.ts";
+import { guardedFetch } from "./outbound.net.ts";
 
 export const IS_SERVER = !!process.argv[1] && pathToFileURL(realpathSync(join(import.meta.dirname, "server.ts"))).href === pathToFileURL(realpathSync(process.argv[1])).href;
 export const ROOT = resolve(import.meta.dirname, "..");
@@ -48,7 +49,7 @@ export function availableUpdate(): { version: string; url: string } | null {
   if (process.env.CODEOTTER_UPDATE_CHECK === "0") return null;
   if (Date.now() - release.at > 6 * 3600e3) {
     release.at = Date.now();
-    fetch("https://api.github.com/repos/dharmeshgurnani/CodeOtter/releases/latest", { headers: { accept: "application/vnd.github+json", "user-agent": "CodeOtter" }, redirect: "error", signal: AbortSignal.timeout(5000) })
+    guardedFetch("github", "Release check", "https://api.github.com/repos/dharmeshgurnani/CodeOtter/releases/latest", { headers: { accept: "application/vnd.github+json", "user-agent": "CodeOtter" }, redirect: "error", signal: AbortSignal.timeout(5000) })
       .then((r) => (r.ok ? (r.json() as Promise<{ tag_name?: unknown }>) : null))
       .then((j) => {
         const v = String(j?.tag_name || "").replace(/^v/, "");

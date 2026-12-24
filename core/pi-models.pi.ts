@@ -5,9 +5,9 @@ import { anthropicMessagesApi } from "@earendil-works/pi-ai/api/anthropic-messag
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
 import { typesafeSystemOneApi } from "@earendil-works/pi-ai/api/typesafe-system-one.lazy";
 import { PROVIDERS, S1_PROVIDERS } from "./providers.ts";
-import { ensureSidecar } from "./local-models.ts";
+import { ensureSidecar } from "./local-models.net.ts";
 import { refusesTemperature } from "./sampling.ts";
-import { guardedFetch } from "./outbound.ts";
+import { guardedFetch } from "./outbound.net.ts";
 import type { LlmConfig, S1Answers, S1Config, S1Questions, S1State } from "./models.ts";
 
 const headersFor = (apiKey: string): Record<string, string | null> => ({ "user-agent": "codeotter", ...(apiKey ? {} : { authorization: null }) });
@@ -80,7 +80,7 @@ const withSignatures = (messages: unknown[], seen: Signatures): unknown[] => !se
     ? { ...m, tool_calls: m.tool_calls.map((tc: unknown) => (isRecord(tc) && typeof tc.id === "string" && seen.has(tc.id) ? { ...tc, extra_content: seen.get(tc.id) } : tc)) }
     : m);
 
-interface Wire { fetch: typeof fetch; failure: () => unknown }
+interface Wire { fetch: typeof globalThis.fetch; failure: () => unknown }
 function wire(key: string, label: string, errorLabel: string, base: string, provider: string, timeoutMs: number, convert: (res: Response) => Promise<Response>, retryBody: (status: number, reply: string, body: string) => string = () => ""): Wire {
   let failure: unknown;
   const timeout = AbortSignal.timeout(timeoutMs);

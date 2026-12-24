@@ -219,12 +219,12 @@ export function pbPassword(create: boolean): string {
   return fresh;
 }
 
+export const pbHealthy = (ms: number): Promise<boolean> => fetch(`${PB_URL}/api/health`, { signal: AbortSignal.timeout(ms) }).then((r) => r.ok, () => false);
+
 async function startPocketBase() {
   if (!PB_URL) return;
   const pbBin = findPocketBase();
-  const reachable = await fetch(`${PB_URL}/api/health`, { signal: AbortSignal.timeout(1000) })
-    .then((r) => r.ok)
-    .catch(() => false);
+  const reachable = await pbHealthy(1000);
   if (!pbBin) return;
   const url = new URL(PB_URL);
   if (!["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) return;
@@ -257,9 +257,7 @@ async function startPocketBase() {
 
   for (let i = 0; i < 20; i++) {
     if (startError) throw new Error(`Could not start PocketBase: ${startError.message}`);
-    const ok = await fetch(`${PB_URL}/api/health`, { signal: AbortSignal.timeout(1000) })
-      .then((r) => r.ok)
-      .catch(() => false);
+    const ok = await pbHealthy(1000);
     if (ok) {
       if (IS_SERVER) console.log(`PocketBase auto-started at ${PB_URL}`);
       return;

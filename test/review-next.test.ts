@@ -84,7 +84,7 @@ test("review next: ranking, groups, SLA, org scope and developer filtering", asy
   const { ghPrRows } = await import("../core/git.ts");
   const { reviewTimes } = await import("../core/analytics.ts");
   const { initializeCore } = await import("../core/server.ts");
-  const { app } = await import("../core/app.ts");
+  const { app } = await import("../core/app.http.ts");
   await initializeCore();
 
   assert.equal(branchPrefix("feat/auth-1"), "feat/auth");

@@ -9,7 +9,7 @@ import type { TransformCallback } from "node:stream";
 import type { ReadableStream as NodeReadableStream } from "node:stream/web";
 import { join } from "node:path";
 import { fileSize, modelPath, modelReady, runtimeAssets, runtimeBin, runtimeDir, RUNTIMES } from "./providers.ts";
-import { store } from "./store.ts";
+import { store } from "./store.net.ts";
 
 export type ModelKind = "s1" | "llm";
 export interface LocalModel {

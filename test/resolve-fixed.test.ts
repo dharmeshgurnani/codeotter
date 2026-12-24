@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { serverBlock } from "./helpers/server-blocks.ts";
 
 process.env.CODEOTTER_HOME = mkdtempSync(join(tmpdir(), "codeotter-resolve-"));
-const { makeForge } = await import("../core/forges.ts");
+const { makeForge } = await import("../core/forges.forge.ts");
 
 interface F { file: string; line?: number; severity: string; title: string; detail: string }
 type Sent = { method: string; url: string; body?: Record<string, unknown> };

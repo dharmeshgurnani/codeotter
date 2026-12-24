@@ -43,7 +43,7 @@
     "test:sso": "node test/integration/sso.test.ts --live",
     "test:sandbox": "node test/integration/sandbox.test.ts --live",
     "build": "npm --prefix web install --include=dev --no-audit --no-fund && npm --prefix web run build",
-    "lint": "tsc -p .",
+    "lint": "oxlint core",
     "test": "tsc -p . && node --test --test-concurrency=4 \"test/*.test.ts\" && npm --prefix web test",
     "test:core": "node --test --test-concurrency=4 \"test/*.test.ts\"",
     "test:pack": "node --test test/package/npm-pack.test.ts",
@@ -69,6 +69,7 @@
     "@resvg/resvg-js": "^2.6.2",
     "@types/blessed": "^0.1.27",
     "@types/node": "^26.6.11",
+    "oxlint": "^1.99.0",
     "typescript": "^5.9.3"
   },
   "engines": {

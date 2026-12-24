@@ -21,7 +21,7 @@ test("sandbox head fetch on every provider", async (ctx) => {
   const realFetch = globalThis.fetch;
   globalThis.fetch = (async () => { throw new Error("no network in this test"); }) as typeof fetch;
   const S = await import("../core/sandbox.ts");
-  const { makeForge } = await import("../core/forges.ts");
+  const { makeForge } = await import("../core/forges.forge.ts");
   const { prFetchSource } = await import("../core/git.ts");
   type Kind = Parameters<typeof makeForge>[1]["kind"];
   const forge = (id: string, kind: Kind, url: string, token: string, more: { user?: string; fixed?: boolean } = {}) => makeForge(id, { kind, label: id, url, token, ...more });

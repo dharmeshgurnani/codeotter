@@ -3,7 +3,7 @@ import assert from "node:assert";
 import { createHmac, timingSafeEqual, randomBytes } from "node:crypto";
 import { test } from "node:test";
 import { serverBlocks } from "./helpers/server-blocks.ts";
-import { countReactions, makeForge, secretMatches, type ForgeConfig } from "../core/forges.ts";
+import { countReactions, makeForge, secretMatches, type ForgeConfig } from "../core/forges.forge.ts";
 
 type Headers = Record<string, string | undefined>;
 interface Api {

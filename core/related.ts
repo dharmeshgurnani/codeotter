@@ -2,9 +2,9 @@
 import { searchClone } from "./clones.ts";
 import { FORGES, REPO_RE } from "./config.ts";
 import { forgeId, forgeOf, ghAsync, isForgeRepo } from "./git.ts";
-import type { CodeHit } from "./forges.ts";
-import { entryFor } from "./agent.ts";
-import type { AgentEntry } from "./agent.ts";
+import type { CodeHit } from "./forges.forge.ts";
+import { entryFor } from "./agent.pi.ts";
+import type { AgentEntry } from "./agent.pi.ts";
 import type { OutsideCaller, OutsideImpact, RelatedRepoResult } from "./diff.ts";
 
 export const RELATED_MAX = 7;

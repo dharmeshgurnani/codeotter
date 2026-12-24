@@ -1,6 +1,6 @@
 // Jira, Linear and GitHub Projects tickets as linked issues.
-import { store } from "./store.ts";
-import { guardedFetch } from "./outbound.ts";
+import { store } from "./store.net.ts";
+import { guardedFetch } from "./outbound.net.ts";
 import { ghAsync } from "./git.ts";
 import { OWNER_RE, REPO_RE } from "./config.ts";
 import type { LinkedIssue } from "./context.ts";

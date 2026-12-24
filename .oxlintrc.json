@@ -1,0 +1,27 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": [],
+  "categories": { "correctness": "off" },
+  "ignorePatterns": ["web/**", "node_modules/**", "core/pb_migrations/**", "core/runtimes/**"],
+  "jsPlugins": ["./bin/lint-rules.ts"],
+  "rules": {
+    "codeotter/forge-paths": "error",
+    "no-restricted-globals": ["error", { "name": "fetch", "message": "Only *.net.ts files call fetch directly. Fix: use guardedFetch(key, label, url, init) from core/outbound.net.ts. See AGENTS.md (Outbound calls)." }],
+    "no-restricted-properties": ["error", { "object": "globalThis", "property": "fetch", "message": "Only *.net.ts files call fetch directly. Fix: use guardedFetch(key, label, url, init) from core/outbound.net.ts. See AGENTS.md (Outbound calls)." }],
+    "no-restricted-imports": ["error", {
+      "patterns": [
+        { "group": ["@earendil-works/*"], "allowTypeImports": true, "message": "Only *.pi.ts files import Pi at run time. Fix: put the call in core/pi-models.pi.ts, core/agent.pi.ts or core/codereviewer.pi.ts. See AGENTS.md (Backend dependencies)." },
+        { "group": ["hono", "hono/*", "@hono/*"], "message": "Only *.http.ts files know about HTTP. Fix: take values and return results here; do the HTTP in core/app.http.ts or core/routes/*.http.ts. See AGENTS.md (Layout)." }
+      ]
+    }]
+  },
+  "overrides": [
+    { "files": ["core/**/*.net.ts"], "rules": { "no-restricted-globals": "off", "no-restricted-properties": "off" } },
+    { "files": ["core/**/*.pi.ts"], "rules": { "no-restricted-imports": ["error", { "patterns": [
+      { "group": ["hono", "hono/*", "@hono/*"], "message": "Only *.http.ts files know about HTTP. Fix: take values and return results here; do the HTTP in core/app.http.ts or core/routes/*.http.ts. See AGENTS.md (Layout)." }
+    ] }] } },
+    { "files": ["core/**/*.http.ts"], "rules": { "no-restricted-imports": ["error", { "patterns": [
+      { "group": ["@earendil-works/*"], "allowTypeImports": true, "message": "Only *.pi.ts files import Pi at run time. Fix: put the call in core/pi-models.pi.ts, core/agent.pi.ts or core/codereviewer.pi.ts. See AGENTS.md (Backend dependencies)." }
+    ] }] } }
+  ]
+}

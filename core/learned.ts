@@ -1,13 +1,13 @@
 // Learned rules: feedback signals, suggestions and rule health.
 import { createHash } from "node:crypto";
-import { store } from "./store.ts";
+import { store } from "./store.net.ts";
 import { forgeOf, isForgeRepo } from "./git.ts";
 import { getRepoLearnings, reviewConfig, ruleId, setRepoLearnings } from "./context.ts";
 import { askModel, llmConfig } from "./models.ts";
 import { reviewThreads } from "./pr-tools.ts";
 import { audit, AUTO, orgOfRepo } from "./audit.ts";
 import { repoOf } from "./views.ts";
-import type { Reactions, ThreadComment } from "./forges.ts";
+import type { Reactions, ThreadComment } from "./forges.forge.ts";
 import type { ReviewSettings } from "./context.ts";
 import type { Finding } from "./engines.ts";
 

@@ -5,8 +5,8 @@ import { OWNER_RE } from "../config.ts";
 import { SETTINGS_PAGES } from "../settings-pages.ts";
 import { onboardedRepo } from "../access.ts";
 import { auditAction, auditSettings } from "../audit.ts";
-import { cookie, gate, jsonBody, own } from "./middleware.ts";
-import type { Env, Viewer } from "./middleware.ts";
+import { cookie, gate, jsonBody, own } from "./middleware.http.ts";
+import type { Env, Viewer } from "./middleware.http.ts";
 
 export type SettingsScope = { org: string; repo: string };
 type SettingsAction = (body: Record<string, unknown>, ctx: { setCookie: (name: string, value: string, maxAge: number) => void }, scope: SettingsScope, user: Viewer["user"]) => Promise<unknown>;

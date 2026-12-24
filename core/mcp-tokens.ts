@@ -1,6 +1,6 @@
 // Personal access tokens for MCP clients.
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { PB_URL, store } from "./store.ts";
+import { PB_URL, store } from "./store.net.ts";
 import { ssoAllows, userView } from "./access.ts";
 import type { SessionUser } from "./access.ts";
 

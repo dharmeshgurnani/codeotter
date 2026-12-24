@@ -5,7 +5,7 @@ description: Run CodeOtter from source and run the Forgejo, Gitea and Keycloak i
 
 ## Running from source
 
-See the [Quickstart](/docs/quickstart) for `pnpm dev`, `pnpm start` and `pnpm co:start`. The backend, CLI and tests are TypeScript run directly by Node (no build step); `pnpm typecheck` is the strict type check, and `pnpm test` runs it first. Contribution guidelines live in [`CONTRIBUTING.md`](https://github.com/dharmeshgurnani/CodeOtter/blob/main/CONTRIBUTING.md).
+See the [Quickstart](/docs/quickstart) for `pnpm dev`, `pnpm start` and `pnpm co:start`. The backend, CLI and tests are TypeScript run directly by Node (no build step); `pnpm typecheck` is the strict type check, and `pnpm test` runs it first. `pnpm lint` checks that each `core/` file only does what its name allows: `*.pi.ts` imports Pi, `*.http.ts` imports Hono, `*.net.ts` calls `fetch`, `*.forge.ts` builds git server API paths. Contribution guidelines live in [`CONTRIBUTING.md`](https://github.com/dharmeshgurnani/CodeOtter/blob/main/CONTRIBUTING.md).
 
 ## Integration tests
 
@@ -59,7 +59,7 @@ The model checks the design, not the TypeScript. When you change how `enqueuePr(
 
 ## Outbound limits
 
-Every call to a git server, model provider or issue tracker goes through `core/outbound.ts`, keyed by service:
+Every call to a git server, model provider or issue tracker goes through `core/outbound.net.ts`, keyed by service:
 
 | Key | Service |
 | --- | --- |
@@ -75,7 +75,7 @@ Per key:
 - **Circuit breaker**: `failures` consecutive 5xx, 429, network errors or time-outs open it, and calls fail at once with `<service> is failing` for `coolMs`. Then one call goes through: success closes it, failure reopens it. A 4xx answer means the service is up.
 - **Spacing**: request starts at least `minGapMs` apart.
 
-Defaults: `minGapMs: 0`, `failures: 5`, `coolMs: 30000`, `maxWaitMs: 60000`. To limit a service, add a row to `LIMITS` in `core/outbound.ts`, by full key or by family:
+Defaults: `minGapMs: 0`, `failures: 5`, `coolMs: 30000`, `maxWaitMs: 60000`. To limit a service, add a row to `LIMITS` in `core/outbound.net.ts`, by full key or by family:
 
 ```ts
 const LIMITS: Record<string, Partial<Limit>> = {

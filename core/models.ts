@@ -1,12 +1,12 @@
 // Configured models, token metering and one-shot model calls.
 import { AsyncLocalStorage } from "node:async_hooks";
 import { ENV_DEFAULTS, LOCAL, modelReady, PROVIDERS, S1_PROVIDERS } from "./providers.ts";
-import { store } from "./store.ts";
-import { assertModel, classify, complete, withoutThinking } from "./pi.ts";
-import { hunkComments } from "./codereviewer.ts";
+import { store } from "./store.net.ts";
+import { assertModel, classify, complete, withoutThinking } from "./pi-models.pi.ts";
+import { hunkComments } from "./codereviewer.pi.ts";
 import type { Usage as PiUsage } from "@earendil-works/pi-ai";
-import type { LocalModel } from "./local-models.ts";
-import type { ModelSetting } from "./store.ts";
+import type { LocalModel } from "./local-models.net.ts";
+import type { ModelSetting } from "./store.net.ts";
 
 export type S1Question = { type: "score"; instructions: string; criteria: string[] } | { type: "noul"; instructions: string };
 export type S1Questions = Record<string, S1Question>;

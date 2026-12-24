@@ -1,7 +1,7 @@
 // The review engines: prompts, scoring and normalising.
 import { askModel, askSystemOne } from "./models.ts";
-import { readsFiles, runReviewAgent } from "./agent.ts";
-import type { AgentLog } from "./agent.ts";
+import { readsFiles, runReviewAgent } from "./agent.pi.ts";
+import type { AgentLog } from "./agent.pi.ts";
 import type { RepoFiles } from "./repo-files.ts";
 import { blastRadius, compressDiff, splitHunks } from "./diff.ts";
 import { extractHeadSha, issueLabel, REVIEW_DEFAULTS, ruleId } from "./context.ts";

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { serverBlocks } from "./helpers/server-blocks.ts";
-import { makeForge, type ForgeConfig } from "../core/forges.ts";
+import { makeForge, type ForgeConfig } from "../core/forges.forge.ts";
 import { PROVIDERS } from "../core/providers.ts";
 import type { LlmConfig } from "../core/models.ts";
 import { anthropicStream, openAiStream } from "./helpers/llm-stream.ts";
@@ -189,7 +189,7 @@ ctx.diagnostic("gate: bootstrap owner, 403 with login flag once an account exist
 const askHome = mkdtempSync(join(tmpdir(), "codeotter-ask-"));
 process.env.CODEOTTER_HOME = askHome;
 const { askModel } = await import("../core/models.ts");
-const { resetOutbound } = await import("../core/outbound.ts");
+const { resetOutbound } = await import("../core/outbound.net.ts");
 const realFetch = globalThis.fetch;
 const asked = (fetch: () => Promise<Response>): AskModel => async (prompt, config) => {
   resetOutbound();
