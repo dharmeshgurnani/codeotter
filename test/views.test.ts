@@ -28,7 +28,7 @@ test("server-rendered pages escape untrusted text", async (ctx) => {
     rmSync(home, { recursive: true, force: true });
   });
   const { esc, renderHome, renderScore } = await import("../core/views.ts");
-  const { store } = await import("../core/store.ts");
+  const { store } = await import("../core/store.net.ts");
 
   assert.equal(esc(`<a href="x">Tom & Jerry</a>`), "&lt;a href=&quot;x&quot;&gt;Tom &amp; Jerry&lt;/a&gt;");
   assert.equal(esc("&lt;"), "&amp;lt;", "already-escaped text is escaped again");

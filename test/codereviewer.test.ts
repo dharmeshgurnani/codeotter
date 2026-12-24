@@ -38,8 +38,8 @@ test("CodeReviewer batches hunks and hands its comments to submit_review", async
   }) as typeof fetch;
 
   const { LOCAL, modelPath } = await import("../core/providers.ts");
-  const { stopSidecars, venvPython } = await import("../core/local-models.ts");
-  const { codeReviewerStream, hunkComments } = await import("../core/codereviewer.ts");
+  const { stopSidecars, venvPython } = await import("../core/local-models.net.ts");
+  const { codeReviewerStream, hunkComments } = await import("../core/codereviewer.pi.ts");
   ctx.after(() => {
     stopSidecars();
     childProcess.spawn = spawn; childProcess.spawnSync = spawnSync; syncBuiltinESMExports();
