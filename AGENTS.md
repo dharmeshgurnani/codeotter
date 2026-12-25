@@ -79,7 +79,7 @@ Each rule and what enforces it. A "review" rule that is broken twice gets a chec
 | Failed loads are shown | `pnpm lint` (`codeotter/no-swallowed-load` in `web/`) |
 | Outbound calls through `guardedFetch` with a known key | `pnpm lint` (bare `fetch`), `OutboundKey` type in `core/outbound.net.ts` |
 | No classes in `core/` | `pnpm lint` (`codeotter/no-classes`) |
-| No code comments | `pnpm lint` (`codeotter/no-comments`, root and `web/`) |
+| No code comments | `pnpm lint` (`codeotter/no-comments`, `core`, `tui`, `bin`, `test`, `bench`, `.claude`, `.github` and `web/`) |
 | No `any`, no `@ts-ignore` / `@ts-expect-error` | `pnpm typecheck`, `pnpm lint` (`no-explicit-any` root; `ban-ts-comment` root and `web/`) |
 | TypeScript, erasable syntax, `import type` | `pnpm typecheck` (root `tsconfig.json`) |
 | One table | `pnpm lint` (`react/forbid-elements` in `web/`; `data-table.tsx`, `markdown.tsx` exempt) |
