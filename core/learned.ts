@@ -96,9 +96,10 @@ export async function collectFeedback(repo: string, prUrl: string, final = false
     for (const [f, o] of findings) {
       if (!f?.file || f.severity === "nit") continue;
       const title = f.title || "Suggested fix";
-      const id = signalId(prUrl, f.file, title);
+      const id = signalId(prUrl, f.file, f.translation?.title || title);
       let s = st.signals.find((x) => x.id === id);
       if (!s) st.signals.push((s = { id, file: clip(f.file, 300), title: clip(title, 160), detail: "", up: 0, down: 0, replies: [], pushback: false, outcome: "open", at: now() }));
+      if (f.translation) s.title = clip(title, 160);
       if (f.rule && !s.rule) s.rule = f.rule;
       const thread = ours.get(id);
       const rule = s.rule ? ruleOf(st, learnings, s.rule) : null;

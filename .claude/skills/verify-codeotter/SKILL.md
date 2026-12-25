@@ -11,13 +11,13 @@ One script does everything. Run it from the repository root:
 node .claude/skills/verify-codeotter/control.ts prove review-pr
 ```
 
-`prove <feature...>` launches a fresh instance, runs the doctor, drives the named journeys, writes the evidence and cleans up, also when a step fails. Exit code 0 means every step held. The journeys are `onboarding`, `settings`, `review-diff`, `review-pr` and `sign-in`; [features/README.md](features/README.md) says which user paths each one covers. Below, `control` stands for `node .claude/skills/verify-codeotter/control.ts`.
+`prove <feature...>` launches a fresh instance, runs the doctor, drives the named journeys, writes the evidence and cleans up, also when a step fails. Exit code 0 means every step held. The journeys are `onboarding`, `settings`, `review-diff`, `review-pr`, `review-language` and `sign-in`; [features/README.md](features/README.md) says which user paths each one covers. Below, `control` stands for `node .claude/skills/verify-codeotter/control.ts`.
 
 Rules that hold for every run:
 
 - Drive only an instance this script launched. The developer's own CodeOtter may be running on 4747, 5173, 3000 or 8090; the script never uses those ports, and neither do you.
 - Never run a save-then-clear flow against an instance you did not launch.
-- No real API keys or tokens. The stub answers as the language model, System One and a Gitea server.
+- No real API keys or tokens. The stub answers as the language model, System One, Sarvam's translation API, and a Gitea server.
 - Stop instances with `control cleanup`, never by process name.
 
 ## Launch
@@ -89,5 +89,5 @@ In the pull request, paste the commands and `summary.md`, and drag in the screen
 | `instance.ts` | Launch, doctor, cleanup and the isolated environment |
 | `browser.ts` | Chromium, screenshots, page actions |
 | `journeys.ts` | The mapped journeys, plus the `api` and `cli` calls |
-| `stub.ts`, `fixture.ts` | The stub model, System One and Gitea server, and the pull request they serve |
+| `stub.ts`, `fixture.ts` | The stub model, System One, Sarvam and Gitea server, and the pull request they serve |
 | `offline.ts` | The preload that refuses outside requests |

@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { capture, sessionFile, withPage } from "./browser.ts";
 import type { Page } from "./browser.ts";
-import { ACCESS_TOKEN, DIFF, FINDING, PR, SUMMARY } from "./fixture.ts";
+import { ACCESS_TOKEN, DIFF, FINDING, inHindi, PR, SARVAM_KEY, SUMMARY } from "./fixture.ts";
 import { appEnv, errorText, OFFLINE, ROOT } from "./instance.ts";
 import type { Run } from "./instance.ts";
 
@@ -248,6 +248,78 @@ async function reviewPr({ run, step, shot, keep }: Journey) {
   });
 }
 
+async function reviewLanguage({ run, step, shot, keep }: Journey) {
+  await setUp(run);
+  await call(run, "POST", "/api/settings/model", engines(run));
+  const url = `${run.stub}/${PR.repo}/pulls/${PR.number}`;
+  const reviewUrl = `/review?pr=${encodeURIComponent(url)}`;
+  const comments = () => writes(run).filter((r) => /\/(comments|reviews)(\/\d+)?$/.test(r.path));
+  const rerun = (page: Page) => page.getByRole("button", { name: "Re-run AI review" });
+  await withPage(run, async (page) => {
+    await step("Choose Hindi for a repository before a Sarvam key is saved", async () => {
+      const res = await api(run, "POST", `/api/settings/repo?org=gitea~acme&repo=${REPO}`, { repo: { language: "hi-IN" } });
+      assert.equal(res.status, 500);
+      assert.match(JSON.stringify(res.body), /need a Sarvam API key/);
+      return `refused: ${JSON.stringify(res.body)}`;
+    });
+    await step("System, Model provider: save the Sarvam key on Translation, choose Test", async () => {
+      await page.goto("/settings/model");
+      const row = page.getByRole("row", { name: /^Translation/ });
+      await row.getByRole("button", { name: "Settings for Translation" }).click();
+      await page.getByRole("textbox", { name: "API key" }).fill(SARVAM_KEY);
+      await page.getByRole("textbox", { name: "Base URL" }).fill(`${run.stub}/sarvam`);
+      const dialog = await shot(page, "1-key");
+      await page.getByRole("dialog").getByRole("button", { name: "Save" }).click();
+      await page.getByRole("dialog").waitFor({ state: "hidden" });
+      await row.getByRole("button", { name: "Test" }).click();
+      await visible(page, /Connected, translated one sentence/);
+      return `row connected, one sentence translated (${dialog}, ${await shot(page, "2-tested")})`;
+    });
+    await step("Repository settings: choose Hindi as Review language, Save, reload", async () => {
+      await page.goto(`/repo/${REPO}/settings`);
+      const picklist = page.getByLabel("Review language");
+      await picklist.selectOption("hi-IN");
+      const posted = page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/api/settings/repo");
+      await page.getByRole("button", { name: "Save", exact: true }).first().click();
+      assert.equal((await posted).status(), 200);
+      await page.reload();
+      await picklist.waitFor();
+      assert.equal(await picklist.inputValue(), "hi-IN");
+      return `Hindi kept after a reload (${await shot(page, "3-language")})`;
+    });
+    await step("Review the pull request", async () => {
+      await page.goto(reviewUrl);
+      await visible(page, inHindi(SUMMARY));
+      await rerun(page).and(page.locator(":enabled")).waitFor();
+      await visible(page, inHindi(FINDING.title));
+      await visible(page, inHindi(FINDING.detail));
+      assert.equal(await page.getByText(FINDING.title, { exact: true }).count(), 0, "the English title is on the page");
+      await visible(page, FINDING.suggestion.trim());
+      return `summary and finding in Hindi, suggested code unchanged (${await shot(page, "4-review")})`;
+    });
+    await step("Second view: stored review and what reached the git server", async () => {
+      const { reviewed } = await call<{ reviewed: { review: { summary: string; translation: { language: string; summary: string }; findings: { title: string; translation: { title: string } }[] } }[] }>(run, "GET", "/api/reviews?org=gitea~acme");
+      const { review } = reviewed[0];
+      assert(review.summary.startsWith(SUMMARY) && review.translation.summary.startsWith(inHindi(SUMMARY)));
+      assert.deepEqual([review.findings[0].title, review.findings[0].translation.title], [FINDING.title, inHindi(FINDING.title)]);
+      const posted = comments().map((r) => r.body || "");
+      assert(posted.some((b) => b.includes("codeotter:review") && b.includes(inHindi(SUMMARY))), "no translated review comment");
+      const inline = posted.find((b) => b.includes("codeotter:suggestion")) || "";
+      assert(inline.includes(inHindi(FINDING.title)) && inline.includes(FINDING.suggestion.trim()), "no translated inline comment");
+      return `English and Hindi stored side by side; review and inline comments posted in Hindi (${keep("stored.json", review)}, ${keep("posted.json", posted)})`;
+    });
+    await step("Choose Tamil, then re-run the AI review while Sarvam refuses requests", async () => {
+      await call(run, "POST", `/api/settings/repo?org=gitea~acme&repo=${REPO}`, { repo: { language: "ta-IN" } });
+      await fetch(`${run.stub}/stub/out-of-credits`, { method: "POST", body: JSON.stringify({ on: true }) });
+      const before = comments().length;
+      await rerun(page).click();
+      await visible(page, "Sarvam Translate 402: No credits available.");
+      assert.equal(comments().length, before, "something was posted");
+      return `the review failed with Sarvam's message and nothing was posted (${await shot(page, "5-refused")})`;
+    });
+  });
+}
+
 async function signIn({ run, step, shot, keep }: Journey) {
   assert(run.pb, "Sign-in needs PocketBase: launch with --pocketbase");
   assert.equal((await api(run, "GET", "/api/settings/accounts", undefined, "")).status, 200, "An account already exists: launch a fresh run");
@@ -301,7 +373,7 @@ async function signIn({ run, step, shot, keep }: Journey) {
   });
 }
 
-export const JOURNEYS: Record<string, (j: Journey) => Promise<void>> = { onboarding, settings, "review-diff": reviewDiff, "review-pr": reviewPr, "sign-in": signIn };
+export const JOURNEYS: Record<string, (j: Journey) => Promise<void>> = { onboarding, settings, "review-diff": reviewDiff, "review-pr": reviewPr, "review-language": reviewLanguage, "sign-in": signIn };
 
 /** Drives one mapped feature, records every step and returns whether all of them held. */
 export async function drive(run: Run, feature: string): Promise<boolean> {

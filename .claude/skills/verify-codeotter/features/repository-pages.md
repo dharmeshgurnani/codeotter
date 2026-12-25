@@ -6,7 +6,7 @@ Each onboarded repository of the active organization has its own group in the si
 
 - `repo-reviews` lists the repository's reviews with author, effort, quality, blast radius and verdict.
 - `repo-open` lists unreviewed open pull requests with `Review →` and a link to the git server.
-- `repo-review` sets profile, posting, auto-review, skip rules, path rules, pre-merge checks, related repositories, guidelines and rule health (`Review`).
+- `repo-review` sets profile, [review language](./review-language.md), posting, auto-review, skip rules, path rules, pre-merge checks, related repositories, guidelines and rule health (`Review`).
 - `repo-learnings` lists learned rules with `Accept`, `Reject` / `Remove`, `Lock` / `Unlock`, `Switch on` / `Switch off` (`Learnings`).
 - `repo-queue` overrides the SLA and lists suggested reviewers (`Review queue`).
 - `repo-sandbox` configures the Docker test run (`Sandbox run`).

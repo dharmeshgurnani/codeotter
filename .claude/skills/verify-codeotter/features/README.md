@@ -17,7 +17,7 @@ One file per user-facing feature, in the user's words: what it does, how a user 
 - A bullet that says **step N** is proved by that step of `control drive <feature>`; the step and what it observed are in `<feature>/steps.md`.
 - Use ARIA roles and accessible names. Keep quoted names unchanged.
 - Write page and API paths without the leading slash.
-- One instance can run `onboarding`, `settings`, `review-diff` and `review-pr` in that order. `onboarding` and `sign-in` each need an instance where they have not run yet.
+- One instance can run `onboarding`, `settings`, `review-diff` and `review-pr` in that order. `review-language` needs its own instance: it leaves Sarvam refusing requests. `onboarding` and `sign-in` each need an instance where they have not run yet.
 
 ## Proof and skip reporting
 
@@ -46,6 +46,7 @@ Journeys (`control prove <feature>`):
 - [Settings](./settings.md): editing and testing the model provider, secrets, the audit log.
 - [Review a diff](./review-diff.md): the CLI, the CI gate and the MCP tool.
 - [Review a pull request](./review-pr.md): from Home to a stored review and comments on the git server.
+- [Review language](./review-language.md): a review translated into an Indian language.
 - [Sign-in](./sign-in.md): turning on a provider, the first owner, and refusing an uninvited account.
 
 No journey yet:

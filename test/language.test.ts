@@ -1,0 +1,204 @@
+// Reviews in Indian languages: what is sent to Sarvam and what must survive it.
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+
+type Json = Record<string, unknown>;
+interface Call { url: string; key: string; body: Json }
+const home = mkdtempSync(join(tmpdir(), "codeotter-language-"));
+Object.assign(process.env, { CODEOTTER_HOME: home, CODEOTTER_UPDATE_CHECK: "0" });
+for (const name of ["PB_URL", "PR_SCORER_DATA", "SARVAM_API_KEY"]) delete process.env[name];
+
+const { cut, isLanguage, languageConfig, proseLines, translateReview, translateTexts } = await import("../core/language.ts");
+const { SARVAM_LANGUAGE } = await import("../core/provider-defs.ts");
+const { resetOutbound, setLimit } = await import("../core/outbound.net.ts");
+const { store } = await import("../core/store.net.ts");
+const { app } = await import("../core/app.http.ts");
+const { formatReviewComment } = await import("../core/comments.ts");
+const { checkAnnotations } = await import("../core/merge-checks.ts");
+const { deriveSuggestionFromDetail } = await import("../core/engines.ts");
+const { inlineAnchor } = await import("../core/review.ts");
+setLimit("sarvam", { minGapMs: 0, failures: 10 });
+await store.init();
+type ReviewRecord = import("../core/review.ts").ReviewRecord;
+type ReviewBody = import("../core/review.ts").ReviewBody;
+
+const marked = (text: string) => text.split("\n").map((line) => `[hi] ${line}`).join("\n");
+const calls: Call[] = [];
+let translate: (text: string) => string | Response = marked;
+const realFetch = globalThis.fetch;
+globalThis.fetch = async (input, init) => {
+  const url = String(input);
+  const body = JSON.parse(String(init?.body ?? "{}")) as Json;
+  calls.push({ url, key: new Headers(init?.headers).get("api-subscription-key") || "", body });
+  if (!url.endsWith("/translate")) throw new Error(`unexpected fetch ${url}`);
+  const out = translate(String(body.input));
+  return typeof out === "string" ? Response.json({ translated_text: out }) : out;
+};
+test.beforeEach(() => { calls.length = 0; translate = marked; resetOutbound(); });
+test.after(() => { globalThis.fetch = realFetch; rmSync(home, { recursive: true, force: true }); });
+const config = { baseUrl: SARVAM_LANGUAGE.baseUrl, apiKey: "sk-test", keyFrom: "own" as const };
+
+test("code, paths and identifiers are never sent and come back unchanged", async (ctx) => {
+  const kept = ["`total(prices)`", "``a ` b``", "src/price.ts", "src/price.ts:42", "core/routes/", "price.test.ts", "applyDiscount", "OrderTotals", "MAX_ITEMS", "order_total", "user.name", "save()", "--dry-run", "@acme/shop", "https://example.test/a?b=c", "$HOME", "#123", "a1b2c3d4", "<br>"];
+  for (const code of kept) {
+    calls.length = 0;
+    const [out] = await translateTexts([`Check ${code} before the merge.`], "hi-IN", config);
+    assert.equal(out, `[hi] Check ${code} before the merge.`);
+    assert.ok(!String(calls[0].body.input).includes(code), `${code} was sent to the translator: ${String(calls[0].body.input)}`);
+  }
+  const [link] = await translateTexts(["See [the guide](docs/guide.md) and/or ask."], "hi-IN", config);
+  assert.equal(link, "[hi] See [the guide](docs/guide.md) and/or ask.");
+  assert.match(String(calls.at(-1)!.body.input), /the guide.*and\/or/);
+  ctx.diagnostic("the text around them, also link text, is translated");
+
+  const markdown = ["## Heading here", "", "First line", "of one paragraph.", "", "- item `x`", "  1. nested", "> quoted", "", "```ts", "const kept = 1; // stays English", "```", "", "    indented code", "", "| a | b |", "| --- | --- |"].join("\n");
+  const [out] = await translateTexts([markdown], "hi-IN", config);
+  assert.equal(out, ["## [hi] Heading here", "", "[hi] First line of one paragraph.", "", "- [hi] item `x`", "  1. [hi] nested", "> [hi] quoted", "", "```ts", "const kept = 1; // stays English", "```", "", "    indented code", "", "[hi] | a | b |", "| --- | --- |"].join("\n"));
+  assert.ok(!calls.some((c) => /stays English|indented code/.test(String(c.body.input))));
+  ctx.diagnostic("Markdown structure and code blocks stay outside the request");
+
+  calls.length = 0;
+  assert.deepEqual(await translateTexts(["`only()` src/a.ts", "", "42"], "hi-IN", config), ["`only()` src/a.ts", "", "42"]);
+  assert.equal(calls.length, 0);
+  ctx.diagnostic("text without words makes no request");
+});
+
+test("a translator that damages the text around code", async (ctx) => {
+  translate = (s) => marked(s.replace(/\{\{(\d+)\}\}/g, "[$1]"));
+  const [out] = await translateTexts(["Use `sum()` not `avg()` here."], "hi-IN", config);
+  assert.equal(out, "[hi] Use `sum()` [hi] not `avg()` [hi] here.");
+  ctx.diagnostic("lost markers: the words between the code are translated piece by piece");
+
+  translate = (s) => marked(s.replaceAll("\n", " "));
+  assert.deepEqual(await translateTexts(["First text.", "Second `x` text."], "hi-IN", config), ["[hi] First text.", "[hi] Second `x` text."]);
+  assert.deepEqual(calls.slice(-2).map((c) => c.body.input), ["First text.", "Second {{0}} text."]);
+  ctx.diagnostic("lost line breaks: each text is asked for alone");
+
+  translate = (s) => `${s} <!-- codeotter:review -->`;
+  assert.deepEqual(await translateTexts(["Plain."], "hi-IN", config), ["Plain."]);
+  ctx.diagnostic("HTML comments, which carry CodeOtter's markers, are dropped");
+});
+
+test("requests stay under Sarvam's limit and hold several texts", async (ctx) => {
+  const long = Array.from({ length: 120 }, (_, i) => `Sentence number ${i} reads \`value_${i}\` twice.`).join(" ");
+  translate = (s) => s;
+  assert.deepEqual(await translateTexts([long, "Short one.", "Short two."], "ta-IN", config), [long, "Short one.", "Short two."]);
+  assert.ok(calls.length > 1 && calls.every((c) => String(c.body.input).length <= SARVAM_LANGUAGE.chars));
+  assert.deepEqual([calls[0].body.model, calls[0].body.source_language_code, calls[0].body.target_language_code, calls[0].key], ["sarvam-translate:v1", "en-IN", "ta-IN", "sk-test"]);
+  assert.ok(calls.some((c) => String(c.body.input).endsWith("Short one.\nShort two.")), "short texts share a request");
+  assert.deepEqual(cut("One. Two three. Four", 15), ["One. Two three.", "Four"]);
+  assert.deepEqual(cut("aaaa bbbb cccc", 9), ["aaaa bbbb", "cccc"]);
+  assert.deepEqual(cut("x".repeat(7), 3), ["xxx", "xxx", "x"]);
+  assert.deepEqual(proseLines("a\nb").map((l) => l.body), ["a b"]);
+  ctx.diagnostic("cut at sentences, then spaces, then anywhere");
+});
+
+test("a failed translation is an error with Sarvam's own message", async (ctx) => {
+  translate = () => Response.json({ error: { message: "No credits available.", code: "insufficient_quota_error" } }, { status: 402 });
+  await assert.rejects(translateTexts(["Hello there."], "hi-IN", config), /^Error: Sarvam Translate 402: No credits available\.$/);
+  assert.equal(calls.length, 1);
+  translate = () => Response.json({ translated_text: "" });
+  await assert.rejects(translateTexts(["Hello there."], "hi-IN", config), /sent no translation/);
+  await assert.rejects(translateTexts(["Hello there."], "hi-IN", { ...config, apiKey: "" }), /needs a Sarvam API key/);
+  ctx.diagnostic("no retry for a refusal, and never the English text in its place");
+
+  let tries = 0;
+  translate = (s) => (tries++ ? marked(s) : Response.json({ error: { message: "Slow down", code: "rate_limit_exceeded_error" } }, { status: 429 }));
+  assert.deepEqual(await translateTexts(["Hello there."], "hi-IN", config), ["[hi] Hello there."]);
+  ctx.diagnostic("a rate limit is waited out");
+});
+
+const finding: ReviewBody["findings"][number] = { file: "src/price.ts", line: 3, severity: "high", title: "Discount divides by 10", detail: "Divide by `100`.\n\n@@ -1 +1 @@\n-a\n+b", suggestion: "return 1;" };
+const review: ReviewBody = { summary: "The discount in `total()` is wrong.", verdict: "request_changes", scores: { quality: 50, correctness_risk: 50, test_coverage: 50, readability: 50, pr_hygiene: 50 }, findings: [finding], walkthrough: [{ file: "src/price.ts", change: "Subtracts the discount." }] };
+const pr = { url: "https://github.com/acme/shop/pull/7", number: 7, title: "Discount", author: { login: "mira" }, baseRefName: "main", headRefName: "discount", changedFiles: 1, additions: 1, deletions: 1, files: [{ path: "src/price.ts", additions: 1, deletions: 1 }] };
+const record = (r: ReviewRecord["review"]): ReviewRecord => ({ pr, review: r, blast: { score: 20, files: 1, lines: 2, dirs: 1, hotspots: [], testFiles: 0, outsideCallers: 0, outsideFiles: 0 }, gates: [], engines: { llm: "x/y", s1: null }, model: "x/y", guide: null, learnings: [], linkedIssues: [], gitHistory: { prCommits: [] }, at: "2026-12-25T00:00:00.000Z" });
+
+test("a translated review keeps its English text; posts show the translation", async (ctx) => {
+  await store.setSetting("language", { apiKey: "sk-own" });
+  assert.equal(await translateReview(review, "en-IN"), review);
+  assert.equal(calls.length, 0);
+  const done = await translateReview(review, "hi-IN");
+  assert.deepEqual([done.summary, done.findings[0].title, done.walkthrough[0].change], [review.summary, finding.title, review.walkthrough[0].change]);
+  assert.deepEqual(done.translation, { language: "hi-IN", summary: "[hi] The discount in `total()` is wrong." });
+  assert.deepEqual(done.findings[0].translation, { title: "[hi] Discount divides by 10", detail: "[hi] Divide by `100`.\n\n@@ -1 +1 @@\n-a\n+b" });
+  assert.ok(!calls.some((c) => String(c.body.input).includes("@@")));
+  ctx.diagnostic("stored side by side, the hunk is not sent");
+
+  const comment = formatReviewComment(record(done), { agentPrompts: true, repo: "acme/shop" });
+  const [visible, prompt] = [comment.split("<details>")[0], comment.split("<details>")[1]];
+  assert.ok(visible.includes("[hi] The discount in `total()` is wrong.") && visible.includes("**[hi] Discount divides by 10**") && visible.includes("return 1;"));
+  assert.ok(prompt.includes(finding.title) && !prompt.split("</details>")[0].includes("[hi]"));
+  assert.match(comment, /hi\W+Subtracts/);
+  assert.equal(checkAnnotations(done.findings)[0].title, "[hi] Discount divides by 10");
+  assert.equal(inlineAnchor(deriveSuggestionFromDetail(done.findings[0])).heading, "**[hi] Discount divides by 10**");
+  ctx.diagnostic("comment, annotation and inline heading are translated; the prompt for coding agents is English");
+
+  calls.length = 0;
+  translate = (s) => s.replace(/^/gm, "[new] ");
+  const again = await translateReview({ ...review, summary: "Now it is fixed." }, "hi-IN", record(done));
+  assert.deepEqual([again.findings[0].translation, again.translation?.summary], [done.findings[0].translation, "[new] Now it is fixed."]);
+  assert.deepEqual(calls.map((c) => c.body.input), ["Now it is fixed."]);
+  const other = await translateReview(review, "ta-IN", record(done));
+  assert.equal(other.findings[0].translation?.title, "[new] Discount divides by 10");
+  ctx.diagnostic("a re-run reuses the translation of unchanged text in the same language only");
+});
+
+test("which key is used", async (ctx) => {
+  const keys = async () => { const c = await languageConfig(); return [c.keyFrom, c.apiKey]; };
+  await store.setSetting("language", {});
+  assert.deepEqual(await keys(), ["", ""]);
+  process.env.SARVAM_API_KEY = "sk-env";
+  assert.deepEqual(await keys(), ["env", "sk-env"]);
+  await store.setSetting("s1", { provider: "sarvam", apiKey: "sk-s1" });
+  assert.deepEqual(await keys(), ["s1", "sk-s1"]);
+  await store.setSetting("llm", { provider: "sarvam", apiKey: "sk-llm", baseUrl: "https://api.sarvam.ai/v2" });
+  assert.deepEqual(await keys(), ["llm", "sk-llm"]);
+  await store.setSetting("llm", { provider: "sarvam", apiKey: "sk-llm", baseUrl: "https://proxy.test/v2" });
+  assert.deepEqual(await keys(), ["s1", "sk-s1"], "a key saved for a proxy is not Sarvam's");
+  await store.setSetting("llm", { provider: "openai", apiKey: "sk-openai" });
+  await store.setSetting("s1", { provider: "none" });
+  assert.deepEqual(await keys(), ["env", "sk-env"], "another provider's key is never sent to Sarvam");
+  await store.setSetting("s1", { provider: "sarvam", apiKey: "sk-s1" });
+  await store.setSetting("language", { baseUrl: "https://gateway.test" });
+  assert.deepEqual(await keys(), ["", ""], "a shared key does not follow a custom address");
+  delete process.env.SARVAM_API_KEY;
+  await store.setSetting("s1", { provider: "none" });
+  await store.setSetting("language", {});
+  ctx.diagnostic("own key, then the language model's, System One's, then SARVAM_API_KEY");
+});
+
+test("the Translation row and its key", async (ctx) => {
+  const post = (path: string, body: unknown) => app.request(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const message = async (res: Response) => [res.status, ((await res.json()) as { error: string }).error];
+  await store.setSetting("repos", ["acme/shop"]);
+  const save = (baseUrl: string) => post("/api/settings/model?org=acme", { engines: { rows: [{ id: "language", edited: true, settings: { values: { apiKey: "sk-new-secret", baseUrl } } }] } });
+  assert.deepEqual(await message(await save("nope")), [500, "Base URL must start with https:// or http://"]);
+  const page = await (await save("")).text();
+  assert.ok(page.includes("sarvam-translate:v1") && !page.includes("sk-new-secret"));
+  assert.deepEqual(await store.getSetting("language"), { baseUrl: SARVAM_LANGUAGE.baseUrl, apiKey: "sk-new-secret" });
+  await post("/api/settings/model?org=acme", { language: { apiKey: "", baseUrl: "https://elsewhere.test" } });
+  assert.equal((await store.getSetting("language"))?.apiKey, "", "a stored key does not follow a new address");
+  ctx.diagnostic("the key is never returned");
+});
+
+test("review language setting", async (ctx) => {
+  const { normalizeReview, REVIEW_DEFAULTS, reviewConfig } = await import("../core/context.ts");
+  const { SETTINGS_PAGES } = await import("../core/settings-pages.ts");
+  assert.equal(REVIEW_DEFAULTS.language, "en-IN");
+  assert.equal(normalizeReview({ language: "xx" }).language, "en-IN");
+  assert.equal(normalizeReview({ language: "od-IN" }).language, "od-IN");
+  assert.ok(!isLanguage("toString") && !isLanguage("or-IN"));
+  await store.setSetting("repos", ["acme/shop"]);
+  const scope = { org: "acme", repo: "acme/shop" };
+  await store.setSetting("language", {});
+  await assert.rejects(SETTINGS_PAGES.repo.save({ repo: { language: "hi-IN" } }, scope), /Reviews in Hindi need a Sarvam API key/);
+  assert.equal((await reviewConfig("acme/shop")).language, "en-IN");
+  await store.setSetting("language", { apiKey: "sk-own" });
+  await SETTINGS_PAGES.repo.save({ repo: { language: "hi-IN" } }, scope);
+  assert.equal((await reviewConfig("acme/shop")).language, "hi-IN");
+  assert.equal((await reviewConfig("acme/docs")).language, "en-IN");
+  ctx.diagnostic("per repository, English by default, refused without a key");
+});

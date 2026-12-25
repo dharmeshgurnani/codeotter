@@ -11,6 +11,8 @@ import type { GuideSetting, RepoSetting } from "./store.net.ts";
 import type { Severity } from "./engines.ts";
 import { CONFIG_FILE, normalizeRules, parseRepoConfig, RULE_DEFAULTS } from "./repo-rules.ts";
 import type { RepoRules } from "./repo-rules.ts";
+import { isLanguage } from "./language.ts";
+import type { ReviewLanguage } from "./language.ts";
 
 export type PrCommit = Partial<Omit<ForgePrCommit, "authors">> & { authors?: { login?: string; name?: string }[] };
 export type PullRequest = Pick<ForgePullRequest, "url" | "number" | "title" | "author" | "baseRefName" | "headRefName" | "changedFiles" | "additions" | "deletions">
@@ -42,6 +44,7 @@ export interface ReviewSettings extends RepoRules {
   ruleMinFixRate: number;
   related: string[];
   rulesSource: RulesSource;
+  language: ReviewLanguage;
 }
 export type CheckMode = "off" | "warn" | "block";
 export interface CustomCheck { name: string; instructions: string; mode: CheckMode; }
@@ -53,7 +56,7 @@ export interface GitHistory { prCommits: GitCommit[]; baseCommits: BaseCommit[];
 export interface LinkedIssue { number: number; key?: string; repo: string; title: string; body: string; state: string; url: string; labels: string[]; }
 export const issueLabel = (i: Pick<LinkedIssue, "number" | "key">): string => i.key || `#${i.number}`;
 
-export const REVIEW_DEFAULTS: ReviewSettings = { maxFindings: 8, diffChars: 90000, contextLines: 16, reflectMin: 5, temperature: 0.2, postScores: true, postReview: true, postInlineSuggestions: true, resolveFixed: true, commands: true, overrides: false, auto: true, agentPrompts: true, gitleaks: false, semgrep: false, trivy: false, related: [], autoLearn: false, promoteAfter: 3, ruleMinSamples: 5, ruleMinFixRate: 20, profile: "balanced", minSeverity: "nit", checks: [], rulesSource: "base", ...RULE_DEFAULTS };
+export const REVIEW_DEFAULTS: ReviewSettings = { maxFindings: 8, diffChars: 90000, contextLines: 16, reflectMin: 5, temperature: 0.2, postScores: true, postReview: true, postInlineSuggestions: true, resolveFixed: true, commands: true, overrides: false, auto: true, agentPrompts: true, gitleaks: false, semgrep: false, trivy: false, related: [], autoLearn: false, promoteAfter: 3, ruleMinSamples: 5, ruleMinFixRate: 20, profile: "balanced", minSeverity: "nit", checks: [], rulesSource: "base", language: "en-IN", ...RULE_DEFAULTS };
 export type ReviewProfile = "chill" | "balanced" | "assertive";
 export const PROFILES: Record<ReviewProfile, Pick<ReviewSettings, "maxFindings" | "reflectMin">> = {
   chill: { maxFindings: 5, reflectMin: 7 },
@@ -114,6 +117,7 @@ export const normalizeReview = (v: { [K in keyof ReviewSettings]?: unknown }): R
   ruleMinFixRate: RULE_MIN_FIX_RATE.includes(Number(v.ruleMinFixRate)) ? Number(v.ruleMinFixRate) : REVIEW_DEFAULTS.ruleMinFixRate,
   related: [...new Set((Array.isArray(v.related) ? (v.related as unknown[]) : []).map(String))].filter((r) => REPO_RE.test(r)),
   rulesSource: v.rulesSource === "head" ? "head" : "base",
+  language: isLanguage(v.language) ? v.language : REVIEW_DEFAULTS.language,
 });
 export const PROMOTE_AFTER = [2, 3, 5, 8];
 export const RULE_MIN_SAMPLES = [3, 5, 10, 20];

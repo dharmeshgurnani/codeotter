@@ -5,7 +5,7 @@ import type { AgentLog } from "./agent.pi.ts";
 import type { RepoFiles } from "./repo-files.ts";
 import { blastRadius, compressDiff, splitHunks } from "./diff.ts";
 import { addedLines, beforeHunk, hunksOf, parseDiff } from "./diff-parse.ts";
-import { parseJsonReply } from "./values.ts";
+import { cleanText as str, isRecord, parseJsonReply } from "./values.ts";
 import { extractHeadSha, issueLabel, REVIEW_DEFAULTS, ruleId } from "./context.ts";
 import { diffFiles, pathInstructionBlock } from "./repo-rules.ts";
 import { analyzerPrompt, isAnalyzerId } from "./analyzers.ts";
@@ -30,10 +30,11 @@ export interface Finding {
   hunk?: string;
   analyzer?: AnalyzerId;
   rule?: string;
+  translation?: { title: string; detail: string };
 }
 export type Verdict = "approve" | "comment" | "request_changes";
 export interface Gate { id: string; label: string; yes: number; pass: boolean; mode?: "warn" | "block"; }
-export interface WalkthroughItem { file: string; change: string; }
+export interface WalkthroughItem { file: string; change: string; translation?: string; }
 export interface IncrementalCommit { sha: string; message: string; author?: string; }
 export interface IncrementalContext {
   prevSha: string;
@@ -58,7 +59,6 @@ export type ReviewScoreKey = Exclude<ScoreKey, "blast_radius">;
 const SCORE_KEYS = Object.keys(S1_SCORES) as ScoreKey[];
 export const REVIEW_SCORE_KEYS = SCORE_KEYS.filter((k): k is ReviewScoreKey => k !== "blast_radius");
 const pct = (n: number): number => Math.max(0, Math.min(100, Math.round(n) || 0));
-const str = (x: unknown, max: number): string => String(x ?? "").replace(/<!--[\s\S]*?(-->|$)/g, "").slice(0, max);
 export type Scores = Record<ReviewScoreKey, number>;
 export interface Judgement {
   summary: string;
@@ -407,6 +407,7 @@ export function deriveSuggestionFromDetail(raw: unknown, diff = ""): Finding {
     ...(Number.isFinite(Number(f?.confidence)) && f?.confidence !== null && f?.confidence !== "" ? { confidence: Math.max(0, Math.min(1, Number(f?.confidence))) } : {}),
     ...(isAnalyzerId(f?.analyzer) ? { analyzer: f.analyzer } : {}),
     ...(typeof f?.rule === "string" && /^[0-9a-f]{12}$/.test(f.rule) ? { rule: f.rule } : {}),
+    ...(isRecord(f?.translation) ? { translation: { title: str(f.translation.title, 2000) || title, detail: str(f.translation.detail, 20_000) } } : {}),
   };
 }
 
@@ -506,7 +507,7 @@ export async function judge(pr: PullRequest, diff: string, c: LlmConfig, r: Revi
     });
     const unanswered = checkGates.filter((x) => Number.isNaN(x.yes)).map((x) => x.g.label);
     if (unanswered.length) throw new Error(`${c.provider}/${c.model} did not answer the pre-merge check(s): ${unanswered.join(", ")}`);
-    let findings: Finding[] = listOf(out.findings).slice(0, 20).map((f) => { const d = deriveSuggestionFromDetail(f, reviewed); delete d.rule; const rule = ruleOf(f); return rule ? { ...d, rule } : d; });
+    let findings: Finding[] = listOf(out.findings).slice(0, 20).map((f) => { const d = deriveSuggestionFromDetail(f, reviewed); delete d.rule; delete d.translation; const rule = ruleOf(f); return rule ? { ...d, rule } : d; });
     if (r.profile === "chill" && !perHunk) findings = findings.filter((f) => f.severity === "high" || f.severity === "medium");
     findings = findings.map(({ analyzer, ...f }) => (analyzer && analyzers.some((a) => a.analyzer === analyzer && a.file === f.file) ? { ...f, analyzer } : f));
     if (!perHunk) findings = findings.slice(0, r.maxFindings);

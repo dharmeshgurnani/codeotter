@@ -4,6 +4,7 @@ import { store } from "./store.net.ts";
 import { appApi, appInstallationToken, forgeOf, ghAsApp, githubGet, isForgeRepo, parsePrUrl, prUrlFor } from "./git.ts";
 import { reviewConfig } from "./context.ts";
 import { audit, currentActor, orgOfRepo } from "./audit.ts";
+import { shownFinding } from "./language.ts";
 import type { Finding, Gate, ReviewScoreKey } from "./engines.ts";
 import type { ForgeComment } from "./forges.forge.ts";
 import type { ReviewRecord } from "./review.ts";
@@ -55,7 +56,7 @@ export function checkConclusion(r: Pick<Publishable, "gates" | "review" | "overr
 const LEVEL: Record<string, CheckAnnotation["annotation_level"]> = { high: "failure", medium: "warning", low: "notice", nit: "notice" };
 const safePath = (p: unknown): p is string => typeof p === "string" && !!p && p.length <= 1000 && !/[\0\r\n]/.test(p) && !p.replace(/^\/+/, "").split("/").some((s) => !s || s === "." || s === "..");
 export function checkAnnotations(findings: Finding[] = []): CheckAnnotation[] {
-  return findings.flatMap((f): CheckAnnotation[] => {
+  return findings.map(shownFinding).flatMap((f): CheckAnnotation[] => {
     const end = Math.round(Number(f.line));
     if (f.dismissed || !safePath(f.file) || !Number.isSafeInteger(end) || end <= 0) return [];
     const start = Math.round(Number(f.startLine));

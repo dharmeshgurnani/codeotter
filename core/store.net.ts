@@ -37,6 +37,7 @@ interface SettingsMap {
   review: Record<string, unknown>;
   llm: ModelSetting;
   s1: ModelSetting;
+  language: ModelSetting;
   triage: TriageSetting;
   triageResults: Record<string, TriageResult>;
   reviewSla: Record<string, number>;

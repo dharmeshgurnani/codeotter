@@ -45,6 +45,15 @@ API key:   sk-...
 
 Use this for self-hosted Ollama, vLLM, LiteLLM proxies, internal AI gateways, or any service that returns OpenAI-shaped JSON. Streaming and tool calling are used when the service supports them; without them the model answers in one reply. Microsoft CodeReviewer is a separate, local option: download it under **Settings → System → Local models**. It writes diff-hunk review comments only, so pair it with a decision model for the scores and gates.
 
+## Translation
+
+The **Translation** row on **Settings → System → Model provider** holds the Sarvam connection for [reviews in Indian languages](/docs/review-features#review-language). It uses `sarvam-translate:v1` and has two settings:
+
+- **API key**: leave it empty to use the Sarvam key of the language model, then of the decision model, then `SARVAM_API_KEY`. Those shared keys are only sent to Sarvam's own address.
+- **Base URL**: `https://api.sarvam.ai` by default. Saving a different address clears a saved key, so enter the key with it.
+
+The review's text goes to Sarvam only when a repository has a review language other than English. Code in the text is replaced by numbered markers before it is translated. **Test** translates one short sentence.
+
 ## Pairing a decision model and a language model
 
 CodeOtter runs two engines, and you pick each one independently:
