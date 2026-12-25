@@ -4,7 +4,7 @@
 # <UDF name="gh_token_password" label="GitHub token (optional, can be set in the app)" default="" />
 # <UDF name="llm_api_key_password" label="Language model API key (optional, can be set in the app)" default="" />
 set -euo pipefail
-ref=v0.15.0
+ref=v0.16.0
 sha256=a213abe230578c007df902fdc09b30af88de97d6ffb26c8f99cd3fe609184249
 domain="${DOMAIN:-}"
 if [ -z "$domain" ]; then
