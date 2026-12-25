@@ -1,3 +1,4 @@
+// Draws the CodeOtter icon in terminals that support Sixel.
 import { readFileSync } from "node:fs";
 import { inflateSync } from "node:zlib";
 import type { Writable } from "node:stream";

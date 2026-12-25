@@ -1,3 +1,4 @@
+// The terminal UI over a local diff.
 import blessed from "blessed";
 import type { Widgets } from "blessed";
 import { panelStyle, terminal } from "./tui-theme.ts";

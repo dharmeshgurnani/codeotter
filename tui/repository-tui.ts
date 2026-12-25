@@ -1,3 +1,4 @@
+// The terminal UI over onboarded repositories.
 import blessed from "blessed";
 import type { Widgets } from "blessed";
 import { copyText } from "./clipboard.ts";

@@ -1,11 +1,11 @@
 // CodeOtter's own oxlint rules: AGENTS.md rules that a check can enforce.
 type Loc = { start: { line: number }; end: { line: number } };
 type Comment = { type: "Line" | "Block" | "Shebang"; value: string; loc: Loc };
-type Node = { type: string; value?: unknown; loc?: Loc; superClass?: Node | null; quasis?: { value: { cooked: string | null } }[]; regex?: { pattern: string }; name?: string; callee?: Node; object?: Node; property?: Node; arguments?: Node[]; properties?: Node[]; key?: Node; test?: Node | null; left?: Node; right?: Node; operator?: string; id?: Node; init?: Node | null; expression?: Node; parent?: Node | null; body?: Node | Node[] | null };
+type Node = { type: string; value?: unknown; loc?: Loc; superClass?: Node | null; quasis?: { value: { cooked: string | null } }[]; regex?: { pattern: string }; name?: string; callee?: Node; object?: Node; property?: Node; arguments?: Node[]; properties?: Node[]; key?: Node; test?: Node | null; left?: Node; right?: Node; operator?: string; id?: Node; init?: Node | null; expression?: Node; source?: Node | null; declaration?: Node | null; kind?: string; parent?: Node | null; body?: Node | Node[] | null };
 type Context = { filename: string; sourceCode: { text: string; getAllComments: () => Comment[] }; report: (r: { node?: Node; loc?: Loc; message: string }) => void };
 
 const FORGE_PATH = /\/api\/v\d+\/|\/rest\/(\$\{\}|api\/latest\/|build-status\/|search\/)|_apis\/|api\.bitbucket\.org\/2\.0/;
-const FORGE_MESSAGE = "Git server API paths are built only in *.forge.ts files. Fix: add the call to the adapter in core/forges.forge.ts and reach it through forgeOf(repo). See AGENTS.md (GitHub, GitLab, Bitbucket...).";
+const FORGE_MESSAGE = "Git server API paths are built only in *.forge.ts files. Fix: add the call to the adapter in core/forges.forge.ts and reach it through forgeOf(repo). See AGENTS.md (One adapter per git server).";
 const COMMENT_MESSAGE = "No code comments. Fix: delete it; put the reason in the commit, the PR or docs/. Allowed: one line at the top of the file, a one-line /** JSDoc */, // <name> markers, lint directives. See AGENTS.md (No code comments).";
 const LOADING_MESSAGE = "Skeletons, not \"Loading…\". Fix: render the page's skeleton from web/src/components/skeletons.tsx. See AGENTS.md (Skeletons, not \"Loading…\").";
 const CLASS_MESSAGE = "No classes in core/. Fix: plain functions and objects; for a typed error use Object.assign(new Error(message), { field }) and narrow with a type guard. See AGENTS.md (Layout).";
@@ -23,6 +23,10 @@ const STRIP_MESSAGE = "This leaves an unterminated <script or <!-- in the text. 
 const ESCAPE_MESSAGE = "A hand-written escape misses characters, usually the backslash. Fix: escapeRegExp(text) from core/regexp.ts. See AGENTS.md (Escape and strip with a complete pattern).";
 
 const SWALLOW_MESSAGE = "The page stays empty and nobody learns why. Fix: show the error (setError, toast.error) in the catch. Allowed only in a setInterval poll, which tries again, and inside a catch block, where an error is already on screen. See AGENTS.md (Failed loads are shown).";
+
+const BARREL_MESSAGE = "No barrel files: a re-export hides where a name lives. Fix: import it from the module that defines it. See AGENTS.md (Layout).";
+
+const STATE_MESSAGE = "A module owns its let state; an exported let can be read stale and looks writable. Fix: keep the let private and export a function that reads or changes it. See AGENTS.md (Layout).";
 
 const calls = (node: Node, name: string) => node.callee?.type === "MemberExpression" && node.callee.property?.name === name;
 
@@ -63,6 +67,25 @@ const noClasses = {
   create(context: Context) {
     const report = (node: Node) => context.report({ node, message: CLASS_MESSAGE });
     return { ClassDeclaration: report, ClassExpression: report };
+  },
+};
+
+const noReexport = {
+  meta: { type: "suggestion" },
+  create(context: Context) {
+    return {
+      ExportAllDeclaration(node: Node) { context.report({ node, message: BARREL_MESSAGE }); },
+      ExportNamedDeclaration(node: Node) { if (node.source) context.report({ node, message: BARREL_MESSAGE }); },
+    };
+  },
+};
+
+const noExportedLet = {
+  meta: { type: "problem" },
+  create(context: Context) {
+    return {
+      ExportNamedDeclaration(node: Node) { if (node.declaration?.type === "VariableDeclaration" && node.declaration.kind === "let") context.report({ node, message: STATE_MESSAGE }); },
+    };
   },
 };
 
@@ -182,4 +205,4 @@ const noSwallowedLoad = {
   },
 };
 
-export default { meta: { name: "codeotter" }, rules: { "forge-paths": forgePaths, "no-comments": noComments, "no-classes": noClasses, "no-loading-text": noLoadingText, "diff-headers": diffHeaders, "fetch-redirect": fetchRedirect, "page-cap": pageCap, "no-unref-deadline": noUnrefDeadline, "regexp-escape": regexpEscape, "html-strip": htmlStrip, "no-swallowed-load": noSwallowedLoad } };
+export default { meta: { name: "codeotter" }, rules: { "forge-paths": forgePaths, "no-comments": noComments, "no-classes": noClasses, "no-reexport": noReexport, "no-exported-let": noExportedLet, "no-loading-text": noLoadingText, "diff-headers": diffHeaders, "fetch-redirect": fetchRedirect, "page-cap": pageCap, "no-unref-deadline": noUnrefDeadline, "regexp-escape": regexpEscape, "html-strip": htmlStrip, "no-swallowed-load": noSwallowedLoad } };

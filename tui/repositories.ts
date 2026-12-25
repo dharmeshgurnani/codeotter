@@ -1,3 +1,4 @@
+// The repository board as the terminal UI reads it from a CodeOtter server.
 import { setTimeout as delay } from "node:timers/promises";
 import { text } from "./review-output.ts";
 import { repoFromUrl } from "../core/forges.forge.ts";
