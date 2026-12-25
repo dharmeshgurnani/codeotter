@@ -19,6 +19,6 @@
     "noUnusedParameters": true,
     "skipLibCheck": true
   },
-  "include": ["core/**/*.ts", "tui/**/*.ts", "bin/**/*.ts", "test/**/*.ts", ".claude/skills/**/*.ts"],
+  "include": ["core/**/*.ts", "tui/**/*.ts", "bin/**/*.ts", "marketing/sarvam/**/*.ts", "test/**/*.ts", ".claude/skills/**/*.ts"],
   "exclude": ["node_modules", "web/node_modules", "core/pb_migrations"]
 }

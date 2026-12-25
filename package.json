@@ -43,7 +43,7 @@
     "test:sso": "node test/integration/sso.test.ts --live",
     "test:sandbox": "node test/integration/sandbox.test.ts --live",
     "build": "pnpm -C web install --frozen-lockfile && pnpm -C web build",
-    "lint": "oxlint core tui bin test bench .claude .github && pnpm -C web lint",
+    "lint": "oxlint core tui bin marketing/sarvam test bench .claude .github && pnpm -C web lint",
     "test": "tsc -p . && node --test --test-concurrency=4 \"test/*.test.ts\" && pnpm -C web test",
     "test:core": "node --test --test-concurrency=4 \"test/*.test.ts\"",
     "test:pack": "node --test test/package/npm-pack.test.ts",

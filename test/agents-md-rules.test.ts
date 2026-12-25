@@ -19,7 +19,7 @@ const PUBLIC = new Set([
   "POST /webhooks/:source",
 ]);
 
-const ROOT_ENTRIES = new Set([".agents", ".claude", ".claude-plugin", ".dockerignore", ".env.example", ".gitattributes", ".githooks", ".github", ".gitignore", ".oxlintrc.json", "AGENTS.md", "CHANGELOG.md", "CODE_OF_CONDUCT.md", "CONTRIBUTING.md", "DESIGN.md", "Dockerfile", "Dockerfile.mcp", "LICENSE", "README.md", "SECURITY.md", "action.yml", "assets", "bench", "bin", "core", "docker-compose.yml", "docs", "glama.json", "package.json", "plugins", "pnpm-lock.yaml", "pnpm-workspace.yaml", "render.yaml", "server.json", "test", "tsconfig.json", "tui", "web"]);
+const ROOT_ENTRIES = new Set([".agents", ".claude", ".claude-plugin", ".dockerignore", ".env.example", ".gitattributes", ".githooks", ".github", ".gitignore", ".oxlintrc.json", "AGENTS.md", "CHANGELOG.md", "CODE_OF_CONDUCT.md", "CONTRIBUTING.md", "DESIGN.md", "Dockerfile", "Dockerfile.mcp", "LICENSE", "README.md", "SECURITY.md", "action.yml", "assets", "bench", "bin", "core", "docker-compose.yml", "docs", "glama.json", "marketing", "package.json", "plugins", "pnpm-lock.yaml", "pnpm-workspace.yaml", "render.yaml", "server.json", "test", "tsconfig.json", "tui", "web"]);
 const SKIP_DIRS = new Set(["node_modules", "dist", "public", "test-results", "playwright-report", "pb_migrations", "runtimes"]);
 
 const sourceText = (path: string): string => {

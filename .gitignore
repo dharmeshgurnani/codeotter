@@ -14,8 +14,9 @@ pb.log
 !.env.example
 .local/
 
-# Marketing kit (videos, mock data, copy): local only, never committed
-marketing/
+# Marketing kit (videos, mock data, copy): local only, never committed, except the Sarvam scripts
+marketing/*
+!marketing/sarvam/
 marketing-team/
 codeotter-website/
 
