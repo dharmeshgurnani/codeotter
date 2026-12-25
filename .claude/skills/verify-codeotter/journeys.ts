@@ -67,7 +67,7 @@ async function onboarding({ run, step, shot, keep }: Journey) {
       return `redirected to the wizard, step 1 of 3 (${await shot(page, "1-start")})`;
     });
     await step("Choose Gitea, enter server and token, choose Test Connection", async () => {
-      await page.getByText("Gitea", { exact: true }).click();
+      await page.getByLabel("Provider").selectOption("gitea");
       await page.getByPlaceholder("https://gitea.company.internal").fill(run.stub);
       await page.getByPlaceholder("Paste personal access token").fill(ACCESS_TOKEN);
       await page.getByRole("button", { name: "Test Connection" }).click();
@@ -84,8 +84,11 @@ async function onboarding({ run, step, shot, keep }: Journey) {
     });
     await step("Continue, add acme/shop, choose Go to Dashboard", async () => {
       await page.getByRole("button", { name: /Next: Connect Repositories/ }).click();
-      await page.getByText(`${PR.repo} · Gitea`).first().click();
-      await page.getByRole("button", { name: `Remove ${PR.repo} · Gitea` }).waitFor();
+      const added = page.getByRole("button", { name: `Remove ${PR.repo} · Gitea` });
+      const add = page.getByRole("row", { name: new RegExp(PR.repo) }).getByRole("button", { name: "Add" });
+      await added.or(add).first().waitFor();
+      if (!(await added.isVisible())) await add.click();
+      await added.waitFor();
       const picked = await shot(page, "4-repositories");
       await page.getByRole("button", { name: /Go to Dashboard/ }).click();
       await page.getByRole("link", { name: `#${PR.number} ${PR.title}` }).first().waitFor();

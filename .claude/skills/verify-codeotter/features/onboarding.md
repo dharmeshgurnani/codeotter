@@ -34,7 +34,7 @@ Preconditions:
 - **Open the app.** Go to the root page. Step 1. The address becomes `/onboarding` and the page reads `Choose your Primary Git & OAuth Provider`.
 - **Connect the git server.** Choose `Gitea`, fill the server address and token, choose `Test Connection`. Step 2. `Connected to Gitea` appears.
 - **Choose the models.** Choose `Next: Configure AI Models`, `Cloud APIs (BYOK)`, a custom provider, a model name and a base URL. Step 3. The form holds the values.
-- **Add a repository.** Choose `Next: Connect Repositories`, `acme/shop · Gitea`, then `Go to Dashboard`. Step 4. Home lists `#7 Apply the discount to order totals`.
+- **Add a repository.** Choose `Next: Connect Repositories`, then `Add` on `acme/shop · Gitea` unless it is already under `Added Repositories`, then `Go to Dashboard`. Step 4. Home lists `#7 Apply the discount to order totals`.
 - **Confirm it was stored.** Run `control api GET api/onboarding/status`. Step 5 does the same. The reply has `"completed": true` and `gitea~acme/shop`, and `stub-requests.jsonl` has a `POST` to `/api/v1/repos/acme/shop/hooks`.
 - **Wizard does not return.** Run `control page "" --name home`. The capture shows Home, not the wizard.
 
