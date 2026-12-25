@@ -1,25 +1,24 @@
 // The one renderer for settings pages.
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Check, ChevronsUpDown, CircleHelp, Download, Loader2, Play, Plus, RefreshCw, Search, Settings2, Trash2, X } from "lucide-react";
+import { Check, ChevronsUpDown, CircleHelp, Download, Loader2, Plus, Search, Settings2, Trash2, X } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { InfoTip } from "@/components/info-tip";
-import { Badge, CellView, DataTable, type Cell } from "@/components/data-table";
+import { CellView, DataTable, initials, type Cell } from "@/components/data-table";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/animate-ui/components/radix/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/animate-ui/components/radix/dropdown-menu";
 import { Switch } from "@/components/animate-ui/components/radix/switch";
 
 export type Option = { value: string | number; label: string; icon?: string };
-export type ListItem = string | { id: string; label: string; icon?: string; meta?: string; info?: string; badge?: string; progress?: number; actions?: Action[]; settings?: RowSettings };
-export type { Cell } from "@/components/data-table";
+export type ListItem = string | { id: string; label: string; meta?: string };
 export type RowSettings = { title?: string; description?: string; help?: string; fields: Field[]; values: Record<string, unknown> };
 export type Row = { id: string; label: string; cells: Record<string, Cell>; actions?: Action[]; settings?: RowSettings; toggle?: boolean; toggleDisabled?: boolean; edited?: boolean };
 export type Field = {
   key: string;
   label: string;
-  type: "text" | "password" | "select" | "multiselect" | "combo" | "picker" | "number" | "range" | "checkbox" | "readonly" | "list" | "table" | "textarea" | "rows";
+  type: "text" | "password" | "select" | "multiselect" | "picker" | "number" | "range" | "checkbox" | "readonly" | "list" | "table" | "textarea" | "rows";
   columns?: { key: string; label: string }[];
   fields?: Field[];
   hint?: string;
@@ -33,16 +32,29 @@ export type Field = {
   link?: { label: string; url: string };
   linkBy?: { field: string; map: Record<string, { label: string; url: string }> };
   infoBy?: { field: string; map: Record<string, string> };
-  removable?: boolean;
   min?: number;
   max?: number;
   step?: number;
 };
-export type Action = { id: string; label: string; variant?: "default" | "outline"; needsSaved?: boolean; always?: boolean; disabled?: boolean; icon?: keyof typeof ACTION_ICONS; iconOnly?: boolean; loading?: boolean; danger?: boolean };
-export type Section = { id: string; title: string; description?: string; readonly?: boolean; fields: Field[]; actions?: Action[]; poll?: number };
+export type Action = { id: string; label: string; variant?: "default" | "outline"; disabled?: boolean; icon?: keyof typeof ACTION_ICONS; iconOnly?: boolean; loading?: boolean; danger?: boolean };
+export type Section = { id: string; title: string; description?: string; fields: Field[]; actions?: Action[]; poll?: number };
 export type Values = Record<string, Record<string, unknown>>;
 
-const initials = (s: string) => s.split(/[\s/_-]+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("") || "?";
+const hintLine = (hint: Field["hint"], link?: Field["link"]) => (hint || link) && (
+  <span className="mt-1 block text-xs text-muted-foreground">
+    {hint}
+    {link && <> <a className="text-brand hover:underline" href={link.url} target="_blank" rel="noreferrer">{link.label}</a></>}
+  </span>
+);
+const optionIcon = (o: Option) => (
+  <Avatar className="size-5 shrink-0 rounded-sm border border-border/60 bg-white">
+    <AvatarImage src={o.icon} alt={o.label} className="object-cover" />
+    <AvatarFallback className="rounded-sm text-[9px] font-semibold">{initials(o.label)}</AvatarFallback>
+  </Avatar>
+);
+const removeButton = (label: string, onClick: () => void) => (
+  <button type="button" aria-label={`Remove ${label}`} className="shrink-0 rounded-md p-1 text-muted-foreground hover:bg-neutral-100 hover:text-red-700" onClick={onClick}><X className="size-4" /></button>
+);
 
 export function applyChange(section: Section, vals: Record<string, unknown>, key: string, value: unknown) {
   const next = { ...vals, [key]: value };
@@ -97,7 +109,7 @@ function useLiveOptions(fields: Field[], rowId: string) {
   return { field, loading, edited, reset };
 }
 
-function ItemSettingsDialog({ item, onChange, open, onOpenChange, disabled }: { item: Exclude<ListItem, string>; onChange: (values: Record<string, unknown>) => void; open?: boolean; onOpenChange?: (open: boolean) => void; disabled?: boolean }) {
+function ItemSettingsDialog({ item, onChange, open, onOpenChange, disabled }: { item: Row; onChange: (values: Record<string, unknown>) => void; open?: boolean; onOpenChange?: (open: boolean) => void; disabled?: boolean }) {
   const s = item.settings!;
   const [vals, setVals] = useState<Record<string, unknown>>(s.values);
   const section: Section = { id: item.id, title: s.title ?? item.label, fields: s.fields };
@@ -132,15 +144,7 @@ function ItemSettingsDialog({ item, onChange, open, onOpenChange, disabled }: { 
               </label>
               <div className="min-w-0">
                 <Control f={live.field(f, vals)} vals={vals} id={`d-${item.id}-${f.key}`} scope={`d-${item.id}`} onChange={(v) => { const next = applyChange(section, vals, f.key, v); setVals(next); live.edited(f.key, next); }} />
-                {(() => {
-                  const link = f.link ?? f.linkBy?.map[String(vals[f.linkBy.field])];
-                  return (f.hint || link) && (
-                    <span className="mt-1 block text-xs text-muted-foreground">
-                      {f.hint}
-                      {link && <> <a className="text-brand hover:underline" href={link.url} target="_blank" rel="noreferrer">{link.label}</a></>}
-                    </span>
-                  );
-                })()}
+                {hintLine(f.hint, f.link ?? f.linkBy?.map[String(vals[f.linkBy.field])])}
               </div>
             </div>
           ))}
@@ -154,10 +158,10 @@ function ItemSettingsDialog({ item, onChange, open, onOpenChange, disabled }: { 
   );
 }
 
-function Picker({ f, vals, onPick, busy = false }: { f: Field; vals: Record<string, unknown>; onPick: (value: string) => void; busy?: boolean }) {
+function Picker({ f, onPick, busy = false }: { f: Field; onPick: (value: string) => void; busy?: boolean }) {
   const [q, setQ] = useState("");
   const [picked, setPicked] = useState("");
-  const opts = (f.options ?? f.optionsBy?.map[String(vals[f.optionsBy.field])] ?? []).map((o) => (typeof o === "object" ? { ...o, value: String(o.value) } : { value: o, label: o }));
+  const opts = (f.options ?? []).map((o) => ({ ...o, value: String(o.value) }));
   const term = q.trim();
   const shown = opts.filter((o) => `${o.label} ${o.value}`.toLowerCase().includes(term.toLowerCase()));
   const exact = opts.some((o) => o.value.toLowerCase() === term.toLowerCase());
@@ -180,7 +184,7 @@ function Picker({ f, vals, onPick, busy = false }: { f: Field; vals: Record<stri
   );
 }
 
-const ACTION_ICONS = { download: Download, check: Check, play: Play, trash: Trash2, refresh: RefreshCw, plus: Plus };
+const ACTION_ICONS = { download: Download, check: Check, trash: Trash2 };
 function ActionButton({ a, busy, lock, fallback, onClick }: { a: Action; busy: boolean; lock: boolean; fallback: "default" | "outline"; onClick: () => void }) {
   const Icon = a.icon ? ACTION_ICONS[a.icon] : null;
   const loading = busy || !!a.loading;
@@ -281,30 +285,10 @@ const Control = ({ f, vals, onChange, onSaveList, id, scope = "", onItemAction, 
           rows={items.map((it) => ({
             id: it.id,
             cells: {
-              label: <><CellView c={{ text: it.label, ...(it.icon ? { icon: it.icon } : {}), ...(it.info ? { info: it.info } : {}), ...(it.progress !== undefined ? { progress: it.progress } : {}) }} />{it.badge && <Badge tone="ok" className="ml-2">{it.badge}</Badge>}</>,
+              label: <CellView c={{ text: it.label }} />,
               meta: <CellView c={it.meta} />,
             },
-            actions: it.actions?.length || it.settings || f.removable !== false ? (
-              <>
-                {it.actions?.map((a) => (
-                  <ActionButton key={a.id} a={a} fallback="outline" lock={busy !== ""} busy={busy === `${scope}:${a.id}:${it.id}`} onClick={() => onItemAction?.(it.id, a.id)} />
-                ))}
-                {it.settings && (
-                  <ItemSettingsDialog
-                    item={it}
-                    disabled={busy !== ""}
-                    onChange={(values) => {
-                      const next = items.map((x) => (x.id === it.id ? { ...x, settings: { ...x.settings!, values } } : x));
-                      onChange(next);
-                      onSaveList?.(next);
-                    }}
-                  />
-                )}
-                {f.removable !== false && (
-                  <button type="button" aria-label={`Remove ${it.label}`} className="shrink-0 rounded-md p-1 text-muted-foreground hover:bg-neutral-100 hover:text-red-700" onClick={() => onChange(items.filter((x) => x.id !== it.id))}><X className="size-4" /></button>
-                )}
-              </>
-            ) : undefined,
+            actions: removeButton(it.label, () => onChange(items.filter((x) => x.id !== it.id))),
           }))}
         />
       );
@@ -320,12 +304,7 @@ const Control = ({ f, vals, onChange, onSaveList, id, scope = "", onItemAction, 
             <DropdownMenuTrigger asChild>
               <button id={id} type="button" className={`${cls} flex h-9 items-center justify-between gap-2 rounded-md border border-input bg-transparent px-3 text-left text-sm hover:bg-neutral-50`}>
                 <span className="flex min-w-0 items-center gap-2">
-                  {cur?.icon && (
-                    <Avatar className="size-5 shrink-0 rounded-sm border border-border/60 bg-white">
-                      <AvatarImage src={cur.icon} alt={cur.label} className="object-cover" />
-                      <AvatarFallback className="rounded-sm text-[9px] font-semibold">{initials(cur.label)}</AvatarFallback>
-                    </Avatar>
-                  )}
+                  {cur?.icon && optionIcon(cur)}
                   <span className="truncate">{cur?.label ?? String(v ?? "")}</span>
                 </span>
                 <ChevronsUpDown className="ml-auto size-4 shrink-0 text-muted-foreground" />
@@ -336,14 +315,7 @@ const Control = ({ f, vals, onChange, onSaveList, id, scope = "", onItemAction, 
                 const active = String(o.value) === String(v);
                 return (
                   <DropdownMenuItem key={String(o.value)} onClick={() => onChange(typeof baseOpts[0]?.value === "number" ? Number(o.value) : o.value)} className="gap-2">
-                    {o.icon ? (
-                      <Avatar className="size-5 shrink-0 rounded-sm border border-border/60 bg-white">
-                        <AvatarImage src={o.icon} alt={o.label} className="object-cover" />
-                        <AvatarFallback className="rounded-sm text-[9px] font-semibold">{initials(o.label)}</AvatarFallback>
-                      </Avatar>
-                    ) : (
-                      <span className="size-5 shrink-0" />
-                    )}
+                    {o.icon ? optionIcon(o) : <span className="size-5 shrink-0" />}
                     <span className="flex-1 truncate">{o.label}</span>
                     {active && <Check className="ml-auto size-4 shrink-0 text-brand" />}
                   </DropdownMenuItem>
@@ -359,16 +331,6 @@ const Control = ({ f, vals, onChange, onSaveList, id, scope = "", onItemAction, 
         </select>
       );
     }
-    case "combo": {
-      const opts = (f.options ?? f.optionsBy?.map[String(vals[f.optionsBy.field])] ?? []).map((o) => String(typeof o === "object" ? o.value : o));
-      const listId = `dl-${scope}-${f.key}`;
-      return (
-        <>
-          <Input id={id} className={cls} list={listId} value={String(v ?? "")} placeholder={f.placeholder} onChange={(e) => onChange(e.target.value)} />
-          <datalist id={listId}>{opts.map((o) => <option key={o} value={o} />)}</datalist>
-        </>
-      );
-    }
     case "rows": {
       const sub = f.fields ?? [];
       const items = Array.isArray(v) ? (v as Record<string, unknown>[]) : [];
@@ -382,7 +344,7 @@ const Control = ({ f, vals, onChange, onSaveList, id, scope = "", onItemAction, 
             rows={items.map((item, i) => ({
               id: String(i),
               cells: Object.fromEntries(sub.map((s) => [s.key, <Control f={s} vals={item} id={`${id}-${i}-${s.key}`} scope={scope} label={`${s.label} ${i + 1}`} onChange={(x) => set(i, s.key, x)} />])),
-              actions: <button type="button" aria-label={`Remove ${f.label} ${i + 1}`} className="shrink-0 rounded-md p-1 text-muted-foreground hover:bg-neutral-100 hover:text-red-700" onClick={() => onChange(items.filter((_, j) => j !== i))}><X className="size-4" /></button>,
+              actions: removeButton(`${f.label} ${i + 1}`, () => onChange(items.filter((_, j) => j !== i))),
             }))}
           />
           <Button size="sm" variant="outline" onClick={() => onChange([...items, blank()])}><Plus />Add</Button>
@@ -392,7 +354,7 @@ const Control = ({ f, vals, onChange, onSaveList, id, scope = "", onItemAction, 
     case "table":
       return <Table f={f} rows={Array.isArray(v) ? (v as Row[]) : []} onChange={onChange} onSave={onSaveList} onRowAction={onItemAction} busy={busy} scope={scope} />;
     case "picker":
-      return <Picker f={f} vals={vals} busy={busy !== ""} onPick={(value) => onSaveList?.(value)} />;
+      return <Picker f={f} busy={busy !== ""} onPick={(value) => onSaveList?.(value)} />;
     case "range":
       return (
         <span className="flex max-w-[520px] items-center gap-3">
@@ -464,21 +426,15 @@ export function JsonForm({
               {s.fields
                 .filter((f) => !f.hideWhen || !f.hideWhen.in.includes(String(vals[f.hideWhen.field])))
                 .map((f) => {
-                  const link = f.link ?? f.linkBy?.map[String(vals[f.linkBy.field])];
                   const info = f.infoBy?.map[String(vals[f.infoBy.field])];
                   const control = <Control f={f} vals={vals} id={`f-${s.id}-${f.key}`} scope={s.id} onChange={(v) => onChange(s.id, applyChange(s, vals, f.key, v))} onSaveList={(v) => onAction(s.id, "save", undefined, applyChange(s, vals, f.key, v))} onItemAction={(itemId, actionId) => onAction(s.id, actionId, itemId)} busy={busy} />;
-                  if (f.type === "table" || f.type === "rows" || f.type === "list" || f.type === "picker") return <div key={f.key} className="p-3">{f.type === "rows" && <span className="mb-2 block text-sm font-medium text-neutral-800">{f.label}</span>}{control}{f.hint && <span className="mt-1 block text-xs text-muted-foreground">{f.hint}</span>}</div>;
+                  if (f.type === "table" || f.type === "rows" || f.type === "list" || f.type === "picker") return <div key={f.key} className="p-3">{f.type === "rows" && <span className="mb-2 block text-sm font-medium text-neutral-800">{f.label}</span>}{control}{hintLine(f.hint)}</div>;
                   return (
                     <div key={f.key} className="grid grid-cols-1 gap-1.5 px-4 py-3 sm:grid-cols-[200px_1fr] sm:gap-4">
                       <label className="sm:pt-2 text-sm font-medium text-neutral-800" htmlFor={f.type === "checkbox" || f.type === "readonly" ? undefined : `f-${s.id}-${f.key}`}>{f.label}{info && <span className="ml-1.5"><InfoTip text={info} /></span>}</label>
                       <div className="min-w-0">
                         {control}
-                        {(f.hint || link) && (
-                          <span className="mt-1 block text-xs text-muted-foreground">
-                            {f.type === "readonly" ? <code className="break-all rounded bg-neutral-100 px-1.5">{f.hint}</code> : f.hint}
-                            {link && <> <a className="text-brand hover:underline" href={link.url} target="_blank" rel="noreferrer">{link.label}</a></>}
-                          </span>
-                        )}
+                        {hintLine(f.hint, f.link)}
                       </div>
                     </div>
                   );
@@ -486,11 +442,10 @@ export function JsonForm({
               {s.actions?.length ? (
                 <div className="flex flex-wrap items-center gap-2.5 px-4 py-3">
                   {s.actions.map((a) => (
-                    <Button key={a.id} variant={a.variant ?? "default"} disabled={busy !== "" || (a.always ? false : a.needsSaved ? dirty : !dirty)} loading={busy === `${s.id}:${a.id}`} onClick={() => onAction(s.id, a.id)}>
+                    <Button key={a.id} variant={a.variant ?? "default"} disabled={busy !== "" || a.disabled || !dirty} loading={busy === `${s.id}:${a.id}`} onClick={() => onAction(s.id, a.id)}>
                       {a.label}
                     </Button>
                   ))}
-                  {dirty && s.actions.some((a) => a.needsSaved) && <span className="text-xs text-muted-foreground">Save first.</span>}
                 </div>
               ) : null}
             </div>

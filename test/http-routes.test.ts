@@ -29,9 +29,11 @@ test("http routes", async (ctx) => {
     const res = await app.request("/api/me", { headers: { "sec-fetch-site": "cross-site" } });
     assert.deepEqual(await json(res), [403, { error: "Cross-site request refused" }]);
     assert.equal((await app.request("/score?pr=1", { headers: { "sec-fetch-site": "cross-site" } })).status, 403);
+    const moved = await app.request("/score?pr=https%3A%2F%2Fgithub.com%2Facme%2Fapi%2Fpull%2F7");
+    assert.deepEqual([moved.status, moved.headers.get("location")], [302, "/review?pr=https%3A%2F%2Fgithub.com%2Facme%2Fapi%2Fpull%2F7"]);
     assert.equal((await app.request("/api/me", { headers: { "sec-fetch-site": "same-origin" } })).status, 200);
   }
-  ctx.diagnostic("cross-site requests to /api and /score are refused");
+  ctx.diagnostic("cross-site requests to /api and /score are refused; /score opens the review page");
 
   {
     assert.deepEqual(await json(await app.request("/api/nope")), [404, { error: "Not found" }]);

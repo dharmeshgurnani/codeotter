@@ -4,7 +4,7 @@ import { repoFromUrl } from "../core/forges.forge.ts";
 import type { PullRequest as CorePullRequest } from "../core/forges.forge.ts";
 
 export type PullRequest = Pick<CorePullRequest, "number" | "title" | "url">;
-export type ReviewGate = { label: string; pass: boolean; explanation?: string };
+export type ReviewGate = { label: string; pass: boolean };
 export type ReviewFinding = { severity: string; title: string; file: string; line?: number | null; detail: string; suggestion?: string };
 export type WalkthroughChange = { file?: unknown; change?: unknown };
 export type ReviewPending = { scores?: boolean; gates?: boolean; narrative?: boolean; readyScores?: Record<string, number> };
@@ -112,7 +112,6 @@ export function repositoryReviewSections(row: RepositoryRow | undefined): Review
   lines.push(`GATES · ${record.gates?.length || 0}`, "─".repeat(28));
   for (const gate of record.gates || []) {
     lines.push(`  ${pending?.gates ? PLACEHOLDER : gate.pass ? "PASS" : "FAIL"}  ${gate.label}`);
-    if (gate.explanation) lines.push(...text(gate.explanation).split("\n").map(line => `        ${line}`));
   }
   if (!record.gates?.length) lines.push(pending?.gates ? `${PLACEHOLDER}  ${"░".repeat(20)}` : "None");
   lines.push("", `FINDINGS · ${record.review?.findings?.length || 0}`, "─".repeat(28));
@@ -125,10 +124,6 @@ export function repositoryReviewSections(row: RepositoryRow | undefined): Review
   if (!record.review?.walkthrough?.length) lines.push(pending?.narrative ? PARAGRAPH : "None");
   if (record.review?.walkthrough?.length) lines.push(formatWalkthrough(record.review.walkthrough));
   return { scores: text(scores.join("\n")), summary: text(summary), details: text(lines.join("\n")) };
-}
-export function formatRepositoryReview(row: RepositoryRow | undefined): string {
-  const sections = repositoryReviewSections(row);
-  return [sections.details, sections.scores, sections.summary].filter(Boolean).join("\n\n");
 }
 
 export function createRepositoryClient({ core: suppliedCore, pollMs = 1000 }: { core?: RepositoryCore; pollMs?: number } = {}): RepositoryClient {

@@ -10,7 +10,9 @@ test("CLI PR comment: scorecard Markdown", async (ctx) => {
   const home = mkdtempSync(join(tmpdir(), "codeotter-cli-comment-"));
   Object.assign(process.env, { CODEOTTER_HOME: home, CODEOTTER_UPDATE_CHECK: "0", PB_URL: "" });
   ctx.after(() => rmSync(home, { recursive: true, force: true }));
-  const { formatMarkdownComment } = await import("../tui/codeotter.ts");
+  const cli = await import("../tui/codeotter.ts");
+  const { S1_SCORES } = await import("../core/engines.ts");
+  const formatMarkdownComment = (result: LocalReview) => cli.formatMarkdownComment(result, S1_SCORES);
   const review = (overrides: Partial<LocalReview> = {}): LocalReview => ({
     title: "Fix parser",
     summary: "Tightens the parser.",

@@ -57,3 +57,32 @@ it("keeps polling a running review through a gateway error and offers Retry afte
   expect(await screen.findByText("Adds add().")).toBeInTheDocument();
   expect(screen.queryByText("Model failed")).toBeNull();
 }, 10000);
+
+it("sends one forced request per re-run and shows its reply", async () => {
+  const url = "https://github.com/acme/api/pull/9";
+  const pr = { number: 9, title: "Add arithmetic", url, body: "", author: { login: "dev" }, baseRefName: "main", headRefName: "fix", additions: 1, deletions: 0, changedFiles: 1, files: [{ path: "math.js", additions: 1, deletions: 0 }], commits: [] };
+  const state = (summary: string) => ({ pr, blast: { score: 10, hotspots: [], areas: [] }, gates: [], review: { summary, verdict: "approve", scores: {}, findings: [], walkthrough: [] } });
+  const scoreCalls: string[] = [];
+  vi.stubGlobal("EventSource", class { addEventListener() {} close() {} });
+  vi.stubGlobal("fetch", vi.fn(async (input: string) => {
+    if (!String(input).startsWith("/api/score")) return Response.json([]);
+    scoreCalls.push(String(input));
+    return Response.json(state(String(input).includes("force=1") ? "Second look." : "First look."));
+  }));
+  render(<ReviewPage pr={url} repo="" force="" org="acme" forgeUrls={{}} onDone={() => {}} />);
+  expect(await screen.findByText("First look.")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Re-run AI review" }));
+  expect(await screen.findByText("Second look.")).toBeInTheDocument();
+  expect(scoreCalls.slice(1).map((u) => [new URLSearchParams(u.split("?")[1]).get("force"), new URLSearchParams(u.split("?")[1]).get("part")])).toEqual([["1", "llm"]]);
+});
+
+it("shows why posting to the pull request failed", async () => {
+  const url = "https://github.com/acme/api/pull/9";
+  const pr = { number: 9, title: "Add arithmetic", url, body: "", author: { login: "dev" }, baseRefName: "main", headRefName: "fix", additions: 1, deletions: 0, changedFiles: 1, files: [{ path: "math.js", additions: 1, deletions: 0 }], commits: [] };
+  const reply = { pr, blast: { score: 10, hotspots: [], areas: [] }, gates: [], commentError: "Listing PR comments: 403", review: { summary: "Adds add().", verdict: "approve", scores: {}, findings: [], walkthrough: [] } };
+  vi.stubGlobal("EventSource", class { addEventListener() {} close() {} });
+  vi.stubGlobal("fetch", vi.fn(async (input: string) => Response.json(String(input).startsWith("/api/score") ? reply : [])));
+  render(<ReviewPage pr={url} repo="" force="" org="acme" forgeUrls={{}} onDone={() => {}} />);
+  expect(await screen.findByText("Listing PR comments: 403")).toBeInTheDocument();
+  expect(screen.getByText("Adds add().")).toBeInTheDocument();
+});

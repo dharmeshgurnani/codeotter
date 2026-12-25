@@ -2,11 +2,12 @@
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { CODEOTTER_HOME, forgeOrigin, FORGES, IS_SERVER, OWNER_RE, PORT, REPO, ROOT, setForgeConfig } from "./config.ts";
+import { CODEOTTER_HOME, forgeOrigin, FORGES, IS_SERVER, PORT, REPO, ROOT, setForgeConfig } from "./config.ts";
 import type { ForgeSettings } from "./config.ts";
 import { PROVIDERS } from "./providers.ts";
 import { stopSidecars } from "./local-models.net.ts";
 import { PB_URL, store } from "./store.net.ts";
+import { requestOrg } from "./access.ts";
 import { applyGithubToken, forgeId, openPrs, parsePrUrl, readPr, repos } from "./git.ts";
 import { llmConfig, s1Config } from "./models.ts";
 import type { LlmConfig, S1Config } from "./models.ts";
@@ -20,7 +21,6 @@ import { sweepSandboxes } from "./sandbox.ts";
 import { CHECKS_CONTEXT, closeInterruptedChecks, interruptedChecks } from "./merge-checks.ts";
 import { repoOf } from "./views.ts";
 import { AZURE_ORG_RE } from "./settings-pages.ts";
-import { checkRepoScope } from "./access.ts";
 import { listen } from "./app.http.ts";
 import { DIST } from "./routes/site.http.ts";
 import { isRecord } from "./routes/middleware.http.ts";
@@ -34,13 +34,11 @@ if (IS_SERVER) {
 if (IS_SERVER && !existsSync(DIST)) {
   console.log("web/dist not found. Building web frontend...");
   try {
-    const isWin = process.platform === "win32";
-    const pnpmCmd = isWin ? "pnpm.cmd" : "pnpm";
-    const npmCmd = isWin ? "npm.cmd" : "npm";
+    const ext = process.platform === "win32" ? ".cmd" : "";
     try {
-      execFileSync(pnpmCmd, ["-C", join(ROOT, "web"), "build"], { stdio: "inherit" });
+      execFileSync(`pnpm${ext}`, ["-C", join(ROOT, "web"), "build"], { stdio: "inherit" });
     } catch {
-      execFileSync(npmCmd, ["--prefix", join(ROOT, "web"), "run", "build"], { stdio: "inherit" });
+      execFileSync(`npm${ext}`, ["--prefix", join(ROOT, "web"), "run", "build"], { stdio: "inherit" });
     }
   } catch (err) {
     console.warn("Could not auto-build web frontend:", err instanceof Error ? err.message : undefined);
@@ -77,12 +75,12 @@ for (const [id, f] of Object.entries(FORGES)) {
 
 export async function repositoryBoard(org = "") {
   await initializeCore();
-  if (org && !OWNER_RE.test(org)) throw new Error("Bad organization");
+  requestOrg(org);
   const rs = await repos();
   const c = await llmConfig();
   const scoped = rs.filter(r => org && r.startsWith(`${org}/`));
   return {
-    repos: rs, model: `${c.provider}/${c.model}`, store: PB_URL ? "pocketbase" : "files",
+    repos: rs, model: `${c.provider}/${c.model}`,
     forgeUrls: Object.fromEntries(Object.entries(FORGES).map(([id, f]) => [id, f.url])),
     reviewed: org ? (await store.all()).filter(r => repoOf(r.pr).startsWith(`${org}/`)).map(withoutTranscript) : [],
     open: (await Promise.all(scoped.map((r) => openPrs(r)))).flat(),
@@ -90,12 +88,11 @@ export async function repositoryBoard(org = "") {
 }
 export async function repositoryReview(repo: string, pr: string, force = false) {
   await initializeCore();
-  checkRepoScope(repo, repo.split("/")[0]);
   if (!(await repos()).includes(repo) || parsePrUrl(pr)?.repo !== repo) throw new Error("Pull request is outside the connected repository");
   return startOrPollReview(pr, force, repo, "", false);
 }
-export type LocalFile = { path: string; additions: number; deletions: number; [k: string]: unknown };
-export type LocalReview = {
+type LocalFile = { path: string; additions: number; deletions: number; [k: string]: unknown };
+type LocalReview = {
   title?: string; body?: string; diff: string; files: LocalFile[];
   guide?: string | Guide | null;
   llm?: { provider?: string; model?: string; baseUrl?: string; apiKey?: string; keyEnv?: string } | null;
@@ -140,7 +137,6 @@ export async function reviewDiff({ title = "Local changes", body = "", diff, fil
 }
 export async function repositoryDiff(repo: string, pr: string) {
   await initializeCore();
-  checkRepoScope(repo, repo.split("/")[0]);
   const parsed = parsePrUrl(pr);
   if (!(await repos()).includes(repo) || parsed?.repo !== repo) throw new Error("Pull request is outside the connected repository");
   return readPr(pr, ["-R", repo, String(parsed.number)], true);

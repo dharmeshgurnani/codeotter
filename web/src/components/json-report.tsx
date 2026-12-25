@@ -1,7 +1,6 @@
 // The one renderer for dashboards and reports.
 import { CellView, DataTable, type Cell } from "@/components/data-table";
 
-export type { Cell } from "@/components/data-table";
 export type StatItem = { label: string; value: string | number; unit?: string; hint?: string; action?: { label: string; path: string } };
 export type BarItem = { label: string; value: number };
 export type ReportFilter = { key: string; label: string; value: string; options: { value: string; label: string }[] };

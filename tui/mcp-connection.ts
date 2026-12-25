@@ -3,8 +3,8 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync }
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
-export type McpConnection = { url: string; token: string; org: string };
-export type ProbeResult = { server: string; version: string; tools: number };
+type McpConnection = { url: string; token: string; org: string };
+type ProbeResult = { server: string; version: string; tools: number };
 
 export const connectionFile = () => process.env.CODEOTTER_CONNECTION_FILE || join(homedir(), ".codeotter", "connection.json");
 const ORG_RE = /^[\w.~-]+$/;
@@ -72,10 +72,10 @@ export function remoteTarget(flags: { url?: string | null; org?: string | null }
   return { endpoint: mcpEndpoint(url, org), token };
 }
 
-async function rpc(endpoint: string, token: string, id: number, method: string, params: Record<string, unknown> = {}, signal?: AbortSignal): Promise<unknown> {
+async function rpc(endpoint: string, token: string, id: number, method: string, params: Record<string, unknown> = {}): Promise<unknown> {
   const headers: Record<string, string> = { "content-type": "application/json", accept: "application/json" };
   if (token) headers.authorization = `Bearer ${token}`;
-  const res = await fetch(endpoint, { method: "POST", headers, body: JSON.stringify({ jsonrpc: "2.0", id, method, params }), redirect: "error", signal: signal || AbortSignal.timeout(15000) });
+  const res = await fetch(endpoint, { method: "POST", headers, body: JSON.stringify({ jsonrpc: "2.0", id, method, params }), redirect: "error", signal: AbortSignal.timeout(15000) });
   const body = await res.text();
   let data: unknown = null;
   try { data = body ? JSON.parse(body) : null; } catch {}
@@ -88,11 +88,11 @@ async function rpc(endpoint: string, token: string, id: number, method: string, 
   return data.result;
 }
 
-export async function probeConnection(conn: McpConnection, signal?: AbortSignal): Promise<ProbeResult> {
+export async function probeConnection(conn: McpConnection): Promise<ProbeResult> {
   const endpoint = mcpEndpoint(conn.url, conn.org || null);
-  const init = await rpc(endpoint, conn.token, 1, "initialize", { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "codeotter-cli", version: "1" } }, signal);
+  const init = await rpc(endpoint, conn.token, 1, "initialize", { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "codeotter-cli", version: "1" } });
   const info = isObj(init) && isObj(init.serverInfo) ? init.serverInfo : {};
-  const tools = await rpc(endpoint, conn.token, 2, "tools/list", {}, signal);
+  const tools = await rpc(endpoint, conn.token, 2, "tools/list");
   return { server: String(info.name || "unknown"), version: String(info.version || ""), tools: isObj(tools) && Array.isArray(tools.tools) ? tools.tools.length : 0 };
 }
 

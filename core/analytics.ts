@@ -78,11 +78,10 @@ export function reviewEvent(r: ReviewRecord, repo: string, durationMs: number, u
   };
 }
 let appended = 0;
-export const trimEvents = ({ days = ANALYTICS_DAYS, now = Date.now() } = {}) => store.trimEvents(new Date(now - days * DAY).toISOString());
 export async function recordEvent(e: AnalyticsEvent): Promise<void> {
   try {
     await store.addEvent(e);
-    if (appended++ % 200 === 0) await trimEvents();
+    if (appended++ % 200 === 0) await store.trimEvents(new Date(Date.now() - ANALYTICS_DAYS * DAY).toISOString());
   } catch (err) {
     console.warn(`[analytics] ${err instanceof Error ? err.message : String(err)}`);
   }
@@ -145,8 +144,8 @@ function recentlyMerged(repo: string, now: number): Promise<PullRequest[]> {
   return prs;
 }
 
-export async function analyticsData(org = "", days = 30, g: Viewer = { role: "owner" }, now = Date.now()) {
-  days = periodOf(days);
+export async function analyticsData(org = "", days = 30, g: Viewer = { role: "owner" }) {
+  const now = Date.now();
   const admin = seesAll(g);
   const rs = (await visibleRepos(g)).filter((r) => !org || r.startsWith(`${org}/`));
   const inScope = (repo: string) => (admin && !org ? true : rs.includes(repo));

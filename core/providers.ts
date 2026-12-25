@@ -28,17 +28,13 @@ const hfAvatars: Record<string, string> = {
   anthropic: "https://cdn-avatars.huggingface.co/v1/production/uploads/1670531762351-6200d0a443eb0913fa2df7cc.png",
   openai: "https://cdn-avatars.huggingface.co/v1/production/uploads/68783facef79a05727260de3/UPX5RQxiPGA-ZbBmArIKq.png",
   minimax: "https://cdn-avatars.huggingface.co/v1/production/uploads/676e38ad04af5bec20bc9faf/dUd-LsZEX0H_d4qefO_g6.jpeg",
-  minimaxai: "https://cdn-avatars.huggingface.co/v1/production/uploads/676e38ad04af5bec20bc9faf/dUd-LsZEX0H_d4qefO_g6.jpeg",
   qwen: "https://cdn-avatars.huggingface.co/v1/production/uploads/6215ca5692c0ecfba9186921/hrRM50-6XcdWgg2AKpENG.jpeg",
   deepseek: "https://cdn-avatars.huggingface.co/v1/production/uploads/6538815d1bdb3c40db94fbfa/xMBly9PUMphrFVMxLX4kq.png",
-  "deepseek-ai": "https://cdn-avatars.huggingface.co/v1/production/uploads/6538815d1bdb3c40db94fbfa/xMBly9PUMphrFVMxLX4kq.png",
   microsoft: "https://cdn-avatars.huggingface.co/v1/production/uploads/1583646260758-5e64858c87403103f9f1055d.png",
   mys: "https://cdn-avatars.huggingface.co/v1/production/uploads/1596903074565-noauth.jpeg",
   "meta-llama": "https://cdn-avatars.huggingface.co/v1/production/uploads/646cf8084eefb026fb8fd8bc/oCTqufkdTkjyGodsx1vo1.png",
   meta: "https://cdn-avatars.huggingface.co/v1/production/uploads/646cf8084eefb026fb8fd8bc/oCTqufkdTkjyGodsx1vo1.png",
-  google: "https://cdn-avatars.huggingface.co/v1/production/uploads/5dd96eb166059660ed1ee413/WtA3YYitedOr9n02eHfJe.png",
   mistralai: "https://cdn-avatars.huggingface.co/v1/production/uploads/634c17653d11eaedd88b314d/9OgyfKstSZtbmsmuG8MbU.png",
-  cohereforai: "https://cdn-avatars.huggingface.co/v1/production/uploads/660eb9ff338e9556c90a6bbc/9DrmMdvUZKoHP3hRTngvc.png",
   cohere: "https://cdn-avatars.huggingface.co/v1/production/uploads/660eb9ff338e9556c90a6bbc/9DrmMdvUZKoHP3hRTngvc.png",
   thudm: "https://cdn-avatars.huggingface.co/v1/production/uploads/63033dc4e1e7f0e03a5e1a31/0BibmRdezvN6v6d2CEtd5.png",
   "01-ai": "https://cdn-avatars.huggingface.co/v1/production/uploads/6536187279f1de44b5e02d0f/-T8Xw0mX67_R73b7Re1y-.png",
@@ -55,7 +51,7 @@ const CLOUDFLARE_ICON = "https://www.cloudflare.com/favicon.ico";
 export const GEMINI_ICON = "https://www.google.com/favicon.ico";
 export function modelIcon(id = "", provider = ""): string {
   const s = String(id).toLowerCase();
-  const p = String(provider).toLowerCase();
+  const p = provider.toLowerCase();
   const local = LOCAL[p.replace(/^local_/, "")] || Object.values(LOCAL).find((m) => m.modelId === id || m.repo === id);
   if (local?.icon) return local.icon;
   if (/claude|anthropic/.test(s)) return HF_AVATARS.anthropic;
@@ -73,15 +69,15 @@ export function modelIcon(id = "", provider = ""): string {
   if (/laya|typed-decisions|jev|typesafe/.test(s)) return HF_AVATARS.mys;
   if (/clef|cloudflare/.test(s)) return CLOUDFLARE_ICON;
   if (s.includes("/")) {
-    const owner = String(id).split("/")[0];
+    const owner = id.split("/")[0];
     return HF_AVATARS[owner.toLowerCase()] || `/api/hf-avatar?owner=${encodeURIComponent(owner)}`;
   }
   if (HF_AVATARS[p]) return HF_AVATARS[p];
   return HF_LOGO;
 }
 export function providerIcon(key: string): string {
-  const k = String(key).replace(/^local_/, "");
-  if (LOCAL[k]) return LOCAL[k].icon || modelIcon(LOCAL[k].repo, k);
+  const k = key.replace(/^local_/, "");
+  if (LOCAL[k]) return LOCAL[k].icon;
   if (k === "jev" || k === "jev_openrouter") return HF_AVATARS.mys;
   if (k === "clef") return CLOUDFLARE_ICON;
   if (k === "sarvam") return SARVAM_ICON;
@@ -101,36 +97,36 @@ export async function listModels(kind: string, c: ModelListConfig): Promise<Mode
   let list: ModelChoice[] = [];
   const base = (c.baseUrl || "").replace(/\/+$/, "");
   const limitKey: OutboundKey = `${kind.startsWith("s1") ? "s1" : "llm"}:${c.provider || "custom"}`;
-  const get = (url: string, headers: Record<string, string>) => guardedFetch(limitKey, PROVIDERS[String(c.provider)]?.label || S1_PROVIDERS[String(c.provider)]?.label || "Model provider", url, { headers, redirect: "error", signal: AbortSignal.timeout(10000) });
+  const get = async (url: string, headers: Record<string, string>) => {
+    const r = await guardedFetch(limitKey, PROVIDERS[String(c.provider)]?.label || S1_PROVIDERS[String(c.provider)]?.label || "Model provider", url, { headers, redirect: "error", signal: AbortSignal.timeout(10000) });
+    if (!r.ok) throw new Error(`Model list failed: HTTP ${r.status}`);
+    return r;
+  };
   try {
     if (kind === "anthropic") {
       const r = await get(`${base}/v1/models?limit=1000`, { "x-api-key": c.apiKey as string, "anthropic-version": "2023-06-01" });
-      if (r.ok) list = (((await r.json()) as { data?: { id: string; display_name?: string }[] }).data || []).map((m) => ({ value: m.id, label: m.display_name ? `${m.display_name} (${m.id})` : m.id, icon: modelIcon(m.id, c.provider) }));
+      list = (((await r.json()) as { data?: { id: string; display_name?: string }[] }).data || []).map((m) => ({ value: m.id, label: m.display_name ? `${m.display_name} (${m.id})` : m.id, icon: modelIcon(m.id, c.provider) }));
     } else if (kind === "openai") {
       const r = await get(`${base}/models`, c.apiKey ? { authorization: `Bearer ${c.apiKey}` } : {});
-      if (r.ok) {
-        const d = ((await r.json()) as { data?: { id: string; type?: string; architecture?: { modality?: string } }[] }).data || [];
-        list = d
-          .filter((m) => m.id && (!m.type || m.type === "chat") && (!m.architecture?.modality || /->text$/.test(m.architecture.modality)) && !/^typesafe\/jev-\d/.test(m.id) && !NON_CHAT.test(m.id))
-          .map((m) => ({ value: m.id, label: m.id, icon: modelIcon(m.id, c.provider) }))
-          .sort((a, b) => a.value.localeCompare(b.value));
-      }
+      const d = ((await r.json()) as { data?: { id: string; type?: string; architecture?: { modality?: string } }[] }).data || [];
+      list = d
+        .filter((m) => m.id && (!m.type || m.type === "chat") && (!m.architecture?.modality || /->text$/.test(m.architecture.modality)) && !/^typesafe\/jev-\d/.test(m.id) && !NON_CHAT.test(m.id))
+        .map((m) => ({ value: m.id, label: m.id, icon: modelIcon(m.id, c.provider) }))
+        .sort((a, b) => a.value.localeCompare(b.value));
     } else if (kind === "s1-typesafe") {
       const r = await get(`${base}/v1/models`, { authorization: `Bearer ${c.apiKey}`, accept: "application/json" });
-      if (r.ok) {
-        const models = ((await r.json()) as { models?: unknown }).models;
-        list = (Array.isArray(models) ? models : [])
-          .map((m: unknown) => (typeof m === "string" ? m : m && typeof m === "object" ? ((m as { id?: unknown }).id ?? (m as { name?: unknown }).name) : undefined))
-          .filter((id): id is string => typeof id === "string" && id.length > 0)
-          .map((id) => ({ value: id, label: id, icon: modelIcon(id, c.provider) }));
-      }
+      const models = ((await r.json()) as { models?: unknown }).models;
+      list = (Array.isArray(models) ? models : [])
+        .map((m: unknown) => (typeof m === "string" ? m : m && typeof m === "object" ? ((m as { id?: unknown }).id ?? (m as { name?: unknown }).name) : undefined))
+        .filter((id): id is string => typeof id === "string" && id.length > 0)
+        .map((id) => ({ value: id, label: id, icon: modelIcon(id, c.provider) }));
     } else if (kind === "s1-openrouter") {
       const prefix = S1_PROVIDERS[String(c.provider)]?.listPrefix || "";
       const r = await get(`${base}/v1/models?output_modalities=all`, {});
-      if (r.ok) list = (((await r.json()) as { data?: { id: string; architecture?: { output_modalities?: string[] } }[] }).data || []).filter((m) => m.architecture?.output_modalities?.includes("decisions") && m.id.startsWith(prefix)).map((m) => ({ value: m.id, label: m.id, icon: modelIcon(m.id, c.provider) }));
+      list = (((await r.json()) as { data?: { id: string; architecture?: { output_modalities?: string[] } }[] }).data || []).filter((m) => m.architecture?.output_modalities?.includes("decisions") && m.id.startsWith(prefix)).map((m) => ({ value: m.id, label: m.id, icon: modelIcon(m.id, c.provider) }));
     }
+    modelCache.set(key, { list, at: Date.now() });
   } catch {}
-  modelCache.set(key, { list, at: Date.now() });
   return list;
 }
 export const ENV_DEFAULTS: LlmDefaults = process.env.LLM_BASE_URL
@@ -148,7 +144,7 @@ export const S1_PROVIDERS: Record<string, S1ProviderDef> = {
   clef: { label: "Cloudflare Clef via OpenRouter", baseUrl: "https://openrouter.ai/api", models: ["cloudflare/clef", "cloudflare/clef-flash"], listPrefix: "cloudflare/clef", keyEnv: "OPENROUTER_API_KEY", keyUrl: "https://openrouter.ai/keys" },
   sarvam: { label: "Sarvam Prism / Clef", baseUrl: "https://api.sarvam.ai/v2", models: ["sarvam-prism", "clef"], keyEnv: "SARVAM_API_KEY", keyUrl: "https://indus.sarvam.ai/key-management", contextChars: 60000 },
   ...Object.fromEntries(LOCAL_S1.map((m) => [m.id, { get label() { return modelReady(m) ? `${m.label} (local)` : `${m.label} (local), not downloaded`; }, local: true, baseUrl: "", models: [m.modelId], keyEnv: "" }])),
-  custom: { label: "Custom System One endpoint", baseUrl: "", models: [], keyEnv: "", keyUrl: "" },
+  custom: { label: "Custom System One endpoint", baseUrl: "", models: [], keyEnv: "" },
 };
 export const RUNTIMES: Record<string, Runtime> = CATALOG.runtimes;
 export const runtimeAssets = (name: string): string[] => (RUNTIMES[name] as BinaryRuntime).assets?.[`${process.platform}-${process.arch}`] || [];

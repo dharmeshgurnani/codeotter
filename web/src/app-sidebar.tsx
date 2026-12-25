@@ -20,7 +20,6 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import {
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
@@ -28,17 +27,16 @@ import {
 } from "@/components/animate-ui/components/radix/dropdown-menu";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { type User, forgeId, repoLabel, selectedOrganization } from "./types";
-import { Badge } from "@/components/data-table";
+import { Badge, initials } from "@/components/data-table";
 
 type Page = { title: string; path: string };
 type Props = {
   repositoriesLoaded?: boolean;
-  forgeUrls?: Record<string, string>;
   repos: string[];
   route: string;
   openCounts: Record<string, number>;
   sla?: { overdue: number; atRisk: number };
-  settingsPages: { id: string; title: string; group: "settings" | "admin" | "workspace" | "repo" }[];
+  settingsPages: { id: string; title: string; group: "admin" | "workspace" | "repo" }[];
   org: string;
   setOrg: (o: string) => void;
   user: User | null;
@@ -51,7 +49,6 @@ type Props = {
 
 const SUB_ACTIVE =
   "relative data-[active=true]:bg-transparent data-[active=true]:text-brand data-[active=true]:font-medium before:absolute before:-left-2.5 before:top-1 before:bottom-1 before:w-0.5 before:rounded-full before:bg-brand before:opacity-0 data-[active=true]:before:opacity-100";
-const initials = (s: string) => s.split(/[\s/_-]+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("") || "?";
 
 function NavGroup({ title, icon: Icon, pages, route, go, badge, landing }: { title: string; icon: typeof Settings2; pages: Page[]; route: string; go: (p: string) => void; badge?: number; landing?: string }) {
   const active = pages.some((p) => route === p.path) || (landing ? route.startsWith(landing) : false);
@@ -152,7 +149,7 @@ function NavUser({ user, signInAvailable, onLogin, onLogout }: { user: User | nu
       </SidebarMenu>
     );
   }
-  const Identity = () => (
+  const identity = (
     <>
       <Avatar className="h-8 w-8 rounded-lg">
         <AvatarImage src={user.avatar || undefined} alt={user.name} />
@@ -170,17 +167,14 @@ function NavUser({ user, signInAvailable, onLogin, onLogout }: { user: User | nu
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <SidebarMenuButton size="lg" className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground">
-              <Identity />
+              {identity}
               <ChevronsUpDown className="ml-auto size-4" />
             </SidebarMenuButton>
           </DropdownMenuTrigger>
           <DropdownMenuContent className="w-[--radix-dropdown-menu-trigger-width] min-w-56 rounded-lg" side={isMobile ? "bottom" : "right"} align="end" sideOffset={4}>
             <DropdownMenuLabel className="p-0 font-normal">
-              <div className="flex items-center gap-2 px-1 py-1.5 text-left text-sm"><Identity /></div>
+              <div className="flex items-center gap-2 px-1 py-1.5 text-left text-sm">{identity}</div>
             </DropdownMenuLabel>
-            <DropdownMenuSeparator />
-            <DropdownMenuGroup>
-            </DropdownMenuGroup>
             <DropdownMenuSeparator />
             <DropdownMenuItem onClick={onLogout}><LogOut />Log out</DropdownMenuItem>
           </DropdownMenuContent>
@@ -279,8 +273,8 @@ export function AppSidebar({ repositoriesLoaded = true, repos, route, openCounts
               {settingsPages.some((p) => p.group === "workspace") && (
                 <NavGroup title="Workspace" icon={Users} route={route} go={go} pages={settingsPages.filter((p) => p.group === "workspace").map((p) => ({ title: p.title, path: `/settings/${p.id}` }))} />
               )}
-              {settingsPages.some((p) => p.group === "settings" || p.group === "admin") && (
-                <NavGroup title="System" icon={Settings2} route={route} go={go} pages={settingsPages.filter((p) => p.group === "settings" || p.group === "admin").map((p) => ({ title: p.title, path: `/settings/${p.id}` }))} />
+              {settingsPages.some((p) => p.group === "admin") && (
+                <NavGroup title="System" icon={Settings2} route={route} go={go} pages={settingsPages.filter((p) => p.group === "admin").map((p) => ({ title: p.title, path: `/settings/${p.id}` }))} />
               )}
             </SidebarMenu>
           </SidebarGroup>

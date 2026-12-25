@@ -65,9 +65,9 @@ const url = "https://github.com/acme/widgets/pull/7";
 const method = args.includes("--method") ? args[args.indexOf("--method") + 1] : "GET";
 const path = args.find((a) => a.startsWith("repos/")) || "";
 const reply = (id) => process.stdout.write(JSON.stringify({ id, html_url: url + "#issuecomment-" + id }));
-if (args[0] === "pr" && args[1] === "view" && args[2] === "7") {
+if (args[0] === "pr" && args[1] === "view" && args.at(-1) === "7") {
   process.stdout.write(JSON.stringify({ number: 7, title: "Change value", body: "Raises the value.", files: [], headRefName: "change-value", baseRefName: "main", url }));
-} else if (args[0] === "pr" && args[1] === "diff" && args[2] === "7") {
+} else if (args[0] === "pr" && args[1] === "diff" && args.at(-1) === "7") {
   process.stdout.write(${JSON.stringify(DIFF)});
 } else if (args[0] === "api" && args.includes("graphql")) {
   process.stdout.write("github-actions[bot]\\n");
@@ -197,14 +197,15 @@ test("CLI pr: the scores comment is updated in place, --fail-on-gate runs after 
     assert.deepEqual(gateFailures(review({ gates: [{ id: "tests", label: "Tests", pass: false, explanation: "No tests" }, { id: "title", label: "Title", pass: true, explanation: "" }] }), 0), ["Gate failed: Tests (No tests)"]);
     ctx.diagnostic("G1: Quality 80 fails --min-score 81 and passes 80; a failed gate is reported, a passed one is not");
 
-    const posted = await prCommentBody(review(), pr.url);
-    const card = formatMarkdownComment(review(), pr.url);
+    const posted = await prCommentBody(review());
+    const { S1_SCORES } = await import("../core/engines.ts");
+    const card = formatMarkdownComment(review(), S1_SCORES);
     assert.ok(posted.startsWith(card) && posted.startsWith(SCORES_MARKER));
     const attribution = posted.slice(card.length);
     assert.match(attribution, /^\n\n_Reviewed by \[CodeOtter\]\(https:\/\/github\.com\/dharmeshgurnani\/CodeOtter\?utm_source=pr-comment&utm_medium=bot&utm_campaign=attribution\)/);
     process.env.CODEOTTER_HIDE_ATTRIBUTION = "1";
     try {
-      assert.equal(await prCommentBody(review(), pr.url), card);
+      assert.equal(await prCommentBody(review()), card);
     } finally {
       delete process.env.CODEOTTER_HIDE_ATTRIBUTION;
     }

@@ -175,7 +175,7 @@ test("Forge review threads and replies", async (ctx) => {
       const prompts: string[] = [];
       const stubs: Record<string, unknown> = {
         SHA_RE: /^[0-9a-f]{7,40}$/i, REPO_RE, FORGES, FORGE_API, secretMatches,
-        forgeOf: (r: string) => FORGE_API[/^([a-z]+)~/.exec(r)?.[1] ?? ""],
+        forgeOf: (r: string) => ({ ...FORGE_API[/^([a-z]+)~/.exec(r)?.[1] ?? ""], diff: async () => "" }),
         APP_URL: "https://otter.example", PORT: 4747, IS_SERVER: false,
         createHmac, timingSafeEqual, randomBytes,
         spawn: () => { throw new Error("no spawn in tests"); },

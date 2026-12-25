@@ -51,4 +51,4 @@ Preconditions:
 - Signing in as the invited developer needs a second browser without `olive`'s session and the stub's `stub/sign-in-as`, as in sign-in step 6. `control page` always acts as `olive`, so the developer's view is not covered; report it.
 - Only onboarded repositories can be assigned. The stub's `acme/docs` is not onboarded by the journeys.
 - A developer with no repositories sees `None` and an empty Home, not an error.
-- Owners cannot be invited, only promoted from an existing account. Removing an account is refused: `Removing accounts is not supported yet; change the role instead`.
+- Owners cannot be invited, only promoted from an existing account. An account cannot be removed; change its role instead.

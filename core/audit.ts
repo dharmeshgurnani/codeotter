@@ -7,7 +7,7 @@ import type { Body, Field, PageData, Row, SettingsPage } from "./settings-pages.
 import type { CellObject, Tone } from "./views.ts";
 
 export interface Actor { id: string; name: string }
-export const SYSTEM: Actor = { id: "system", name: "system" };
+const SYSTEM: Actor = { id: "system", name: "system" };
 export const AUTO: Actor = { id: "auto", name: "auto" };
 const SPECIAL_ACTORS: Actor[] = [AUTO, SYSTEM, { id: "anonymous-bootstrap", name: "anonymous-bootstrap" }, { id: "recovery", name: "recovery" }, { id: "anonymous", name: "anonymous (refused sign-in)" }];
 export const AUDIT_ACTIONS = [
@@ -28,7 +28,7 @@ export const orgOfRepo = (repo: string) => (repo.includes("/") ? repo.split("/")
 
 export const MASK = "••••";
 const SECRET_KEY = /secret|token|passw|pem|key(?!words?$)/i;
-const NOISE_KEY = /^(webhookUrl|webhookStatus|forwardStatus|forwardStatusText|callback|llmStatus|status|noGuides|edited|loaded\w*)$/;
+const NOISE_KEY = /^(webhookUrl|webhookStatus|forwardStatus|callback|llmStatus|status|noGuides|edited|loaded\w*)$/;
 type Scalar = string | number | boolean;
 const clip = (s: string, n = 160) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 const isObj = (x: unknown): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x);
@@ -90,7 +90,7 @@ export async function auditSettings(page: string, body: Record<string, unknown>,
   if (Object.keys(fields).some((k) => /webhookSecret$/.test(k))) await audit(null, "webhook-secret.update", target, { page }, org);
 }
 export async function auditAction(page: string, id: string, body: Record<string, unknown>, scope: { repo?: string } = {}) {
-  if (id === "test" || id === "probe" || id === "connect" || id === "listmodels" || id.startsWith("test")) return;
+  if (id === "probe" || id === "connect" || id === "listmodels" || id.startsWith("test")) return;
   if (page === "repo" && scope.repo) return audit(null, "rule.update", scope.repo, { page, action: id, rule: String(body.item || "") }, orgOfRepo(scope.repo));
   const app = page === "git" && id.startsWith("app");
   const action = PAGE_ROW_ACTION[page]?.[id] || ROW_ACTION[id] || (app ? "git-provider.app" : `settings.${page}.${id}`);
@@ -110,7 +110,7 @@ const detailText = (d: Record<string, unknown>) => {
   const rest = Object.entries(d).filter(([k]) => k !== "fields" && k !== "page");
   return [...Object.entries(fields), ...rest].map(([k, v]) => `${k}=${typeof v === "object" ? JSON.stringify(v) : String(v)}`).join(", ");
 };
-export function auditCsv(items: AuditEntry[]): string {
+function auditCsv(items: AuditEntry[]): string {
   const head = ["time", "actor_id", "actor", "action", "target", "org", "detail"];
   return [head, ...items.map((e) => [e.at, e.actor, e.actorName, e.action, e.target, e.org, detailText(e.detail)])].map((r) => r.map(csvCell).join(",")).join("\r\n") + "\r\n";
 }
@@ -134,7 +134,7 @@ const PER_PAGE = 50;
 const TONE: Record<string, Tone> = { "signin.refused": "bad", "signin.success": "ok", "review.post": "info", "command.run": "info", "check.override": "warn", "check.override.refused": "bad", "rule.auto-off": "warn", "rule.auto-on": "info", "fix.stacked": "info" };
 const when = (iso: string) => iso.replace("T", " ").replace(/\.\d+Z$/, "Z");
 async function actorOptions() {
-  const users = PB_URL ? await store.users().catch(() => []) : [];
+  const users = PB_URL ? await store.users() : [];
   return [
     { value: "", label: "All actors" },
     ...users.map((u) => ({ value: u.id, label: u.name || u.username || u.email?.split("@")[0] || u.id })),

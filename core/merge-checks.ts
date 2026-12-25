@@ -4,7 +4,7 @@ import { store } from "./store.net.ts";
 import { appApi, appInstallationToken, forgeOf, ghAsApp, githubGet, isForgeRepo, parsePrUrl, prUrlFor } from "./git.ts";
 import { reviewConfig } from "./context.ts";
 import { audit, currentActor, orgOfRepo } from "./audit.ts";
-import type { Finding, Gate } from "./engines.ts";
+import type { Finding, Gate, ReviewScoreKey } from "./engines.ts";
 import type { ForgeComment } from "./forges.forge.ts";
 import type { ReviewRecord } from "./review.ts";
 
@@ -13,15 +13,15 @@ export const SHA_RE = /^[0-9a-f]{7,40}$/i;
 const FULL_SHA = /^[0-9a-f]{40}$/i;
 export type StatusState = "pending" | "success" | "failure" | "error";
 export interface CheckOverride { check: string; label: string; by: string; reason: string; at: string; sha: string }
-export type CheckConclusion = "success" | "neutral" | "failure";
-export interface CheckAnnotation { path: string; start_line: number; end_line: number; annotation_level: "notice" | "warning" | "failure"; title: string; message: string }
-export interface CheckOutput { title: string; summary: string; annotations?: CheckAnnotation[] }
-export interface CheckRunBody { status?: "in_progress" | "completed"; conclusion?: CheckConclusion; started_at?: string; completed_at?: string; details_url?: string; output: CheckOutput }
-export type Publishable = Pick<ReviewRecord, "pr" | "gates" | "review" | "blast" | "model"> & Partial<Pick<ReviewRecord, "headSha" | "overrides">>;
+type CheckConclusion = "success" | "neutral" | "failure";
+interface CheckAnnotation { path: string; start_line: number; end_line: number; annotation_level: "notice" | "warning" | "failure"; title: string; message: string }
+interface CheckOutput { title: string; summary: string; annotations?: CheckAnnotation[] }
+interface CheckRunBody { status?: "in_progress" | "completed"; conclusion?: CheckConclusion; started_at?: string; completed_at?: string; details_url?: string; output: CheckOutput }
+type Publishable = Pick<ReviewRecord, "pr" | "gates" | "review" | "blast" | "model"> & Partial<Pick<ReviewRecord, "headSha" | "overrides">>;
 
 const clip = (s: unknown, n: number) => { const t = String(s ?? ""); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
-const cell = (s: unknown) => String(s ?? "").replace(/[|<>`\s]+/g, " ").trim();
-const detailsUrl = (prUrl: string) => `${APP_URL}/review?pr=${encodeURIComponent(prUrl)}`;
+export const cell = (s: unknown) => String(s ?? "").replace(/[|<>`\s]+/g, " ").trim();
+export const detailsUrl = (prUrl: string) => `${APP_URL}/review?pr=${encodeURIComponent(prUrl)}`;
 const isOverridden = (g: Pick<Gate, "id">, overrides: CheckOverride[] = []) => overrides.some((o) => o.check === g.id);
 const failing = (g: Gate, overrides?: CheckOverride[]) => !g.pass && !isOverridden(g, overrides);
 
@@ -69,15 +69,16 @@ export function checkAnnotations(findings: Finding[] = []): CheckAnnotation[] {
     }];
   });
 }
-export const ANNOTATIONS_PER_REQUEST = 50;
-export function annotationBatches<T>(list: T[], size = ANNOTATIONS_PER_REQUEST): T[][] {
+const ANNOTATIONS_PER_REQUEST = 50;
+export function annotationBatches<T>(list: T[]): T[][] {
   const out: T[][] = [];
-  for (let i = 0; i < list.length; i += size) out.push(list.slice(i, i + size));
+  for (let i = 0; i < list.length; i += ANNOTATIONS_PER_REQUEST) out.push(list.slice(i, i + ANNOTATIONS_PER_REQUEST));
   return out;
 }
-const SCORE_ROWS = [["quality", "Quality"], ["correctness_risk", "Correctness risk"], ["test_coverage", "Test coverage"], ["readability", "Readability"], ["pr_hygiene", "PR hygiene"]] as const;
+export const SCORE_ROWS: [ReviewScoreKey, string][] = [["quality", "Quality"], ["correctness_risk", "Correctness risk"], ["test_coverage", "Test coverage"], ["readability", "Readability"], ["pr_hygiene", "PR hygiene"]];
+export const gateRow = (g: Gate, status: string) => `| ${cell(g.label)}${g.mode === "block" ? " (blocking)" : ""} | ${status} |`;
 const VERDICT_TEXT: Record<string, string> = { approve: "Approved", comment: "Commented", request_changes: "Changes requested" };
-export function checkSummary(r: Publishable, annotated: number): CheckOutput {
+function checkSummary(r: Publishable, annotated: number): CheckOutput {
   const conclusion = checkConclusion(r);
   const gates = r.gates || [];
   const blocked = gates.filter((g) => g.mode === "block" && failing(g, r.overrides));
@@ -85,10 +86,9 @@ export function checkSummary(r: Publishable, annotated: number): CheckOutput {
   const verdict = VERDICT_TEXT[r.review?.verdict || ""] || "Reviewed";
   const title = clip(conclusion === "failure" ? `Failed: ${blocked.map((g) => g.label).join(", ")}` : `${verdict}${overrides.length ? ` · ${overrides.length} overridden` : ""}`, 200);
   const findings = (r.review?.findings || []).filter((f) => !f.dismissed).length;
-  const gateRow = (g: Gate) => {
+  const statusOfGate = (g: Gate) => {
     const o = (r.overrides || []).find((x) => x.check === g.id);
-    const status = g.pass ? "Passed" : o ? `Overridden by ${cell(o.by)}` : g.mode === "block" ? "Failed" : "Warning";
-    return `| ${cell(g.label)}${g.mode === "block" ? " (blocking)" : ""} | ${status} |`;
+    return g.pass ? "Passed" : o ? `Overridden by ${cell(o.by)}` : g.mode === "block" ? "Failed" : "Warning";
   };
   const summary = [
     `**${verdict}** · ${cell(r.model) || "CodeOtter"}`,
@@ -97,7 +97,7 @@ export function checkSummary(r: Publishable, annotated: number): CheckOutput {
     "| :--- | ---: |",
     ...SCORE_ROWS.map(([k, label]) => `| ${label} | ${Math.round(Number(r.review?.scores?.[k]) || 0)}/100 |`),
     `| Blast radius | ${Math.round(Number(r.blast?.score) || 0)}/100 |`,
-    ...(gates.length ? ["", "| Gate | Status |", "| :--- | :--- |", ...gates.map(gateRow)] : []),
+    ...(gates.length ? ["", "| Gate | Status |", "| :--- | :--- |", ...gates.map((g) => gateRow(g, statusOfGate(g)))] : []),
     ...(overrides.length ? ["", "**Overrides**", ...overrides.map((o) => `- ${cell(o.label)}: ${cell(o.by)}, ${cell(o.reason)}`)] : []),
     "",
     `${findings} finding${findings === 1 ? "" : "s"}${annotated ? `, ${annotated} annotated` : ""} · [Full review](${detailsUrl(r.pr.url)})`,
@@ -113,10 +113,10 @@ export function completedRunBodies(r: Publishable, now = new Date().toISOString(
     output: { ...output, ...(batch.length ? { annotations: batch } : {}) },
   }));
 }
-export const inProgressRunBody = (prUrl: string, now = new Date().toISOString()): CheckRunBody =>
-  ({ status: "in_progress", started_at: now, details_url: detailsUrl(prUrl), output: { title: "Review running", summary: `CodeOtter is reviewing this commit. [Open](${detailsUrl(prUrl)})` } });
-export const failedRunBody = (prUrl: string, error: string, now = new Date().toISOString()): CheckRunBody =>
-  ({ status: "completed", conclusion: "failure", completed_at: now, details_url: detailsUrl(prUrl), output: { title: "Review failed", summary: clip(`The review did not finish:\n\n${String(error || "unknown error").replace(/<!--[\s\S]*?(-->|$)/g, "")}`, 60000) } });
+const inProgressRunBody = (prUrl: string): CheckRunBody =>
+  ({ status: "in_progress", started_at: new Date().toISOString(), details_url: detailsUrl(prUrl), output: { title: "Review running", summary: `CodeOtter is reviewing this commit. [Open](${detailsUrl(prUrl)})` } });
+const failedRunBody = (prUrl: string, error: string): CheckRunBody =>
+  ({ status: "completed", conclusion: "failure", completed_at: new Date().toISOString(), details_url: detailsUrl(prUrl), output: { title: "Review failed", summary: clip(`The review did not finish:\n\n${String(error || "unknown error").replace(/<!--[\s\S]*?(-->|$)/g, "")}`, 60000) } });
 
 export async function checkRunsAvailable(repo: string): Promise<boolean> {
   if (isForgeRepo(repo)) return false;
@@ -125,7 +125,7 @@ export async function checkRunsAvailable(repo: string): Promise<boolean> {
 const runIds = new Map<string, number>();
 const idOf = (x: unknown): number => { const id = x && typeof x === "object" && "id" in x ? Number(x.id) : 0; return Number.isSafeInteger(id) && id > 0 ? id : 0; };
 async function findRun(repo: string, sha: string): Promise<number> {
-  const key = `${repo}@${sha}`;
+  const key = flightKey(repo, sha);
   const known = runIds.get(key);
   if (known) return known;
   const list = await appApi(repo, "GET", `repos/${repo}/commits/${sha}/check-runs?check_name=${encodeURIComponent(CHECKS_CONTEXT)}&filter=latest&per_page=1`);
@@ -134,7 +134,7 @@ async function findRun(repo: string, sha: string): Promise<number> {
   if (id) runIds.set(key, id);
   return id;
 }
-export async function publishCheckRun(repo: string, sha: string, bodies: CheckRunBody[], fresh = false): Promise<number> {
+async function publishCheckRun(repo: string, sha: string, bodies: CheckRunBody[], fresh = false): Promise<void> {
   if (!FULL_SHA.test(sha)) throw new Error(`No head commit to publish ${CHECKS_CONTEXT} on`);
   let id = fresh ? 0 : await findRun(repo, sha);
   for (const body of bodies) {
@@ -142,16 +142,16 @@ export async function publishCheckRun(repo: string, sha: string, bodies: CheckRu
     else {
       id = idOf(await appApi(repo, "POST", `repos/${repo}/check-runs`, { name: CHECKS_CONTEXT, head_sha: sha, ...body }));
       if (!id) throw new Error("GitHub created no check run");
-      runIds.set(`${repo}@${sha}`, id);
+      runIds.set(flightKey(repo, sha), id);
       if (runIds.size > 2000) runIds.delete(runIds.keys().next().value!);
     }
   }
-  return id;
 }
 const headOf = (r: Pick<Publishable, "pr" | "headSha">) => String(r.pr?.headRefOid || r.headSha || "");
 const NO_CHECKS_TTL = 10 * 60_000;
 const noChecks = new Map<string, number>();
 const statusOf = (e: unknown) => (e && typeof e === "object" && "status" in e ? Number(e.status) : 0);
+const isNotFound = (e: unknown) => statusOf(e) === 404 || (e instanceof Error && e.message.includes("(HTTP 404)"));
 async function viaRunOrStatus(repo: string, run: () => Promise<unknown>, status: () => Promise<unknown>): Promise<void> {
   if ((noChecks.get(repo) || 0) <= Date.now() && await checkRunsAvailable(repo)) {
     try {
@@ -188,7 +188,7 @@ export async function closeInterruptedChecks(list: InFlightCheck[]): Promise<num
   for (const c of list) {
     if (inFlight.get(flightKey(c.repo, c.sha)) !== c) continue;
     try {
-      await failChecks(c.repo, c.sha, c.prUrl, INTERRUPTED, c.checks, c);
+      await checksFailed(c.repo, c.sha, c.prUrl, INTERRUPTED, c.checks, c);
       closed++;
     } catch (e) {
       console.warn(`[checks] ${c.repo}@${c.sha.slice(0, 7)}: ${(e as Error).message}`);
@@ -215,7 +215,7 @@ export async function checksFinished(repo: string, r: Publishable, checksRan: bo
     await landed(repo, sha);
   }
 }
-async function failChecks(repo: string, sha: string, prUrl: string, error: string, checks: boolean, only?: InFlightCheck): Promise<void> {
+export async function checksFailed(repo: string, sha: string, prUrl: string, error: string, checks: boolean, only?: InFlightCheck): Promise<void> {
   try {
     await viaRunOrStatus(repo, () => publishCheckRun(repo, sha, [failedRunBody(prUrl, error)]),
       async () => { if (checks) await postCommitStatus(repo, sha, CHECKS_CONTEXT, "error", `Checks not run: ${error}`, prUrl); });
@@ -223,12 +223,11 @@ async function failChecks(repo: string, sha: string, prUrl: string, error: strin
     await landed(repo, sha, only);
   }
 }
-export const checksFailed = (repo: string, sha: string, prUrl: string, error: string, checks: boolean): Promise<void> => failChecks(repo, sha, prUrl, error, checks);
 
-export interface Commenter { id?: number | string; login?: string }
+interface Commenter { id?: number | string; login?: string }
 const LOGIN_RE = /^[\w][\w.@+-]*(\[bot\])?$/;
 const SLUG_RE = /^[\w][\w.-]*$/;
-export const overrideReason = (s: string) => String(s || "").replace(/<!--[\s\S]*?(-->|$)/g, " ").replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/(^|[^\w`])@(?=[\w-])/g, "$1@​").replace(/\s+/g, " ").trim().slice(0, 500);
+const overrideReason = (s: string) => String(s || "").replace(/<!--[\s\S]*?(-->|$)/g, " ").replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/(^|[^\w`])@(?=[\w-])/g, "$1@​").replace(/\s+/g, " ").trim().slice(0, 500);
 export function parseOverride(arg: string, open: Gate[]): { gates: Gate[]; reason: string } | { error: string } {
   const text = String(arg || "").replace(/\s+/g, " ").trim();
   const names = open.map((g) => g.label).join(", ");
@@ -262,10 +261,8 @@ export async function overrideRefusal(repo: string, n: number, author: string, w
   if (author && login.toLowerCase() === author.toLowerCase()) return "The pull request's author cannot override its checks";
   const notReviewer = `${login} is not a requested reviewer of this pull request`;
   if (isForgeRepo(repo)) {
-    const forge = forgeOf(repo);
-    if (!forge.requestedReviewer) return "This git server has no reviewer list to check";
     const c: ForgeComment = { id: "", body: "", created_at: "", prNumber: n, user: { id: who.id ?? "", login } };
-    return (await forge.requestedReviewer(repo, n, c)) ? "" : notReviewer;
+    return (await forgeOf(repo).requestedReviewer(repo, n, c)) ? "" : notReviewer;
   }
   const raw = await githubGet(repo, `repos/${repo}/pulls/${n}/requested_reviewers`);
   const o = raw && typeof raw === "object" ? (raw as { users?: unknown; teams?: unknown }) : {};
@@ -275,7 +272,7 @@ export async function overrideRefusal(repo: string, n: number, author: string, w
   for (const t of Array.isArray(o.teams) ? o.teams : []) {
     const slug = String(t && typeof t === "object" && "slug" in t ? t.slug : "");
     if (!SLUG_RE.test(slug)) continue;
-    const m = await githubGet(repo, `orgs/${org}/teams/${slug}/memberships/${encodeURIComponent(login)}`).catch(() => null);
+    const m = await githubGet(repo, `orgs/${org}/teams/${slug}/memberships/${encodeURIComponent(login)}`).catch((e: unknown) => { if (isNotFound(e)) return null; throw e; });
     if (m && typeof m === "object" && "state" in m && m.state === "active") return "";
   }
   return notReviewer;
@@ -284,7 +281,7 @@ export async function overrideChecks(repo: string, n: number, who: Commenter, ar
   const prUrl = prUrlFor(repo, n);
   const org = orgOfRepo(repo);
   const actor = currentActor({ id: `comment:${who.login || "unknown"}`, name: String(who.login || "unknown") });
-  const record = (await store.get(prUrl)) as ReviewRecord | null;
+  const record = await store.get(prUrl);
   if (!record?.pr) throw new Error("No CodeOtter review of this pull request yet");
   const refusal = await overrideRefusal(repo, n, String(record.pr.author?.login || ""), who);
   if (refusal) {

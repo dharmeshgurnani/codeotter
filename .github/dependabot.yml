@@ -1,7 +1,7 @@
 version: 2
 updates:
   - package-ecosystem: npm
-    directories: ["/", "/web", "/.github/tools/claude-code", "/bin/deploy/pnpm"]
+    directories: ["/", "/web", "/.github/tools/claude-code", "/.github/scripts/docs-check", "/bin/deploy/pnpm"]
     schedule: { interval: weekly }
     open-pull-requests-limit: 3
     groups:

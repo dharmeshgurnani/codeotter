@@ -52,6 +52,12 @@ describe("JsonForm", () => {
     expect(onAction).toHaveBeenCalledWith("llm", "save");
   });
 
+  it("keeps a section action the server disabled off, even with unsaved changes", () => {
+    const off: Section = { ...section, actions: [{ id: "save", label: "Save", disabled: true }] };
+    render(<JsonForm sections={[off]} values={{ llm: { ...values.llm, model: "gpt-5-mini" } }} saved={values} busy="" onChange={() => {}} onAction={() => {}} />);
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+  });
+
   it("draws a table from columns and rows, with badge cells and row actions", () => {
     const table: Section = { id: "providers", title: "Git providers", fields: [{ key: "rows", label: "Providers", type: "table", columns: [{ key: "name", label: "Provider" }, { key: "signIn", label: "Sign-in" }] }] };
     const rows = [{ id: "gitea", label: "Gitea", cells: { name: "Gitea", signIn: { text: "Enabled", tone: "ok" as const } }, actions: [{ id: "testgitea", label: "Test" }] }];

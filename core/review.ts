@@ -10,8 +10,8 @@ import { estimateCost, recordEvent, reviewEvent } from "./analytics.ts";
 import { acceptedSuggestions, blastRadius, dynamicContextFiles, extendDiffContext, extractChangedSymbols, sliceOutsideDiffImpact } from "./diff.ts";
 import { parseDiff } from "./diff-parse.ts";
 import { relatedImpact, usableRelated } from "./related.ts";
-import { addRepoAccepted, extractHeadSha, fetchGitHistory, fetchLinkedIssues, getRepoAccepted, getRepoLearnings, effectiveRules, headFileTexts, headRulesRef, prGuide, postable, REVIEW_DEFAULTS, reviewConfig, shaMatch } from "./context.ts";
-import { confirmFixedFindings, deriveSuggestionFromDetail, judge, S1_SCORES, scoreTriage, scoreWithSystemOne, verifyFindingsWithSystemOne } from "./engines.ts";
+import { addRepoAccepted, extractHeadSha, fetchGitHistory, fetchLinkedIssues, getRepoAccepted, getRepoLearnings, effectiveRules, headFileTexts, headRulesRef, prGuide, postable, reviewConfig, shaMatch } from "./context.ts";
+import { confirmFixedFindings, deriveSuggestionFromDetail, judge, REVIEW_SCORE_KEYS, S1_SCORES, scoreTriage, scoreWithSystemOne, verifyFindingsWithSystemOne } from "./engines.ts";
 import { agentLog, readsFiles } from "./agent.pi.ts";
 import type { AgentEntry, AgentLog } from "./agent.pi.ts";
 import { fetchRepoFiles } from "./repo-files.ts";
@@ -25,10 +25,10 @@ import type { Analysis, AnalyzerRun } from "./analyzers.ts";
 import { runSandbox, sandboxConfig, sandboxPending } from "./sandbox.ts";
 import type { SandboxRun } from "./sandbox.ts";
 import { audit, AUTO, currentActor, orgOfRepo } from "./audit.ts";
-import type { BlastRadius, DiffContextStats, OutsideImpact } from "./diff.ts";
+import type { BlastRadius, OutsideImpact } from "./diff.ts";
 import type { GitHistory, LinkedIssue, PullRequest, RulesFromHead } from "./context.ts";
 import type { Finding, Gate, IncrementalCommit, IncrementalContext, Judgement, ScoreKey, Scores, Verdict, WalkthroughItem } from "./engines.ts";
-import type { TriageResult as StoredTriage } from "./store.net.ts";
+import type { TriageResult as StoredTriage, TriageSetting } from "./store.net.ts";
 
 export type Blast = BlastRadius & { source?: "s1" | "llm" };
 export interface ReviewBody {
@@ -47,7 +47,6 @@ export interface ReviewRecord {
   acceptedFixes?: string[];
   blast: Blast;
   outsideDiffImpact?: OutsideImpact;
-  dynamicContext?: DiffContextStats;
   review: ReviewBody;
   gates: Gate[];
   engines: { llm: string | null; s1: string | null };
@@ -56,7 +55,7 @@ export interface ReviewRecord {
   rulesFromHead?: RulesFromHead | null;
   learnings: string[];
   linkedIssues: LinkedIssue[];
-  gitHistory: GitHistory;
+  gitHistory: Pick<GitHistory, "prCommits">;
   at: string;
   pending?: ReviewPending;
   commentError?: string;
@@ -68,18 +67,17 @@ export interface ReviewRecord {
 }
 export const withoutTranscript = <R extends { transcript?: AgentEntry[] }>({ transcript: _t, ...r }: R): Omit<R, "transcript"> => r;
 export interface ActiveReview { state: ReviewRecord; log: AgentLog; error: string | null; promise: Promise<ReviewRecord> | null; done: boolean; }
-export interface TriageConfig { auto: boolean; stopAt: number; }
 interface TriageBase { url: string; repo: string; number: number; title: string; headSha: string; at: string; }
 export interface TriageResult extends TriageBase { risk: number; blast: number; verdict: "attention" | "ok"; stopAt: number; model: string; seconds: number; }
 export type TriageEntry = TriageResult | (TriageBase & { error: string });
-export interface InlineTarget { pr: Pick<PullRequest, "url" | "number"> & Partial<PullRequest>; review?: { findings?: Finding[] }; headSha?: string; gitHistory?: Pick<GitHistory, "prCommits">; guide?: string | null; }
+export interface InlineTarget { pr: Pick<PullRequest, "url" | "number"> & Partial<PullRequest>; review?: { findings?: Finding[] }; headSha?: string; guide?: string | null; }
 export type CommentTarget = InlineTarget & Partial<Omit<ReviewRecord, "review" | "pr">> & { review?: Partial<ReviewBody> };
 export interface InlineComment { path: string; line: number; startLine?: number; side: "RIGHT"; body: string; finding: Finding; }
 export interface InlineResult { posted: number; mode: "none" | "inline_review" | "pr_comment_fallback" | "mixed"; comments: { path: string; line: number }[]; }
 
 const TRIAGE_CONTEXT = "codeotter/triage";
 export const TRIAGE_STOP = { min: 25, max: 100, step: 25, default: 75 };
-export const triageConfig = async (): Promise<TriageConfig> => ({ auto: false, stopAt: TRIAGE_STOP.default, ...((await store.getSetting("triage")) || {}) });
+export const triageConfig = async (): Promise<TriageSetting> => ({ auto: false, stopAt: TRIAGE_STOP.default, ...((await store.getSetting("triage")) || {}) });
 const triageRuns = new Map<string, Promise<TriageResult>>();
 const postTriageStatus = (repo: string, sha: string, state: StatusState, description: string, url: string): Promise<unknown> => postCommitStatus(repo, sha, TRIAGE_CONTEXT, state, description, url);
 export function formatTriageComment(t: TriageResult): string {
@@ -156,7 +154,7 @@ export async function resolvePr(ref: string | number | null | undefined, repo = 
 }
 
 const written = (r: Partial<ReviewBody> | undefined): boolean => !!(r?.summary || r?.walkthrough?.length);
-const hasValidScores = (s: unknown): s is Scores => !!s && typeof s === "object" && ["quality", "correctness_risk", "test_coverage", "readability", "pr_hygiene"].some((k) => Number((s as Record<string, unknown>)[k]) > 0);
+const hasValidScores = (s: unknown): s is Scores => !!s && typeof s === "object" && REVIEW_SCORE_KEYS.some((k) => Number((s as Record<string, unknown>)[k]) > 0);
 
 export async function startOrPollReview(ref: string, force: boolean, repo?: string, part = "", publish = true): Promise<ReviewRecord> {
   const { urlGuess, spec } = await resolvePr(ref, repo);
@@ -169,7 +167,7 @@ export async function startOrPollReview(ref: string, force: boolean, repo?: stri
     return existing.state;
   }
   if (force && existing && !existing.done && !existing.error) return existing.state;
-  const stored = (((await store.get(urlGuess)) || (await store.reviews()).find((x) => x.pr?.url === urlGuess) || null) as ReviewRecord | null);
+  const stored = await store.get(urlGuess);
   const cached: ReviewRecord | null = existing?.state
     ? {
         ...stored,
@@ -190,7 +188,7 @@ export async function startOrPollReview(ref: string, force: boolean, repo?: stri
     const repoLearnings = await getRepoLearnings(repoOf(cached.pr));
     const headSha = extractHeadSha(cached.pr, cached.gitHistory) || cached.headSha;
     const normFindings = Array.isArray(cached.review?.findings)
-      ? cached.review.findings.map((f) => deriveSuggestionFromDetail(f, ""))
+      ? cached.review.findings.map((f) => ({ ...deriveSuggestionFromDetail(f, ""), hunk: f.hunk }))
       : [];
     return {
       ...cached,
@@ -199,9 +197,7 @@ export async function startOrPollReview(ref: string, force: boolean, repo?: stri
       review: { ...cached.review, findings: normFindings },
     };
   }
-  if (!force && cached && !hasValidScores(cached.review?.scores)) {
-    part = written(cached.review) ? "scores" : "";
-  }
+  if (!force && cached) part = written(cached.review) ? "scores" : "";
 
   const [c, s1, rc] = await Promise.all([llmConfig(), s1Config(), reviewConfig(repoOf({ url: urlGuess }))]);
   const llmReady = c.local ? c.enabled : !!c.model && (!!c.apiKey || !!PROVIDERS[c.provider]?.noKey || /localhost|127\.0\.0\.1/.test(c.baseUrl));
@@ -225,7 +221,7 @@ export async function startOrPollReview(ref: string, force: boolean, repo?: stri
   const prevReview: Partial<ReviewBody> = cached?.review || {};
   const initialScores: Scores = hasValidScores(prevReview.scores)
     ? { ...prevReview.scores }
-    : { quality: 0, correctness_risk: 0, test_coverage: 0, readability: 0, pr_hygiene: 0 };
+    : (Object.fromEntries(REVIEW_SCORE_KEYS.map((k) => [k, 0])) as Scores);
   const live: ReviewRecord & { pending: ReviewPending } = {
     pr,
     ...(initialHeadSha ? { headSha: initialHeadSha } : {}),
@@ -246,7 +242,7 @@ export async function startOrPollReview(ref: string, force: boolean, repo?: stri
     rulesFromHead: cached?.rulesFromHead || null,
     learnings: initialLearnings,
     linkedIssues: cached?.linkedIssues || [],
-    gitHistory: cached?.gitHistory || { prCommits: Array.isArray(pr.commits) ? pr.commits.map((cm) => ({ sha: String(cm.oid || "").slice(0, 7), message: String(cm.messageHeadline || "").trim(), author: cm.authors?.[0]?.login || pr.author?.login || "" })) : [], baseCommits: [] },
+    gitHistory: cached?.gitHistory || { prCommits: Array.isArray(pr.commits) ? pr.commits.map((cm) => ({ sha: String(cm.oid || "").slice(0, 7), message: String(cm.messageHeadline || "").trim(), author: cm.authors?.[0]?.login || pr.author?.login || "" })) : [] },
     at: new Date().toISOString(),
     pending: {
       scores: runScores,
@@ -266,12 +262,13 @@ export async function startOrPollReview(ref: string, force: boolean, repo?: stri
       if (cached?.pr) live.pr = JSON.parse(await readPr(urlGuess, spec));
       const atHead = await readPrDiffAtHead(urlGuess, spec, live.pr);
       live.pr = atHead.pr;
+      const prRepo = repoOf(live.pr);
       const rawDiff = atHead.diff;
-      if (publish) await checksStarted(repoOf(live.pr), live.pr.headRefOid || "", live.pr.url, checksRun ? customCount(checks) : 0).catch((e) => console.warn(`[checks] ${(e as Error).message}`));
+      if (publish) await checksStarted(prRepo, live.pr.headRefOid || "", live.pr.url, checksRun ? customCount(checks) : 0).catch((e) => console.warn(`[checks] ${(e as Error).message}`));
       const [guides, learnings, fileRules] = await Promise.all([
-        prGuide(repoOf(live.pr), live.pr, rc.rulesSource),
+        prGuide(prRepo, live.pr, rc.rulesSource),
         getRepoLearnings(repoOf(pr)),
-        effectiveRules(repoOf(live.pr), rc, live.pr),
+        effectiveRules(prRepo, rc, live.pr),
       ]);
       const { guide } = guides;
       live.guide = guide?.file || null;
@@ -279,22 +276,20 @@ export async function startOrPollReview(ref: string, force: boolean, repo?: stri
       const { configFile: _file, fromHead: configFromHead, ...rules } = fileRules;
       Object.assign(rc, rules);
       const headFiles = [...guides.fromHead, ...(configFromHead?.files || [])];
-      live.rulesFromHead = headFiles.length ? { ref: headRulesRef(repoOf(live.pr), live.pr, rc.rulesSource), files: headFiles, ignored: configFromHead?.ignored || [] } : null;
+      live.rulesFromHead = headFiles.length ? { ref: headRulesRef(prRepo, live.pr, rc.rulesSource), files: headFiles, ignored: configFromHead?.ignored || [] } : null;
       const filtered = filterDiff(rawDiff, rc).diff;
       let diff = filtered;
       if (rawDiff.trim() && !diff.trim()) throw new Error("Every changed file is excluded by the path filters");
       if (rc.contextLines > 0) {
         const parsed = parseDiff(diff);
         const sources = await headFileTexts(live.pr, dynamicContextFiles(parsed));
-        const ext = extendDiffContext(diff, sources, { before: rc.contextLines, after: 1 });
-        diff = ext.diff;
-        live.dynamicContext = ext.stats;
+        diff = extendDiffContext(diff, sources, { before: rc.contextLines, after: 1 }).diff;
       }
       const analyzerIds = runLlm && llmReady && c.api !== "codereviewer" ? ANALYZER_IDS.filter((id) => rc[id]) : [];
       const analysisTask: Promise<Analysis | null> = analyzerIds.length
         ? headFileTexts(live.pr, [...changedLines(filtered).keys()], 100).then((files) => runAnalyzers(files, filtered, analyzerIds)).catch((e: Error) => analysisFailed(analyzerIds, e.message))
         : Promise.resolve(null);
-      const sbx = runLlm || runScores ? await sandboxConfig(repoOf(live.pr)) : null;
+      const sbx = runLlm || runScores ? await sandboxConfig(prRepo) : null;
       const sandboxTask: Promise<SandboxRun | null> = sbx?.enabled
         ? (() => {
             const sha = String(live.pr.headRefOid || "");
@@ -314,8 +309,8 @@ export async function startOrPollReview(ref: string, force: boolean, repo?: stri
         : Promise.resolve({ files: null, note: "" });
       closeFiles = () => { void filesTask.then(({ files }) => files?.close()); };
 
-      const outsideImpact = await sliceOutsideDiffImpact(repoOf(live.pr), diff, (live.pr.files || []).map((f) => f.path));
-      const relatedList = rc.related.length ? usableRelated(repoOf(live.pr), rc.related, await repos()) : [];
+      const outsideImpact = await sliceOutsideDiffImpact(prRepo, diff, (live.pr.files || []).map((f) => f.path));
+      const relatedList = rc.related.length ? usableRelated(prRepo, rc.related, await repos()) : [];
       if (relatedList.length) {
         const exported = extractChangedSymbols(diff, true);
         Object.assign(outsideImpact, await relatedImpact(relatedList, exported.length ? exported : outsideImpact.symbols, live.pr.headRefOid || initialHeadSha)
@@ -327,8 +322,8 @@ export async function startOrPollReview(ref: string, force: boolean, repo?: stri
       const keepScore = !runScores || live.blast.source === "s1";
       live.blast = { ...fb, ...(keepScore ? { score: live.blast.score, source: live.blast.source || prevBlast?.source || "s1" } : {}) };
       const [gitHistory, linkedIssues] = await Promise.all([
-        fetchGitHistory(repoOf(live.pr), live.pr),
-        fetchLinkedIssues(repoOf(live.pr), live.pr),
+        fetchGitHistory(prRepo, live.pr),
+        fetchLinkedIssues(prRepo, live.pr),
       ]);
       const currentHeadSha = extractHeadSha(live.pr, gitHistory) || initialHeadSha;
       if (currentHeadSha) {
@@ -337,23 +332,15 @@ export async function startOrPollReview(ref: string, force: boolean, repo?: stri
       }
       live.gitHistory = {
         prCommits: gitHistory.prCommits.map(({ sha, message, author }) => ({ sha, message, ...(author ? { author } : {}) })),
-        baseCommits: gitHistory.baseCommits,
       };
       live.linkedIssues = linkedIssues;
 
-      const prevSaved = stored;
-      const prevSha = String(
-        prevSaved?.headSha ||
-        prevSaved?.pr?.headSha ||
-        prevSaved?.pr?.headRefOid ||
-        prevSaved?.gitHistory?.prCommits?.at(-1)?.sha ||
-        "",
-      ).trim();
-      const prevFindings = (prevSaved?.review?.findings || []).filter((f) => !f.dismissed);
+      const prevSha = String(stored?.headSha || extractHeadSha(stored?.pr, stored?.gitHistory)).trim();
+      const prevFindings = (stored?.review?.findings || []).filter((f) => !f.dismissed);
       let incrementalCtx: IncrementalContext | null = null;
-      if (prevSaved && (prevSha || prevFindings.length > 0)) {
+      if (stored && (prevSha || prevFindings.length > 0)) {
         const prCommits = gitHistory.prCommits || [];
-        const prevIdx = prevSha ? prCommits.findIndex((cm) => shaMatch(cm.sha, prevSha) || shaMatch(cm.fullSha, prevSha)) : -1;
+        const prevIdx = prevSha ? prCommits.findIndex((cm) => shaMatch(cm.sha, prevSha)) : -1;
         const hasNewSha = prevSha && currentHeadSha && !shaMatch(prevSha, currentHeadSha);
         const newCommits = hasNewSha
           ? (prevIdx >= 0 ? prCommits.slice(prevIdx + 1) : prCommits)
@@ -361,8 +348,8 @@ export async function startOrPollReview(ref: string, force: boolean, repo?: stri
         let deltaDiff = "";
         if (hasNewSha && newCommits.length > 0) {
           try {
-            const cmp = isForgeRepo(repoOf(live.pr)) ? null : (JSON.parse(await ghAsync("api", `repos/${repoOf(live.pr)}/compare/${encodeURIComponent(prevSha)}...${encodeURIComponent(currentHeadSha)}`)) as { files?: ({ filename?: string; patch?: string } | null)[] });
-            if (isForgeRepo(repoOf(live.pr))) deltaDiff = await forgeOf(repoOf(live.pr)).compare(repoOf(live.pr), prevSha, currentHeadSha);
+            const cmp = isForgeRepo(prRepo) ? null : (JSON.parse(await ghAsync("api", `repos/${prRepo}/compare/${encodeURIComponent(prevSha)}...${encodeURIComponent(currentHeadSha)}`)) as { files?: ({ filename?: string; patch?: string } | null)[] });
+            if (isForgeRepo(prRepo)) deltaDiff = await forgeOf(prRepo).compare(prRepo, prevSha, currentHeadSha);
             if (Array.isArray(cmp?.files)) {
               deltaDiff = cmp.files
                 .filter((f): f is { filename: string; patch: string } => !!(f?.filename && f?.patch))
@@ -389,21 +376,19 @@ export async function startOrPollReview(ref: string, force: boolean, repo?: stri
             ? [`Incremental Commit Delta Diff (${shortPrev}...${shortHead}, focus on these changes first):\n${deltaDiff.slice(0, 24000)}`]
             : []),
         ];
-        incrementalCtx = {
+        const delta = {
           prevSha: shortPrev,
           headSha: shortHead,
           newCommits: newCommits.map((cm) => ({ sha: cm.sha, message: cm.message, ...(cm.author ? { author: cm.author } : {}) })),
+        };
+        incrementalCtx = {
+          ...delta,
           prevFindings,
           deltaDiff,
           summaryText: `Incremental Review Delta: ${shortPrev} -> ${shortHead} (${newCommits.length} new commits, ${prevFindings.length} prior findings checked)`,
           promptBlock: promptParts.join("\n\n"),
         };
-        live.incremental = {
-          prevSha: incrementalCtx.prevSha,
-          headSha: incrementalCtx.headSha,
-          newCommits: incrementalCtx.newCommits,
-          resolvedFindings: prevSaved?.incremental?.resolvedFindings || [],
-        };
+        live.incremental = { ...delta, resolvedFindings: stored.incremental?.resolvedFindings || [] };
         const withFix = prevFindings.filter((f) => f.suggestion && f.file);
         if (hasNewSha && withFix.length) {
           try {
@@ -411,7 +396,7 @@ export async function startOrPollReview(ref: string, force: boolean, repo?: stri
             const [before, after] = await Promise.all([headFileTexts(live.pr, paths, 25, 400000, prevSha), headFileTexts(live.pr, paths)]);
             const accepted = acceptedSuggestions(withFix, before, after);
             if (accepted.length) {
-              await addRepoAccepted(repoOf(live.pr), accepted);
+              await addRepoAccepted(prRepo, accepted);
               live.acceptedFixes = accepted;
             }
           } catch (e) {
@@ -419,7 +404,7 @@ export async function startOrPollReview(ref: string, force: boolean, repo?: stri
           }
         }
       }
-      const acceptedFixes = await getRepoAccepted(repoOf(live.pr));
+      const acceptedFixes = await getRepoAccepted(prRepo);
 
       const s1Task = runScores && s1.enabled
         ? sandboxTask.then((sandbox) => scoreWithSystemOne(live.pr, diff, s1, guide, ({ readyScores, gates, done }) => {
@@ -461,11 +446,11 @@ export async function startOrPollReview(ref: string, force: boolean, repo?: stri
 
       const [narrative, typed] = await Promise.all([llmTask, s1Task, sandboxTask]);
       let review: ReviewBody = runLlm && narrative ? narrative : live.review;
-      if (runLlm && c.api === "codereviewer" && s1.enabled && review?.findings?.length) {
+      if (runLlm && c.api === "codereviewer" && s1.enabled && review.findings.length) {
         const proposed = review.findings;
         live.pending.narrative = true;
         live.review = { ...live.review, findings: [] };
-        const kept = (await verifyFindingsWithSystemOne(proposed, s1, learnings)).slice(0, rc.maxFindings || REVIEW_DEFAULTS.maxFindings);
+        const kept = (await verifyFindingsWithSystemOne(proposed, s1, learnings)).slice(0, rc.maxFindings);
         live.pending.narrative = false;
         review = { ...review, findings: kept };
       }
@@ -474,59 +459,41 @@ export async function startOrPollReview(ref: string, force: boolean, repo?: stri
         live.blast.score = blast_radius;
         live.blast.source = "s1";
         review = { ...review, scores };
-      } else if (!hasValidScores(review?.scores) && hasValidScores(initialScores)) {
+      } else if (!hasValidScores(review.scores) && hasValidScores(initialScores)) {
         review = { ...review, scores: initialScores };
       }
-      if (review?.findings?.length) review = { ...review, findings: review.findings.map((f) => (f.hunk || !f.file ? f : { ...f, hunk: hunkAt(diff, f.file, f.line) || undefined })) };
+      if (review.findings.length) review = { ...review, findings: review.findings.map((f) => (f.hunk || !f.file ? f : { ...f, hunk: hunkAt(diff, f.file, f.line) || undefined })) };
       const finalGates = typed?.gates || (live.gates?.length ? live.gates : cached?.gates) || [];
-      let finalIncremental = cached?.incremental;
-      if (incrementalCtx) {
-        const newFindingsList = review?.findings || [];
-        const resolvedFindings = runLlm
-          ? incrementalCtx.prevFindings.filter((pf) => {
+      const finalIncremental = incrementalCtx && live.incremental && runLlm
+        ? {
+            ...live.incremental,
+            resolvedFindings: incrementalCtx.prevFindings.filter((pf) => {
               const pfFile = String(pf.file || "").toLowerCase();
               const pfTitle = String(pf.title || "").toLowerCase().slice(0, 32);
-              const stillPresent = newFindingsList.some((nf) => {
-                const nfFile = String(nf.file || "").toLowerCase();
-                const nfTitle = String(nf.title || "").toLowerCase().slice(0, 32);
-                return nfFile === pfFile && (nfTitle === pfTitle || (pfTitle.length >= 10 && nfTitle.includes(pfTitle.slice(0, 16))) || (nfTitle.length >= 10 && pfTitle.includes(nfTitle.slice(0, 16))));
+              const stillPresent = review.findings.some((nf) => {
+                const nfTitle = nf.title.toLowerCase().slice(0, 32);
+                return nf.file.toLowerCase() === pfFile && (nfTitle === pfTitle || (pfTitle.length >= 10 && nfTitle.includes(pfTitle.slice(0, 16))) || (nfTitle.length >= 10 && pfTitle.includes(nfTitle.slice(0, 16))));
               });
               return !stillPresent;
-            })
-          : (prevSaved?.incremental?.resolvedFindings || []);
-        finalIncremental = {
-          prevSha: incrementalCtx.prevSha,
-          headSha: incrementalCtx.headSha,
-          newCommits: incrementalCtx.newCommits,
-          resolvedFindings,
-        };
-      }
+            }),
+          }
+        : live.incremental;
+      const { pending: _pending, ...finished } = live;
       const result: ReviewRecord = {
-        pr: live.pr,
-        ...(currentHeadSha ? { headSha: currentHeadSha } : {}),
+        ...finished,
         ...(finalIncremental ? { incremental: finalIncremental } : {}),
-        ...(live.acceptedFixes ? { acceptedFixes: live.acceptedFixes } : {}),
-        blast: live.blast,
-        outsideDiffImpact: live.outsideDiffImpact,
         review,
         gates: finalGates,
-        engines,
-        model: modelLabel,
-        guide: guide?.file || null,
-        rulesFromHead: live.rulesFromHead || null,
-        learnings,
-        linkedIssues: live.linkedIssues || [],
-        gitHistory: live.gitHistory,
         at: new Date().toISOString(),
-        ...(live.analyzers ? { analyzers: live.analyzers } : !runLlm && cached?.analyzers ? { analyzers: cached.analyzers } : {}),
-        ...(live.sandbox ? { sandbox: live.sandbox } : !sbx && cached?.sandbox ? { sandbox: cached.sandbox } : {}),
-        ...(entry.log.entries.length ? { transcript: [...entry.log.entries] } : !runLlm && cached?.transcript ? { transcript: cached.transcript } : {}),
+        ...(!live.analyzers && !runLlm && cached?.analyzers ? { analyzers: cached.analyzers } : {}),
+        ...(!live.sandbox && !sbx && cached?.sandbox ? { sandbox: cached.sandbox } : {}),
+        ...(entry.log.entries.length ? { transcript: [...entry.log.entries] } : {}),
       };
       const overrides = keptOverrides(((await store.get(live.pr.url)) as ReviewRecord | null)?.overrides, live.pr.headRefOid || "");
       if (overrides) result.overrides = overrides;
       if (publish) {
         try {
-          await checksFinished(repoOf(live.pr), result, checksRun);
+          await checksFinished(prRepo, result, checksRun);
         } catch (e) {
           result.commentError = `${CHECKS_CONTEXT}: ${(e as Error).message}`;
         }
@@ -537,19 +504,19 @@ export async function startOrPollReview(ref: string, force: boolean, repo?: stri
         try {
           fixed = await confirmFixedFindings(dropped, incrementalCtx.deltaDiff, s1, llmReady ? c : null);
         } catch (e) {
-          result.commentError = `Checking fixed comments: ${(e as Error).message}`;
+          result.commentError = [result.commentError, `Checking fixed comments: ${(e as Error).message}`].filter(Boolean).join("; ");
         }
       }
-      await syncPrComments(result, repoOf(live.pr), {
+      await syncPrComments(result, prRepo, {
         resolveFixed: fixed,
-        postScores: !!(publish && runScores && rc.postScores && (typed || review?.scores)),
+        postScores: !!(publish && runScores && rc.postScores && (typed || review.scores)),
         postReview: !!(publish && runLlm && rc.postReview),
-        postInlineSuggestions: !!(publish && runLlm && rc.postInlineSuggestions &&(review?.findings || []).some((f) => !f.dismissed && (f.suggestion || f.line))),
+        postInlineSuggestions: !!(publish && runLlm && rc.postInlineSuggestions && review.findings.some((f) => !f.dismissed && (f.suggestion || f.line))),
       });
       await store.put(result);
       const llmRan = llmReady && (runLlm || needLlmForScores);
       const posted = Number((result.commentsPosted || []).map((s) => /^inline suggestions \((\d+)\)$/.exec(s)?.[1]).find(Boolean) || 0);
-      await recordEvent(reviewEvent(result, repoOf(live.pr), Date.now() - started, usage, estimateCost(
+      await recordEvent(reviewEvent(result, prRepo, Date.now() - started, usage, estimateCost(
         llmRan ? { provider: c.provider, model: c.model, local: !!c.local } : null,
         runScores && s1.enabled ? { provider: s1.provider, model: s1.model, local: !!s1.local } : null,
         usage,
@@ -635,7 +602,7 @@ async function ownPrComments(repo: string, n: number): Promise<OwnComments> {
 }
 async function postedSuggestions(repo: string, n: number, own: OwnComments): Promise<string[]> {
   const inline: PrCommentRow[] = isForgeRepo(repo)
-    ? ((await forgeOf(repo).reviewThreads?.(repo, n)) ?? []).flat()
+    ? (await forgeOf(repo).reviewThreads(repo, n)).flat()
     : rowsOf(JSON.parse(await ghAsync(["api", "--paginate", "--slurp", `repos/${repo}/pulls/${n}/comments?per_page=100`])));
   return [...inline.filter((c) => typeof c?.body === "string" && own.isMine(c.user)), ...own.mine].map((c) => String(c.body));
 }
@@ -660,7 +627,6 @@ export async function postInlineSuggestionsOnPr(r: InlineTarget, repo = repoOf(r
     r.pr?.headRefOid ||
       (r.headSha && r.headSha.length >= 40 ? r.headSha : "") ||
       (r.pr?.headSha && r.pr.headSha.length >= 40 ? r.pr.headSha : "") ||
-      r.gitHistory?.prCommits?.at(-1)?.fullSha ||
       r.headSha ||
       r.pr?.headSha ||
       "",
@@ -671,13 +637,13 @@ export async function postInlineSuggestionsOnPr(r: InlineTarget, repo = repoOf(r
       const f = deriveSuggestionFromDetail(rawF, "");
       if (!f.file) return null;
       const { line: targetLine, marker, heading } = inlineAnchor(f);
-      const explanation = String(f.detail || "").split("\n\n@@")[0].trim();
+      const explanation = f.detail.split("\n\n@@")[0].trim();
       const bodyLines = [
         marker,
-        `🦦 **CodeOtter [${String(f.severity || "low").toUpperCase()}]**${f.analyzer ? ` · ${f.analyzer}` : ""} — ${heading} (\`${f.file}:L${targetLine}\`)`,
+        `🦦 **CodeOtter [${f.severity.toUpperCase()}]**${f.analyzer ? ` · ${f.analyzer}` : ""} — ${heading} (\`${f.file}:L${targetLine}\`)`,
         ...(explanation ? ["", explanation] : []),
         ...(f.suggestion
-          ? ["", f.startLine && isForgeRepo(repo) && !forgeOf(repo).multiLineSuggestions ? `Replaces lines ${f.startLine}-${targetLine}:\n${fence(String(f.suggestion))}` : fence(String(f.suggestion), "suggestion")]
+          ? ["", f.startLine && isForgeRepo(repo) && !forgeOf(repo).multiLineSuggestions ? `Replaces lines ${f.startLine}-${targetLine}:\n${fence(f.suggestion)}` : fence(f.suggestion, "suggestion")]
           : []),
         ...(withPrompts ? ["", promptDetails(findingPrompt({ repo, pr: r.pr, guide: r.guide }, { ...f, hunk: rawF.hunk }))] : []),
       ];
@@ -700,44 +666,30 @@ export async function postInlineSuggestionsOnPr(r: InlineTarget, repo = repoOf(r
     return !existing.some((b) => b.includes(marker) && b.includes(heading));
   });
   if (!comments.length) return { posted: 0, mode: "none", comments: [] };
+  const outcome = (failed: InlineComment[]): InlineResult => ({
+    posted: comments.length,
+    mode: !failed.length ? "inline_review" : failed.length === comments.length ? "pr_comment_fallback" : "mixed",
+    comments: comments.map((c) => ({ path: c.path, line: c.line })),
+  });
 
   if (isForgeRepo(repo)) {
     if (!validPrUrl(r.pr.url) || repoOf(r.pr) !== repo || Number(r.pr.url.split("/").at(-1)) !== Number(r.pr.number)) throw new Error("PR and repository mismatch");
     const failed = await forgeOf(repo).inline(repo, r.pr.number, comments, rawHeadSha);
     const sections = failed.map((c) => c.body).join("\n\n");
     if (failed.length) await postFallback(r, repo, own, `${FALLBACK_MARK}\n${sections}`, sections);
-    return { posted: comments.length, mode: !failed.length ? "inline_review" : failed.length === comments.length ? "pr_comment_fallback" : "mixed", comments: comments.map((c) => ({ path: c.path, line: c.line })) };
+    return outcome(failed);
   }
 
-  const buildReviewArgs = (batch: InlineComment[], includeCommitId: boolean): string[] => {
-    const args = [
-      "api",
-      "--method",
-      "POST",
-      `repos/${repo}/pulls/${r.pr.number}/reviews`,
-      "-f",
-      "event=COMMENT",
-      "-f",
-      `body=🦦 **CodeOtter Inline Suggestion${batch.length === 1 ? "" : "s"}** (${batch.length} committable fix${batch.length === 1 ? "" : "es"})`,
-    ];
-    if (includeCommitId && rawHeadSha) {
-      args.push("-f", `commit_id=${rawHeadSha}`);
-    }
-    for (const c of batch) {
-      args.push(
-        "-f",
-        `comments[][path]=${c.path}`,
-        "-F",
-        `comments[][line]=${c.line}`,
-        "-f",
-        `comments[][side]=${c.side}`,
-        ...(c.startLine ? ["-F", `comments[][start_line]=${c.startLine}`, "-f", `comments[][start_side]=${c.side}`] : []),
-        "-f",
-        `comments[][body]=${c.body}`,
-      );
-    }
-    return args;
-  };
+  const buildReviewArgs = (batch: InlineComment[], includeCommitId: boolean): string[] => [
+    "api", "--method", "POST", `repos/${repo}/pulls/${r.pr.number}/reviews`, "-f", "event=COMMENT",
+    "-f", `body=🦦 **CodeOtter Inline Suggestion${batch.length === 1 ? "" : "s"}** (${batch.length} committable fix${batch.length === 1 ? "" : "es"})`,
+    ...(includeCommitId && rawHeadSha ? ["-f", `commit_id=${rawHeadSha}`] : []),
+    ...batch.flatMap((c) => [
+      "-f", `comments[][path]=${c.path}`, "-F", `comments[][line]=${c.line}`, "-f", `comments[][side]=${c.side}`,
+      ...(c.startLine ? ["-F", `comments[][start_line]=${c.startLine}`, "-f", `comments[][start_side]=${c.side}`] : []),
+      "-f", `comments[][body]=${c.body}`,
+    ]),
+  ];
   const postReview = async (batch: InlineComment[], pinned: boolean): Promise<unknown> => {
     try {
       await ghAsApp(repo, buildReviewArgs(batch, pinned));
@@ -772,17 +724,13 @@ export async function postInlineSuggestionsOnPr(r: InlineTarget, repo = repoOf(r
     const sections = failed.flatMap((c) => [
       "",
       inlineAnchor(c.finding).marker,
-      `#### \`${c.path}:L${c.line}\` — **${c.finding.title || "Suggested fix"}** (\`${String(c.finding.severity || "low").toUpperCase()}\`)`,
-      ...(c.finding.detail ? [String(c.finding.detail).split("\n\n@@")[0].trim()] : []),
-      ...(c.finding.suggestion ? [fence(String(c.finding.suggestion), "suggestion")] : []),
+      `#### \`${c.path}:L${c.line}\` — **${c.finding.title || "Suggested fix"}** (\`${c.finding.severity.toUpperCase()}\`)`,
+      ...(c.finding.detail ? [c.finding.detail.split("\n\n@@")[0].trim()] : []),
+      ...(c.finding.suggestion ? [fence(c.finding.suggestion, "suggestion")] : []),
     ]).join("\n").replace(/^\n/, "");
     await postFallback(r, repo, own, [FALLBACK_MARK, `### 🦦 CodeOtter — Inline Suggestion${failed.length === 1 ? "" : "s"}`, "", sections].join("\n"), sections);
   }
-  return {
-    posted: comments.length,
-    mode: !failed.length ? "inline_review" : failed.length === comments.length ? "pr_comment_fallback" : "mixed",
-    comments: comments.map((c) => ({ path: c.path, line: c.line })),
-  };
+  return outcome(failed);
 }
 
 export async function syncPrComments(r: CommentTarget, repo = repoOf(r.pr), { postScores = false, postReview = false, postInlineSuggestions = false, resolveFixed = [], triage = null, extra = [] }: { postScores?: boolean; postReview?: boolean; postInlineSuggestions?: boolean; resolveFixed?: Finding[]; triage?: TriageResult | null; extra?: [string, string, string][] } = {}): Promise<string[]> {
@@ -806,42 +754,31 @@ export async function syncPrComments(r: CommentTarget, repo = repoOf(r.pr), { po
     return label;
   };
 
-  const minSeverity = postReview || postInlineSuggestions ? (await reviewConfig(repo)).minSeverity : "nit";
+  const rc = postReview || postInlineSuggestions ? await reviewConfig(repo) : null;
+  const minSeverity = rc ? rc.minSeverity : "nit";
   const out: CommentTarget = minSeverity !== "nit" && Array.isArray(r.review?.findings) ? { ...r, review: { ...r.review, findings: postable(r.review.findings, minSeverity) } } : r;
   const posted: string[] = [];
-  const agentPrompts = postReview || postInlineSuggestions ? (await reviewConfig(repo)).agentPrompts : false;
+  const agentPrompts = rc ? rc.agentPrompts : false;
   if (triage) posted.push(await upsert("<!-- codeotter:triage -->", formatTriageComment(triage), "triage"));
   for (const [marker, body, label] of extra) posted.push(await upsert(marker, body, label));
-  if (postScores) {
+  const attempt = async (label: string, fn: () => Promise<string>): Promise<void> => {
     try {
-      posted.push(await upsert("<!-- codeotter:scores -->", formatScoresComment(r as ReviewRecord), "scores"));
+      const done = await fn();
+      if (done) posted.push(done);
     } catch (e) {
-      r.commentError = (e as Error).message;
+      r.commentError = [r.commentError, `${label}${(e as Error).message}`].filter(Boolean).join("; ");
     }
-  }
-  if (postReview && (out.review?.summary || out.review?.findings?.length)) {
-    try {
-      posted.push(await upsert("<!-- codeotter:review -->", formatReviewComment(out as ReviewRecord, { agentPrompts, repo }), "review"));
-    } catch (e) {
-      r.commentError = [r.commentError, (e as Error).message].filter(Boolean).join("; ");
-    }
-  }
-  if (postInlineSuggestions) {
-    try {
-      const inlineRes = await postInlineSuggestionsOnPr(out, repo, { agentPrompts });
-      if (inlineRes.posted > 0) posted.push(`inline suggestions (${inlineRes.posted})`);
-    } catch (e) {
-      r.commentError = [r.commentError, (e as Error).message].filter(Boolean).join("; ");
-    }
-  }
-  if (resolveFixed.length) {
-    try {
-      const n = await resolveFixedComments(r.pr, repo, resolveFixed, String(r.headSha || r.pr.headRefOid || r.pr.headSha || ""));
-      if (n > 0) posted.push(`resolved fixed comments (${n})`);
-    } catch (e) {
-      r.commentError = [r.commentError, `Resolving fixed comments: ${(e as Error).message}`].filter(Boolean).join("; ");
-    }
-  }
+  };
+  if (postScores) await attempt("", () => upsert("<!-- codeotter:scores -->", formatScoresComment(r as ReviewRecord), "scores"));
+  if (postReview && (out.review?.summary || out.review?.findings?.length)) await attempt("", () => upsert("<!-- codeotter:review -->", formatReviewComment(out as ReviewRecord, { agentPrompts, repo }), "review"));
+  if (postInlineSuggestions) await attempt("", async () => {
+    const { posted: n } = await postInlineSuggestionsOnPr(out, repo, { agentPrompts });
+    return n > 0 ? `inline suggestions (${n})` : "";
+  });
+  if (resolveFixed.length) await attempt("Resolving fixed comments: ", async () => {
+    const n = await resolveFixedComments(r.pr, repo, resolveFixed, String(r.headSha || r.pr.headRefOid || r.pr.headSha || ""));
+    return n > 0 ? `resolved fixed comments (${n})` : "";
+  });
   if (posted.length) r.commentsPosted = posted;
   if (posted.length) await audit(currentActor(AUTO), "review.post", r.pr.url, { posted }, orgOfRepo(repo));
   return posted;

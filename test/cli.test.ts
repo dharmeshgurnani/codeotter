@@ -330,7 +330,7 @@ test('CLI review names the source of each diff in its progress line and title', 
       requests.length = 0;
       const result = await runCli(['review', ...c.args, '--provider', 'ollama', '--base-url', `http://127.0.0.1:${port}/v1`], c.cwd, c.input);
       assert.ok(result.stdout.includes(`Analyzing ${c.progress}...`), `${c.name} names its source in the progress line`);
-      assert.ok(requests.some((body) => body.includes(c.title)), `${c.name} names its source in the review title`);
+      assert.ok(requests.some((body) => body.includes(JSON.stringify(c.title).slice(1, -1))), `${c.name} names its source in the review title`);
     }
   } finally {
     stub.close();

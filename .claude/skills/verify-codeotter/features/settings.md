@@ -32,7 +32,7 @@ Preconditions:
 
 - `control doctor` is all `ok`. The journey onboards the instance if needed.
 
-- **Whole journey.** Run `control drive settings`. Eight `ok` lines and exit code 0.
+- **Whole journey.** Run `control drive settings`. Seven `ok` lines and exit code 0.
 - **Open the page.** Choose `System`, `Model provider`. Step 1, or `control page settings/model --name model`. A table lists `Language model` and `System One`, both `Connected`.
 - **Edit and save.** Choose `Settings for Language model`, change `Base URL`, enter an `API key`, choose `Save`. Step 2. The dialog closes and the save answers 200.
 - **Test the connection.** Choose `Test` on the row. Step 3, or `control page settings/model "click:button:Test" "see:Connected, model answered in" --name model-test`. A notice reads `Connected, model answered in 0.0s.`
@@ -40,7 +40,7 @@ Preconditions:
 - **Audit log.** Choose `Workspace`, `Audit log`. Step 5, or `control page settings/audit --name audit`. A `model-provider.update` row shows the new address and the key as `••••`.
 - **Second view.** Run `control api GET api/settings/model`. Step 6. Same address, no key anywhere in the reply.
 - **Invalid value.** Run `control api POST api/settings/model '{"llm":{"provider":"nope"}}'`. Step 7. The reply is `Unknown provider nope` and the stored provider is unchanged.
-- **First visit without a saved organization.** Open `/settings/model` and choose `Settings for Language model` when the row appears. Step 8. The page requests the table once in the selected organization, and the dialog stays open.
+- **First visit without a saved organization.** Open `/settings/model` and choose `Settings for Language model` when the row appears. Not a step of the journey: `web/e2e/smoke.spec.ts` covers it in CI. The page requests the table once in the selected organization, and the dialog stays open.
 
 ## Gotchas
 

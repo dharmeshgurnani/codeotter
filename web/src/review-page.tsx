@@ -15,7 +15,8 @@ import {
 import { MarkdownView, MermaidDiagram } from "@/components/markdown";
 import { PrTools } from "@/components/pr-tools";
 import { AgentTranscript, transcriptText, useAgentStream, type AgentEntry } from "@/components/agent-transcript";
-import { updateSeo } from "@/lib/seo";
+import { post } from "@/lib/api";
+import { setPageTitle } from "@/lib/page-title";
 import { Pill } from "./App";
 import { Badge, DataTable } from "@/components/data-table";
 import { type Finding, type Review, repoFromUrl, repoLabel, VERDICT, effort, effortTone, tone } from "./types";
@@ -50,7 +51,7 @@ const secs = (ms: number) => `${Math.round(ms / 100) / 10} s`;
 export const SandboxSection = ({ run }: { run: NonNullable<Review["sandbox"]> }) => {
   const b = SANDBOX_BADGE[run.status];
   return (
-    <details className="my-2.5" open={run.status === "failed"}><summary className="cursor-pointer text-sm font-semibold">Sandbox run <Badge tone={b.tone} className="ml-1.5">{b.text}</Badge></summary>
+    <details className="my-2.5" open={run.status === "failed"}><summary className="text-sm font-semibold">Sandbox run <Badge tone={b.tone} className="ml-1.5">{b.text}</Badge></summary>
       <Md head={["Step", "Status", "Exit code", "Time"]} rows={[
         ...run.steps.map((st) => [
           <>{st.step}{st.network ? <Badge tone="muted" className="ml-1.5">network</Badge> : null}</>,
@@ -274,9 +275,9 @@ function FindingBody({ f }: { f: Finding }) {
   const [text, ...hunk] = (f.detail || "").split("\n\n@@");
   return (
     <>
-      {text.trim() && <MarkdownView content={text.trim()} variant="light" className="text-[13px] text-muted-foreground" />}
+      {text.trim() && <MarkdownView content={text.trim()} className="text-[13px] text-muted-foreground" />}
       {hunk.length ? (
-        <details className="text-xs"><summary className="cursor-pointer text-muted-foreground">Code</summary>
+        <details className="text-xs"><summary className="text-muted-foreground">Code</summary>
           <pre className="mt-1 max-h-64 overflow-auto rounded border border-border bg-muted p-2">{`@@${hunk.join("\n\n@@")}`}</pre>
         </details>
       ) : null}
@@ -289,9 +290,9 @@ const NO_ENTRIES: AgentEntry[] = [];
 export function ReviewPage({ forgeUrls = {}, org = "", pr, repo: repoHint, force, onDone, go, canManageRules = false }: { forgeUrls?: Record<string, string>; org?: string; pr: string; repo: string; force: string; onDone: () => void; go?: (p: string) => void; canManageRules?: boolean }) {
   const [r, setR] = useState<Review | null>(null);
   const [err, setErr] = useState("");
-  const [retry, setRetry] = useState(0);
+  const [attempt, setAttempt] = useState(0);
   const [descExpanded, setDescExpanded] = useState(false);
-  const [rerunReq, setRerunReq] = useState<{ id: number; part: "scores" | "llm" | "all" } | null>(null);
+  const rerunRef = useRef<"scores" | "llm" | "all" | null>(null);
   const [dismissingKey, setDismissingKey] = useState<string>("");
   const [learningNotice, setLearningNotice] = useState<string>("");
   const [copiedFixKey, setCopiedFixKey] = useState<string>("");
@@ -305,13 +306,13 @@ export function ReviewPage({ forgeUrls = {}, org = "", pr, repo: repoHint, force
   const terminalScrollRef = useRef<HTMLDivElement>(null);
   const userScrolledUpRef = useRef(false);
 
-  const scrollToBottom = (smooth = true) => {
+  const scrollToBottom = () => {
     userScrolledUpRef.current = false;
     setShowScrollBottom(false);
     if (terminalScrollRef.current) {
       terminalScrollRef.current.scrollTo({
         top: terminalScrollRef.current.scrollHeight,
-        behavior: smooth ? "smooth" : "auto",
+        behavior: "smooth",
       });
     }
   };
@@ -331,19 +332,15 @@ export function ReviewPage({ forgeUrls = {}, org = "", pr, repo: repoHint, force
     }
   }, [entries]);
 
-  useEffect(() => {
+  const rerun = (part: "scores" | "llm" | "all") => {
+    rerunRef.current = part;
     setR(null);
-    setErr("");
-    setDescExpanded(false);
-    setRerunReq(null);
-    setDismissingKey("");
     setLearningNotice("");
-    setCopiedFixKey("");
-    setPostingSuggestionKey("");
     setPostedSuggestionKeys({});
     setShowScrollBottom(false);
     userScrolledUpRef.current = false;
-  }, [pr, repoHint, rerunReq]);
+    setAttempt((n) => n + 1);
+  };
   useEffect(() => { setErr(""); }, [org]);
 
   const forceRef = useRef(force);
@@ -358,9 +355,9 @@ export function ReviewPage({ forgeUrls = {}, org = "", pr, repo: repoHint, force
       try {
         const forced = isFirst && !!forceRef.current;
         if (forced) forceRef.current = "";
-        const useForce = forced || (isFirst && !!rerunReq);
-        const partParam = isFirst && rerunReq && rerunReq.part !== "all" ? `&part=${rerunReq.part}` : "";
-        const res = await fetch(`/api/score?org=${encodeURIComponent(org)}&pr=${encodeURIComponent(pr)}${repoHint ? `&repo=${encodeURIComponent(repoHint)}` : ""}${useForce ? "&force=1" : ""}${partParam}&async=1`);
+        const part = isFirst ? rerunRef.current : null;
+        if (part) rerunRef.current = null;
+        const res = await fetch(`/api/score?org=${encodeURIComponent(org)}&pr=${encodeURIComponent(pr)}${repoHint ? `&repo=${encodeURIComponent(repoHint)}` : ""}${forced || part ? "&force=1" : ""}${part && part !== "all" ? `&part=${part}` : ""}&async=1`);
         const d = await res.json().catch(() => ({ error: `${res.status}` }));
         if (!res.ok || d.error) throw Object.assign(new Error(d.error || `${res.status}`), { status: res.status });
         if (!alive) return;
@@ -399,33 +396,20 @@ export function ReviewPage({ forgeUrls = {}, org = "", pr, repo: repoHint, force
       alive = false;
       if (timer) clearTimeout(timer);
     };
-  }, [pr, repoHint, force, rerunReq, org, retry]);
+  }, [pr, repoHint, force, org, attempt]);
 
   useEffect(() => {
     if (!r) {
-      const prNum = pr.split("/").pop() || pr;
-      updateSeo({
-        title: `PR #${prNum} Review · CodeOtter`,
-        description: `Reviewing pull request #${prNum} on CodeOtter.`,
-      });
+      setPageTitle(`PR #${pr.split("/").pop() || pr} Review · CodeOtter`);
       return;
     }
-    const { pr: p, blast: b, review: v } = r;
-    const repoName = repoLabel(repoFromUrl(p.url, forgeUrls));
-    const vl = v.verdict ? VERDICT[v.verdict][0] : "";
-    const cleanSum = sanitizeSummary(v.summary);
-    updateSeo({
-      title: `PR #${p.number}: ${p.title} (${repoName}) · CodeOtter`,
-      description: `${vl ? `Verdict: ${vl} · ` : ""}Quality ${v.scores?.quality ?? 0}/100 · Blast Radius ${b.score}/100 · ${p.changedFiles} files (+${p.additions}/-${p.deletions})${cleanSum ? ` — ${cleanSum}` : ""}`,
-      image: `${location.origin}/og.svg?pr=${encodeURIComponent(p.url)}`,
-      type: "article",
-    });
+    setPageTitle(`PR #${r.pr.number}: ${r.pr.title} (${repoLabel(repoFromUrl(r.pr.url, forgeUrls))}) · CodeOtter`);
   }, [r, pr, forgeUrls]);
 
   if (err) return (
     <div className="space-y-5">
       <pre className="whitespace-pre-wrap rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">{err}</pre>
-      <Button variant="outline" size="sm" onClick={() => { setErr(""); setRetry((n) => n + 1); }}>Retry</Button>
+      <Button variant="outline" size="sm" onClick={() => { setErr(""); setAttempt((n) => n + 1); }}>Retry</Button>
       {entries.length ? <div className="rounded-[10px] border border-border bg-[#0d1117] p-5"><AgentTranscript entries={entries} running={false} /></div> : null}
     </div>
   );
@@ -460,21 +444,15 @@ export function ReviewPage({ forgeUrls = {}, org = "", pr, repo: repoHint, force
     setLearningNotice("");
     const rule = `[${f.file}] Ignore pattern: ${f.title || (f.detail || "").split("\n")[0].slice(0, 80)}`;
     try {
-      const res = await fetch(`/api/learnings?org=${encodeURIComponent(org)}`,  {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          prUrl: p.url,
-          repo,
-          findingIdx: idx,
-          file: f.file,
-          title: f.title,
-          detail: f.detail,
-          rule,
-        }),
+      const d = await post(`/api/learnings?org=${encodeURIComponent(org)}`, {
+        prUrl: p.url,
+        repo,
+        findingIdx: idx,
+        file: f.file,
+        title: f.title,
+        detail: f.detail,
+        rule,
       });
-      const d = await res.json().catch(() => ({ error: `${res.status}` }));
-      if (!res.ok || d.error) throw new Error(d.error || `${res.status}`);
       setR((prev) => {
         if (!prev) return prev;
         const nextFindings = (prev.review.findings || []).map((item, i) =>
@@ -499,12 +477,15 @@ export function ReviewPage({ forgeUrls = {}, org = "", pr, repo: repoHint, force
     }
   };
 
-  const handleCopySuggestion = (fKey: string, suggestion: string) => {
+  const handleCopySuggestion = async (fKey: string, suggestion: string) => {
     try {
-      navigator.clipboard?.writeText(suggestion);
+      if (!navigator.clipboard) throw new Error("Copying needs HTTPS or localhost.");
+      await navigator.clipboard.writeText(suggestion);
       setCopiedFixKey(fKey);
       setTimeout(() => setCopiedFixKey((cur) => (cur === fKey ? "" : cur)), 1800);
-    } catch {}
+    } catch (e) {
+      setLearningNotice(`Could not copy: ${(e as Error).message}`);
+    }
   };
 
   const handlePostSuggestion = async (f: Finding, idx: number) => {
@@ -512,23 +493,17 @@ export function ReviewPage({ forgeUrls = {}, org = "", pr, repo: repoHint, force
     setPostingSuggestionKey(fKey);
     setLearningNotice("");
     try {
-      const res = await fetch(`/api/review-suggestions?org=${encodeURIComponent(org)}`,  {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          prUrl: p.url,
-          repo,
-          findingIdx: idx,
-          file: f.file,
-          line: f.line,
-          severity: f.severity,
-          title: f.title,
-          detail: f.detail,
-          suggestion: f.suggestion,
-        }),
+      await post(`/api/review-suggestions?org=${encodeURIComponent(org)}`, {
+        prUrl: p.url,
+        repo,
+        findingIdx: idx,
+        file: f.file,
+        line: f.line,
+        severity: f.severity,
+        title: f.title,
+        detail: f.detail,
+        suggestion: f.suggestion,
       });
-      const d = await res.json().catch(() => ({ error: `${res.status}` }));
-      if (!res.ok || d.error) throw new Error(d.error || `${res.status}`);
       setPostedSuggestionKeys((prev) => ({ ...prev, [fKey]: true }));
       const lineTag = f.line ? `:L${f.line}` : "";
       setLearningNotice(`Posted inline committable suggestion for ${f.file}${lineTag} to PR #${p.number}.`);
@@ -543,13 +518,7 @@ export function ReviewPage({ forgeUrls = {}, org = "", pr, repo: repoHint, force
     setFixPr({ busy: true, url: "" });
     setLearningNotice("");
     try {
-      const res = await fetch(`/api/fix-stacked?org=${encodeURIComponent(org)}`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ prUrl: p.url }),
-      });
-      const d = await res.json().catch(() => ({ error: `${res.status}` }));
-      if (!res.ok || d.error) throw new Error(d.error || `${res.status}`);
+      const d = await post(`/api/fix-stacked?org=${encodeURIComponent(org)}`, { prUrl: p.url });
       setFixPr({ busy: false, url: String(d.url || "") });
       setLearningNotice(`${d.updated ? "Updated" : "Opened"} fix PR with ${d.applied} fix${d.applied === 1 ? "" : "es"}${d.skipped ? `, ${d.skipped} skipped` : ""}.`);
     } catch (e) {
@@ -562,6 +531,7 @@ export function ReviewPage({ forgeUrls = {}, org = "", pr, repo: repoHint, force
 
   return (
     <div className="space-y-5">
+      {r.commentError ? <pre className="whitespace-pre-wrap rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">{r.commentError}</pre> : null}
       <div>
         <h3 className="mb-2 text-lg font-semibold flex items-center gap-2 flex-wrap">
           <span>#{p.number} {p.title}</span>
@@ -612,11 +582,7 @@ export function ReviewPage({ forgeUrls = {}, org = "", pr, repo: repoHint, force
           <button
             type="button"
             disabled={!!(pending?.scores || pending?.narrative)}
-            onClick={() => {
-              userScrolledUpRef.current = false;
-              setShowScrollBottom(false);
-              setRerunReq({ id: Date.now(), part: "all" });
-            }}
+            onClick={() => rerun("all")}
             title="Re-run incremental delta review against latest PR commits"
             className="inline-flex h-6 items-center gap-1 rounded-md border border-border bg-background px-2 text-xs font-medium shadow-xs hover:bg-accent disabled:opacity-50"
           >
@@ -629,7 +595,7 @@ export function ReviewPage({ forgeUrls = {}, org = "", pr, repo: repoHint, force
           <div className="mt-3 rounded-[10px] border border-border bg-neutral-50/60 px-4 py-3 text-sm">
             <div className="mb-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Description</div>
             <div className={!descExpanded && isLongDesc ? "relative max-h-24 overflow-hidden" : ""}>
-              <MarkdownView content={bodyText} variant="light" />
+              <MarkdownView content={bodyText} />
               {!descExpanded && isLongDesc && (
                 <div className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-[#fafafa] to-transparent" />
               )}
@@ -688,7 +654,7 @@ export function ReviewPage({ forgeUrls = {}, org = "", pr, repo: repoHint, force
       {(sanitizeSummary(v.summary) || pending?.narrative) && (
         <div>
           <H4>Summary</H4>
-          {sanitizeSummary(v.summary) ? <MarkdownView content={sanitizeSummary(v.summary)} variant="light" /> : <InlineLoader text="Reviewing…" />}
+          {sanitizeSummary(v.summary) ? <MarkdownView content={sanitizeSummary(v.summary)} /> : <InlineLoader text="Reviewing…" />}
           {r.incremental?.resolvedFindings?.length ? (
             <ul className="mt-2 space-y-1 text-sm text-muted-foreground">
               {r.incremental.resolvedFindings.map((f, i) => <li key={i}><Badge tone="ok">Resolved</Badge> <InlineCode>{f.file}</InlineCode> {f.title}</li>)}
@@ -789,25 +755,23 @@ export function ReviewPage({ forgeUrls = {}, org = "", pr, repo: repoHint, force
                           <span>{copiedFix ? "✓ Copied fix" : "Copy fix"}</span>
                         </button>
                       )}
-                      {(f.suggestion || f.file) && (
-                        <button
-                          type="button"
-                          disabled={postingSug || postedSug}
-                          onClick={() => handlePostSuggestion(f, idx)}
-                          className="inline-flex items-center gap-1 rounded-md border border-sky-300 bg-sky-50 px-2.5 py-1 text-xs font-medium text-sky-900 hover:bg-sky-100 disabled:opacity-60"
-                        >
-                          {postingSug ? (
-                            <>
-                              <Loader2 className="size-3 animate-spin text-sky-700" />
-                              <span>Posting to PR…</span>
-                            </>
-                          ) : postedSug ? (
-                            <span>✓ Posted to PR</span>
-                          ) : (
-                            <span>Post inline suggestion</span>
-                          )}
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        disabled={postingSug || postedSug}
+                        onClick={() => handlePostSuggestion(f, idx)}
+                        className="inline-flex items-center gap-1 rounded-md border border-sky-300 bg-sky-50 px-2.5 py-1 text-xs font-medium text-sky-900 hover:bg-sky-100 disabled:opacity-60"
+                      >
+                        {postingSug ? (
+                          <>
+                            <Loader2 className="size-3 animate-spin text-sky-700" />
+                            <span>Posting to PR…</span>
+                          </>
+                        ) : postedSug ? (
+                          <span>✓ Posted to PR</span>
+                        ) : (
+                          <span>Post inline suggestion</span>
+                        )}
+                      </button>
                       <button
                         type="button"
                         disabled={busy}
@@ -838,7 +802,7 @@ export function ReviewPage({ forgeUrls = {}, org = "", pr, repo: repoHint, force
 
           {activeLearnings.length > 0 && (
             <details className="border-t border-border bg-neutral-50/60 px-4 py-2 text-xs">
-              <summary className="cursor-pointer font-medium text-neutral-700">
+              <summary className="font-medium text-neutral-700">
                 Enforced repository learnings ({activeLearnings.length})
               </summary>
               <ul className="mt-1.5 space-y-1 pl-4 list-disc text-muted-foreground font-mono">
@@ -860,7 +824,7 @@ export function ReviewPage({ forgeUrls = {}, org = "", pr, repo: repoHint, force
             </div>
             <button
               type="button"
-              onClick={() => setRerunReq({ id: Date.now(), part: "scores" })}
+              onClick={() => rerun("scores")}
               disabled={!!pending?.scores}
               title="Re-run scores & merge gates"
               aria-label="Re-run scores & merge gates"
@@ -886,7 +850,7 @@ export function ReviewPage({ forgeUrls = {}, org = "", pr, repo: repoHint, force
               <Ring label="Readability" value={v.scores.readability} loading={isScoreLoading("readability")} />
               <Ring label="PR hygiene" value={v.scores.pr_hygiene} loading={isScoreLoading("pr_hygiene")} />
             </div>
-            <details className="my-3"><summary className="cursor-pointer text-sm font-semibold">Blast radius details</summary>
+            <details className="my-3"><summary className="text-sm font-semibold">Blast radius details</summary>
               <p className="my-2 text-sm">
                 {b.files} files · {b.lines} lines · {b.dirs} areas · {b.testFiles} test files
                 {b.outsideCallers ? ` · 🌐 ${b.outsideCallers} outside caller(s) across ${b.outsideFiles || 1} un-modified file(s)` : ""}
@@ -895,16 +859,9 @@ export function ReviewPage({ forgeUrls = {}, org = "", pr, repo: repoHint, force
               {b.hotspots.length ? b.hotspots.map((h) => <Badge key={h} tone="warn" className="mr-1.5">{h}</Badge>) : <span className="text-sm text-muted-foreground">No hotspots touched.</span>}
               <RelatedRepos o={r.outsideDiffImpact} />
             </details>
-            <details className="my-2.5"><summary className="cursor-pointer text-sm font-semibold">Pre-merge checks</summary>
+            <details className="my-2.5"><summary className="text-sm font-semibold">Pre-merge checks</summary>
               <Md head={["Check", "Status"]} rows={[
-                ...(r.gates?.length || pending?.gates ? [] : [["Title check", check(v.scores.pr_hygiene >= 60)], ["Description check", check((p.body ?? "").length > 80)]]),
                 ["Tests touched", check(b.testFiles > 0)],
-                ...(r.linkedIssues?.length && !(r.gates ?? []).some((g) => g.id === "issue_requirements")
-                  ? [[
-                      "Issue requirements",
-                      <>{check(v.verdict !== "request_changes" && v.scores.quality >= 60)} <span className="text-muted-foreground">({r.linkedIssues.map((i) => i.key || `#${i.number}`).join(", ")})</span></>,
-                    ] as React.ReactNode[]]
-                  : []),
                 ...(r.gates ?? []).map((g) => [g, !g.pass ? r.overrides?.find((o) => o.check === g.id) : undefined] as const).map(([g, o]) => [
                   <>{g.label}{g.mode === "block" && <Badge className="ml-1.5">blocking</Badge>}</>,
                   <>{o ? <Badge tone="info" title={`${o.by}: ${o.reason}`}>Overridden by {o.by}</Badge> : check(g.pass, g.mode === "block")} <span className="text-muted-foreground">({Math.round(g.yes * 100)}% yes{g.id === "issue_requirements" && r.linkedIssues?.length ? ` · ${r.linkedIssues.map((i) => i.key || `#${i.number}`).join(", ")}` : ""})</span></>,
@@ -913,7 +870,7 @@ export function ReviewPage({ forgeUrls = {}, org = "", pr, repo: repoHint, force
               ]} />
             </details>
             {r.analyzers?.length ? (
-              <details className="my-2.5"><summary className="cursor-pointer text-sm font-semibold">Static analysis</summary>
+              <details className="my-2.5"><summary className="text-sm font-semibold">Static analysis</summary>
                 <Md head={["Analyzer", "Status", "On changed lines"]} rows={r.analyzers.map((a) => [
                   a.label,
                   <Badge key={a.id} tone={a.status === "ok" ? "ok" : a.status === "unavailable" ? "muted" : "warn"} title={a.error || `${Math.round(a.ms / 100) / 10} s`}>{a.status === "ok" ? "Ran" : a.status === "timeout" ? "Timed out" : a.status === "unavailable" ? "Not installed" : "Failed"}</Badge>,
@@ -935,11 +892,7 @@ export function ReviewPage({ forgeUrls = {}, org = "", pr, repo: repoHint, force
             action={
               <button
                 type="button"
-                onClick={() => {
-                  userScrolledUpRef.current = false;
-                  setShowScrollBottom(false);
-                  setRerunReq({ id: Date.now(), part: "llm" });
-                }}
+                onClick={() => rerun("llm")}
                 disabled={!!pending?.narrative}
                 title="Re-run AI review"
                 aria-label="Re-run AI review"
@@ -962,7 +915,7 @@ export function ReviewPage({ forgeUrls = {}, org = "", pr, repo: repoHint, force
           {showScrollBottom && (
             <button
               type="button"
-              onClick={() => scrollToBottom(true)}
+              onClick={() => scrollToBottom()}
               className="absolute bottom-12 right-4 z-20 inline-flex items-center gap-1.5 rounded-full border border-neutral-700 bg-neutral-900/95 px-3 py-1 text-xs font-medium text-amber-400 shadow-xl backdrop-blur transition-all hover:bg-neutral-800 hover:border-neutral-600 active:scale-95"
               aria-label="Scroll to bottom of review"
             >
@@ -973,7 +926,7 @@ export function ReviewPage({ forgeUrls = {}, org = "", pr, repo: repoHint, force
         </AnimateCode>
       </div>
 
-      <MermaidDiagram code={buildBlastMermaid(r)} isDark={false} className="my-0 rounded-[10px] border-border" />
+      <MermaidDiagram code={buildBlastMermaid(r)} className="my-0 rounded-[10px] border-border" />
 
       <PrTools org={org} prUrl={p.url} />
     </div>

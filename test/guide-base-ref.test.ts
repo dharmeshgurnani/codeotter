@@ -36,9 +36,9 @@ test("guides are never read from the default branch when a base ref is given", a
     rmSync(home, { recursive: true, force: true });
   });
 
-  const { guideFor, clearGuideCache, clearRepoConfigCache } = await import("../core/context.ts");
+  const { guideFor, clearRepoConfigCache } = await import("../core/context.ts");
   const repo = "acme/shop";
-  const reset = (f: Record<string, string>) => { clearGuideCache(); clearRepoConfigCache(); calls.length = 0; files = f; };
+  const reset = (f: Record<string, string>) => { clearRepoConfigCache(); calls.length = 0; files = f; };
   const unpinned = () => calls.filter((a) => /\/contents\/[^?]+$/.test(String(a[1])));
 
   reset({ ":AGENTS.md": "Main rules." });
@@ -47,11 +47,9 @@ test("guides are never read from the default branch when a base ref is given", a
   ctx.diagnostic("a base branch without guides gets none");
 
   reset({ "release/1.x:AGENTS.md": "", ":AGENTS.md": "Main rules." });
-  const guide = await guideFor(repo, "release/1.x");
-  assert.equal(guide?.file, "AGENTS.md");
-  assert.doesNotMatch(guide?.text || "", /Main rules/);
+  await assert.rejects(guideFor(repo, "release/1.x"), /HTTP 502/);
   assert.equal(unpinned().length, 0, "no default-branch read");
-  ctx.diagnostic("a failed read at the base branch does not fall back");
+  ctx.diagnostic("a failed read at the base branch is an error, not a missing guide");
 
   reset({ "release/1.x:AGENTS.md": "Release rules.", ":AGENTS.md": "Main rules." });
   assert.match((await guideFor(repo, "release/1.x"))?.text || "", /Release rules\./);

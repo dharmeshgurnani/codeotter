@@ -51,7 +51,7 @@ test('gemini does not borrow a Hugging Face avatar', () => {
   }
 });
 
-test('one provider list: no second copy of an address, no model id the list does not have', () => {
+test('one provider list: no second copy of an address, no model id the list does not have', (ctx) => {
   const root = join(import.meta.dirname, '..');
   const files = globSync(['core/**/*.ts', 'tui/**/*.ts', 'web/src/**/*.{ts,tsx}'], { cwd: root }).map((f) => f.replaceAll('\\', '/')).filter((f) => f !== 'core/provider-defs.ts' && !f.includes('.test.'));
   assert.ok(files.length > 100, `only ${files.length} files read`);
@@ -67,4 +67,9 @@ test('one provider list: no second copy of an address, no model id the list does
     for (const [id] of source.matchAll(/(?<![\w/.-])(?:claude|gpt)-[\w.-]*\d[\w.-]*/g)) assert.ok(listed.has(id), `${file} offers ${id}, which no provider in core/provider-defs.ts lists. Fix: use a model id from that list, or add it there. See AGENTS.md (Two review engines).`);
   }
   for (const [id, def] of Object.entries(PROVIDER_DEFS)) if (def.cliModel) assert.ok(def.models.includes(def.cliModel), `${id}: cliModel ${def.cliModel} is not in models`);
+
+  const action = readFileSync(join(root, 'action.yml'), 'utf8');
+  const keyEnvs = new Map([...action.matchAll(/^\s*([\w-]+)\) key_env=(\w+) ;;/gm)].map((m) => [m[1], m[2]]));
+  for (const [id, def] of Object.entries(PROVIDER_DEFS)) if (def.keyEnv) assert.equal(keyEnvs.get(id), def.keyEnv, `action.yml maps ${id} to ${keyEnvs.get(id) ?? 'nothing'}. Fix: add "${id}) key_env=${def.keyEnv} ;;" to its provider table. See AGENTS.md (Two review engines).`);
+  ctx.diagnostic('action.yml maps every provider with a key to its environment variable');
 });

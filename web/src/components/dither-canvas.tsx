@@ -39,7 +39,7 @@ void main(){
   gl_FragColor = vec4(col, 1.0);
 }`;
 
-export function DitherCanvas({ className = "", pixel = 3 }: { className?: string; pixel?: number }) {
+export function DitherCanvas({ className = "" }: { className?: string }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const canvas = ref.current;
@@ -78,7 +78,7 @@ export function DitherCanvas({ className = "", pixel = 3 }: { className?: string
       if (w <= 0 || h <= 0) return false;
       if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; gl.viewport(0, 0, w, h); }
       gl.uniform2f(uRes, w, h);
-      gl.uniform1f(uPx, pixel * dpr);
+      gl.uniform1f(uPx, 3 * dpr);
       return true;
     };
     const frame = () => {
@@ -99,6 +99,6 @@ export function DitherCanvas({ className = "", pixel = 3 }: { className?: string
       gl.deleteShader(fs);
       gl.deleteProgram(prog);
     };
-  }, [pixel]);
+  }, []);
   return <canvas ref={ref} className={className} aria-hidden="true" />;
 }

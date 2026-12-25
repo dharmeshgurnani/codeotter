@@ -28,16 +28,18 @@ const PROJECT_RE = /^([A-Za-z0-9][A-Za-z0-9-]{0,38})\/([1-9]\d{0,6})$/;
 const isObj = (x: unknown): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x);
 const str = (x: unknown): string => (typeof x === "string" ? x : "");
 
+const uniqueItems = (value: unknown, clean: (item: string) => string): string[] =>
+  [...new Set((Array.isArray(value) ? value.map(String) : String(value ?? "").split(/[\s,]+/)).map((x) => clean(x.trim())).filter(Boolean))];
+const labelNames = (labels: unknown): string[] => (isObj(labels) && Array.isArray(labels.nodes) ? labels.nodes : []).map((n) => (isObj(n) ? str(n.name) : "")).filter(Boolean).slice(0, 12);
+
 export function trackerKeys(value: unknown): string[] {
-  const list = Array.isArray(value) ? value.map(String) : String(value ?? "").split(/[\s,]+/);
-  const keys = [...new Set(list.map((k) => k.trim().toUpperCase()).filter(Boolean))];
+  const keys = uniqueItems(value, (k) => k.toUpperCase());
   for (const k of keys) if (!TRACKER_KEY_RE.test(k)) throw new Error(`Not a project or team key: ${k}`);
   return keys;
 }
 
 export function githubProjects(value: unknown): string[] {
-  const list = Array.isArray(value) ? value.map(String) : String(value ?? "").split(/[\s,]+/);
-  const out = [...new Set(list.map((p) => p.trim().replace(/^@/, "").toLowerCase()).filter(Boolean))];
+  const out = uniqueItems(value, (p) => p.replace(/^@/, "").toLowerCase());
   for (const p of out) if (!PROJECT_RE.test(p) || !OWNER_RE.test(p.split("/")[0])) throw new Error(`Not an owner/number project: ${p}`);
   return out;
 }
@@ -74,9 +76,9 @@ export function ticketRefs(pr: TicketSource | null | undefined, s: TrackerSettin
       else if (linear.has(project)) add("linear", key);
     }
   };
-  scan(String(pr?.title || ""), false);
-  scan(String(pr?.headRefName || ""), true);
-  scan(String(pr?.body || ""), false);
+  scan(pr?.title || "", false);
+  scan(pr?.headRefName || "", true);
+  scan(pr?.body || "", false);
   return out;
 }
 
@@ -147,15 +149,15 @@ export async function fetchJiraTicket(j: Partial<JiraSetting>, key: string): Pro
 function linearRequest(l: Partial<LinearSetting> & { apiKey: string }, query: string, variables: Record<string, unknown> = {}): Promise<unknown> {
   return call(LINEAR_API, { method: "POST", headers: { authorization: l.apiKey, "content-type": "application/json", accept: "application/json" }, body: JSON.stringify({ query, variables }) });
 }
-const linearData = (raw: unknown): Record<string, unknown> => {
-  if (!isObj(raw)) throw new Error("Linear returned no data");
-  if (Array.isArray(raw.errors) && raw.errors.length) throw new Error(`Linear: ${str(isObj(raw.errors[0]) ? raw.errors[0].message : "") || "query failed"}`);
+const graphqlData = (label: string, raw: unknown): Record<string, unknown> => {
+  if (!isObj(raw)) throw new Error(`${label} returned no data`);
+  if (Array.isArray(raw.errors) && raw.errors.length) throw new Error(`${label}: ${str(isObj(raw.errors[0]) ? raw.errors[0].message : "") || "query failed"}`);
   return isObj(raw.data) ? raw.data : {};
 };
 
 export async function fetchLinearTicket(l: Partial<LinearSetting>, key: string): Promise<LinkedIssue | null> {
   if (!linearReady(l) || !/^[A-Z][A-Z0-9]{1,9}-[1-9]\d{0,6}$/.test(key)) return null;
-  const data = linearData(await linearRequest(l, "query Ticket($id: String!) { issue(id: $id) { identifier title description url state { name } labels { nodes { name } } } }", { id: key }));
+  const data = graphqlData("Linear", await linearRequest(l, "query Ticket($id: String!) { issue(id: $id) { identifier title description url state { name } labels { nodes { name } } } }", { id: key }));
   const i = data.issue;
   if (!isObj(i)) return null;
   const identifier = str(i.identifier) || key;
@@ -170,7 +172,7 @@ export async function fetchLinearTicket(l: Partial<LinearSetting>, key: string):
     body: ticketBody(criteria, description),
     state: (isObj(i.state) ? str(i.state.name) : "").toUpperCase() || "OPEN",
     url: url.startsWith("https://linear.app/") ? url : "",
-    labels: (isObj(i.labels) && Array.isArray(i.labels.nodes) ? i.labels.nodes : []).map((n) => (isObj(n) ? str(n.name) : "")).filter(Boolean).slice(0, 12),
+    labels: labelNames(i.labels),
   };
 }
 
@@ -193,9 +195,7 @@ async function githubGraphql(g: Partial<GithubProjectsSetting>, query: string, v
   const raw = g.token
     ? await call(GITHUB_GRAPHQL, { method: "POST", headers: { authorization: `Bearer ${g.token}`, "content-type": "application/json", accept: "application/json" }, body: JSON.stringify({ query, variables }) }, "github:projects", "GitHub")
     : JSON.parse(await ghAsync(["api", "graphql", "-f", `query=${query}`, ...Object.entries(variables).filter(([, v]) => v !== null).flatMap(([k, v]) => [typeof v === "number" ? "-F" : "-f", `${k}=${v}`])])) as unknown;
-  if (!isObj(raw)) throw new Error("GitHub returned no data");
-  if (Array.isArray(raw.errors) && raw.errors.length) throw new Error(`GitHub: ${str(isObj(raw.errors[0]) ? raw.errors[0].message : "") || "query failed"}`);
-  return isObj(raw.data) ? raw.data : {};
+  return graphqlData("GitHub", raw);
 }
 
 export interface ProjectFields { project: string; title: string; url: string; status: string; criteria: string; line: string }
@@ -232,8 +232,8 @@ export async function githubIssueProjectFields(g: Partial<GithubProjectsSetting>
   return nodes.map((n) => (isObj(n) ? projectFields(n) : null)).filter((f): f is ProjectFields => !!f && g.projects.includes(f.project));
 }
 
-export async function withProjectFields(issue: LinkedIssue, settings?: TrackerSettings): Promise<LinkedIssue> {
-  const g = (settings || await trackerSettings()).github;
+export async function withProjectFields(issue: LinkedIssue, settings: TrackerSettings): Promise<LinkedIssue> {
+  const g = settings.github;
   if (!githubReady(g) || issue.key) return issue;
   const id = `fields:${issue.repo}#${issue.number}`;
   const hit = fieldCache.get(id);
@@ -252,7 +252,8 @@ export async function fetchGithubProjectItem(g: Partial<GithubProjectsSetting>, 
   const [login, num] = project.split("/");
   let after: string | null = null;
   let nodeId = "";
-  for (let page = 0; page < MAX_ITEM_PAGES && !nodeId; page++) {
+  for (let page = 0; !nodeId; page++) {
+    if (page === MAX_ITEM_PAGES) throw new Error(`Project ${project} has more than ${MAX_ITEM_PAGES * 100} items: item ${item} is not among the first ${MAX_ITEM_PAGES * 100}`);
     const data = await githubGraphql(g, ITEM_IDS, { login, number: Number(num), after });
     const p = isObj(data.repositoryOwner) && isObj(data.repositoryOwner.projectV2) ? data.repositoryOwner.projectV2 : null;
     if (!p) return null;
@@ -281,7 +282,7 @@ export async function fetchGithubProjectItem(g: Partial<GithubProjectsSetting>, 
     ...base,
     state: str(c.state).toUpperCase() || "OPEN",
     url: url.startsWith("https://github.com/") ? url : "",
-    labels: (isObj(c.labels) && Array.isArray(c.labels.nodes) ? c.labels.nodes : []).map((n) => (isObj(n) ? str(n.name) : "")).filter(Boolean).slice(0, 12),
+    labels: labelNames(c.labels),
   };
 }
 
@@ -294,8 +295,7 @@ export async function trackerSettings(): Promise<TrackerSettings> {
   return isObj(s) ? s : {};
 }
 
-export async function linkedTickets(pr: TicketSource | null | undefined, settings?: TrackerSettings): Promise<LinkedIssue[]> {
-  const s = settings || await trackerSettings();
+export async function linkedTickets(pr: TicketSource | null | undefined, s: TrackerSettings): Promise<LinkedIssue[]> {
   const refs = ticketRefs(pr, s);
   const list = await Promise.all(refs.map(async ({ tracker, key, project, item }) => {
     const id = `${tracker}:${tracker === "jira" ? s.jira?.url : tracker === "github" ? project : ""}:${key}`;
@@ -324,7 +324,7 @@ export async function testJira(s: TrackerSettings): Promise<string> {
 }
 export async function testLinear(s: TrackerSettings): Promise<string> {
   if (!linearReady(s.linear)) throw new Error("Set the Linear API key first");
-  const data = linearData(await linearRequest(s.linear, "query { viewer { name email } }"));
+  const data = graphqlData("Linear", await linearRequest(s.linear, "query { viewer { name email } }"));
   const v = isObj(data.viewer) ? data.viewer : {};
   return `Connected to Linear${str(v.name) ? ` as ${str(v.name)}` : ""}`;
 }

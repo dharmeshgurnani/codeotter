@@ -1,11 +1,8 @@
 // Review context: settings, guides, learnings and linked issues.
 import { createHash } from "node:crypto";
-import { readFileSync, existsSync } from "node:fs";
-import { join } from "node:path";
-import { defaultRepo, OWNER_RE, REPO_RE, ROOT } from "./config.ts";
+import { OWNER_RE, REPO_RE } from "./config.ts";
 import { store } from "./store.net.ts";
 import { forgeId, forgeOf, ghAsync, isForgeRepo } from "./git.ts";
-import { capMap } from "./pr-tools.ts";
 import { linkedTickets, trackerSettings, withProjectFields } from "./trackers.ts";
 import { repoOf } from "./views.ts";
 import type { ChangedFile } from "./diff.ts";
@@ -50,7 +47,7 @@ export type CheckMode = "off" | "warn" | "block";
 export interface CustomCheck { name: string; instructions: string; mode: CheckMode; }
 export interface Guide { file: string; text: string; }
 type LegacyPosting = { postScores?: boolean; postReview?: boolean; postInlineSuggestions?: boolean };
-export interface GitCommit { sha: string; fullSha?: string; message: string; body?: string; author?: string; date?: string; }
+export interface GitCommit { sha: string; message: string; body?: string; author?: string; }
 export interface BaseCommit { sha: string; message: string; author: string; }
 export interface GitHistory { prCommits: GitCommit[]; baseCommits: BaseCommit[]; formatted?: string; }
 export interface LinkedIssue { number: number; key?: string; repo: string; title: string; body: string; state: string; url: string; labels: string[]; }
@@ -86,7 +83,7 @@ export const reviewConfig = async (repo = ""): Promise<ReviewSettings> => {
   const g: GuideSetting & LegacyPosting = guides?.[repo] || {};
   const r: RepoSetting & LegacyPosting = rs?.[repo] || {};
   const legacy = Object.fromEntries((["postScores", "postReview", "postInlineSuggestions"] as const).map((k) => [k, g[k] ?? r[k]]).filter(([, v]) => v !== undefined)) as Partial<ReviewSettings>;
-  const inherited: Partial<ReviewSettings> = { ...(global || {}) };
+  const inherited: Partial<ReviewSettings> = { ...global };
   if (r.review) for (const k of PROFILE_KEYS) delete inherited[k];
   return resolveReview({ ...inherited, ...legacy, ...r.review });
 };
@@ -115,7 +112,7 @@ export const normalizeReview = (v: { [K in keyof ReviewSettings]?: unknown }): R
   promoteAfter: PROMOTE_AFTER.includes(Number(v.promoteAfter)) ? Number(v.promoteAfter) : REVIEW_DEFAULTS.promoteAfter,
   ruleMinSamples: RULE_MIN_SAMPLES.includes(Number(v.ruleMinSamples)) ? Number(v.ruleMinSamples) : REVIEW_DEFAULTS.ruleMinSamples,
   ruleMinFixRate: RULE_MIN_FIX_RATE.includes(Number(v.ruleMinFixRate)) ? Number(v.ruleMinFixRate) : REVIEW_DEFAULTS.ruleMinFixRate,
-  related: [...new Set((Array.isArray(v.related) ? (v.related as unknown[]) : []).map(String))].filter((r) => REPO_RE.test(r)).slice(0, 7),
+  related: [...new Set((Array.isArray(v.related) ? (v.related as unknown[]) : []).map(String))].filter((r) => REPO_RE.test(r)),
   rulesSource: v.rulesSource === "head" ? "head" : "base",
 });
 export const PROMOTE_AFTER = [2, 3, 5, 8];
@@ -151,7 +148,7 @@ async function fileAt(repo: string, file: string, ref: string): Promise<string |
   if (hit && Date.now() - hit.at < 600e3) return hit.text;
   const text = isForgeRepo(repo)
     ? await forgeOf(repo).file(repo, file, ref)
-    : await ghAsync("api", `repos/${repo}/contents/${file}${ref ? `?ref=${encodeURIComponent(ref)}` : ""}`, "-H", "Accept: application/vnd.github.raw").catch(() => null);
+    : await ghAsync("api", `repos/${repo}/contents/${file}${ref ? `?ref=${encodeURIComponent(ref)}` : ""}`, "-H", "Accept: application/vnd.github.raw").catch((e: unknown) => { if (e instanceof Error && /\bHTTP 404\b/.test(e.message)) return null; throw e; });
   if (fileCache.size > 1000) fileCache.clear();
   fileCache.set(key, { text, at: Date.now() });
   return text;
@@ -159,48 +156,19 @@ async function fileAt(repo: string, file: string, ref: string): Promise<string |
 
 const GUIDE_FILES = ["AGENTS.md", "CLAUDE.md"];
 const GUIDE_CHARS = 20000;
-const guideCache = new Map<string, { files: string[]; at: number }>();
-export const clearGuideCache = (): void => guideCache.clear();
-export async function guideFiles(repo: string, ref = ""): Promise<string[]> {
-  const cacheKey = `${repo}@${ref}`;
-  const hit = guideCache.get(cacheKey);
-  if (hit && Date.now() - hit.at < 600e3) return hit.files;
-  if (isForgeRepo(repo)) {
-    const files: string[] = [];
-    for (const file of GUIDE_FILES) if ((await fileAt(repo, file, ref)) !== null) files.push(file);
-    guideCache.set(cacheKey, { files, at: Date.now() });
-    capMap(guideCache, 500);
-    return files;
-  }
-  const files: string[] = [];
-  for (const f of GUIDE_FILES) {
-    const exists = await ghAsync("api", `repos/${repo}/contents/${f}${ref ? `?ref=${encodeURIComponent(ref)}` : ""}`, "--jq", ".name").then(() => true)
-      .catch(() => !ref && repo === defaultRepo() && existsSync(join(ROOT, f)));
-    if (exists) files.push(f);
-  }
-  guideCache.set(cacheKey, { files, at: Date.now() });
-  return files;
+export async function guideFiles(repo: string): Promise<string[]> {
+  const texts = await Promise.all(GUIDE_FILES.map((f) => (isForgeRepo(repo) ? fileAt(repo, f, "") : fileAt(repo, f, "").catch(() => null))));
+  return GUIDE_FILES.filter((_, i) => texts[i] !== null);
 }
-const guideText = async (repo: string, file: string, ref = ""): Promise<string> => {
-  if (isForgeRepo(repo)) return (await fileAt(repo, file, ref)) ?? "";
-  if (ref) return (await fileAt(repo, file, ref)) ?? "";
-  try {
-    return await ghAsync("api", `repos/${repo}/contents/${file}`, "-H", "Accept: application/vnd.github.raw");
-  } catch {
-    return repo === defaultRepo() && existsSync(join(ROOT, file)) ? readFileSync(join(ROOT, file), "utf8") : "";
-  }
-};
 const joinGuides = (parts: [string, string][]): Guide => {
   const per = Math.floor(GUIDE_CHARS / parts.length);
   return { file: parts.map(([f]) => f).join(" + "), text: parts.map(([f, t]) => `--- ${f} ---\n${t.slice(0, per)}`).join("\n\n") };
 };
-export async function guideFor(repo: string, ref = "", contentRepo = repo): Promise<Guide | null> {
-  if (!REPO_RE.test(contentRepo)) throw new Error("Invalid guide repository");
-  const files = await guideFiles(contentRepo, ref);
-  if (!files.length) return null;
-  const use = (await store.getSetting("guides"))?.[repo]?.use ?? true;
-  if (!use) return null;
-  return joinGuides(await Promise.all(files.map(async (f): Promise<[string, string]> => [f, await guideText(contentRepo, f, ref)])));
+export async function guideFor(repo: string, ref = ""): Promise<Guide | null> {
+  if (!((await store.getSetting("guides"))?.[repo]?.use ?? true)) return null;
+  const texts = await Promise.all(GUIDE_FILES.map(async (f): Promise<[string, string | null]> => [f, await fileAt(repo, f, ref)]));
+  const parts = texts.filter((p): p is [string, string] => p[1] !== null);
+  return parts.length ? joinGuides(parts) : null;
 }
 type RulesPr = { baseRefName?: string; headRepo?: string; isCrossRepository?: boolean; headRefOid?: string };
 export async function prGuide(repo: string, pr: RulesPr, source?: RulesSource): Promise<{ guide: Guide | null; fromHead: string[] }> {
@@ -236,7 +204,7 @@ const parseConfigFile = (text: string, side = ""): RepoConfig => {
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 export function mergeHeadConfig(base: RepoConfig | null, head: RepoConfig | null, ui: { pathInstructions?: RepoRules["pathInstructions"]; checks?: CustomCheck[] } = {}): { config: RepoConfig | null; ignored: string[] } {
   if (!head) return { config: base, ignored: [] };
-  const out: RepoConfig = { ...(base || {}) };
+  const out: RepoConfig = { ...base };
   const ignored: string[] = (Object.keys(head) as (keyof RepoConfig)[]).filter((k) => k !== "pathInstructions" && k !== "checks" && !same(head[k], base?.[k]));
   if (head.pathInstructions?.length) {
     const own = base?.pathInstructions ?? ui.pathInstructions ?? [];
@@ -262,7 +230,7 @@ export async function effectiveRules(repo: string, ui: Partial<RepoRules> & { ch
     file = merged.config;
     fromHead = { ref: head, files: [CONFIG_FILE], ignored: merged.ignored };
   }
-  return { ...normalizeRules({ ...ui, ...(file || {}) }), ...(file?.checks ? { checks: file.checks } : {}), configFile: file ? Object.keys(file) : null, fromHead };
+  return { ...normalizeRules({ ...ui, ...file }), ...(file?.checks ? { checks: file.checks } : {}), configFile: file ? Object.keys(file) : null, fromHead };
 }
 
 export function normalizeLearningList(list: unknown): string[] {
@@ -275,7 +243,7 @@ export function normalizeLearningList(list: unknown): string[] {
   ].slice(-50);
 }
 
-export const ruleId = (text: string): string => createHash("sha256").update(String(text).trim()).digest("hex").slice(0, 12);
+export const ruleId = (text: string): string => createHash("sha256").update(text.trim()).digest("hex").slice(0, 12);
 
 export async function getRepoLearnings(repo: string): Promise<string[]> {
   if (!repo) return [];
@@ -286,10 +254,10 @@ export async function getRepoLearnings(repo: string): Promise<string[]> {
 export async function setRepoLearnings(repo: string, list: unknown): Promise<string[]> {
   const normalized = normalizeLearningList(list);
   const [rs0, guides0] = await Promise.all([store.getSetting("repoSettings"), store.getSetting("guides")]);
-  const repoSettings: Record<string, RepoSetting> = { ...(rs0 || {}) };
-  repoSettings[repo] = { ...(repoSettings[repo] || {}), learnings: normalized };
-  const guides: Record<string, GuideSetting> = { ...(guides0 || {}) };
-  guides[repo] = { ...(guides[repo] || {}), learnings: normalized };
+  const repoSettings: Record<string, RepoSetting> = { ...rs0 };
+  repoSettings[repo] = { ...repoSettings[repo], learnings: normalized };
+  const guides: Record<string, GuideSetting> = { ...guides0 };
+  guides[repo] = { ...guides[repo], learnings: normalized };
   await Promise.all([store.setSetting("repoSettings", repoSettings), store.setSetting("guides", guides)]);
   return normalized;
 }
@@ -298,9 +266,9 @@ export async function getRepoAccepted(repo: string): Promise<string[]> {
   return repo ? normalizeLearningList((await store.getSetting("repoSettings"))?.[repo]?.accepted ?? []) : [];
 }
 export async function addRepoAccepted(repo: string, items: string[]): Promise<string[]> {
-  const rs: Record<string, RepoSetting> = { ...((await store.getSetting("repoSettings")) || {}) };
+  const rs: Record<string, RepoSetting> = { ...(await store.getSetting("repoSettings")) };
   const accepted = normalizeLearningList([...(rs[repo]?.accepted || []), ...items]).slice(-30);
-  rs[repo] = { ...(rs[repo] || {}), accepted };
+  rs[repo] = { ...rs[repo], accepted };
   await store.setSetting("repoSettings", rs);
   return accepted;
 }
@@ -316,8 +284,8 @@ export function extractHeadSha(pr: Pick<PullRequest, "headRefOid" | "headSha" | 
 }
 
 export function shaMatch(a: string | null | undefined, b: string | null | undefined): boolean {
-  const sa = String(a || "").trim().toLowerCase();
-  const sb = String(b || "").trim().toLowerCase();
+  const sa = (a || "").trim().toLowerCase();
+  const sb = (b || "").trim().toLowerCase();
   if (!sa || !sb || sa.length < 7 || sb.length < 7) return false;
   return sa.startsWith(sb) || sb.startsWith(sa);
 }
@@ -325,12 +293,10 @@ export function shaMatch(a: string | null | undefined, b: string | null | undefi
 export async function fetchGitHistory(repo: string, pr: PullRequest): Promise<Required<GitHistory> & { prCommits: Required<GitCommit>[] }> {
   const prCommits = Array.isArray(pr.commits)
     ? pr.commits.map((c) => ({
-        sha: String(c.oid || "").slice(0, 7),
-        fullSha: String(c.oid || ""),
-        message: String(c.messageHeadline || c.messageBody || "").trim(),
-        body: String(c.messageBody || "").trim(),
+        sha: (c.oid || "").slice(0, 7),
+        message: (c.messageHeadline || c.messageBody || "").trim(),
+        body: (c.messageBody || "").trim(),
         author: c.authors?.[0]?.login || c.authors?.[0]?.name || pr.author?.login || "",
-        date: c.committedDate || "",
       }))
     : [];
   let baseCommits: BaseCommit[] = [];
@@ -369,7 +335,7 @@ export function parseLinkedIssueRefs(baseRepo: string, pr: Partial<Pick<PullRequ
   const addRef = (repoCandidate: string | undefined, numStr: string | undefined) => {
     const num = Number(numStr);
     if (!Number.isInteger(num) || num <= 0) return;
-    let issueRepo = repoCandidate ? String(repoCandidate).trim() : baseRepo;
+    let issueRepo = repoCandidate ? repoCandidate.trim() : baseRepo;
     if (isForgeRepo(baseRepo) && !isForgeRepo(issueRepo)) issueRepo = `${forgeId(baseRepo)}~${issueRepo}`;
     const [ownerPart, namePart] = issueRepo.split("/");
     if (!REPO_RE.test(issueRepo) || !OWNER_RE.test(ownerPart || "") || !OWNER_RE.test(namePart || "")) return;
@@ -380,12 +346,12 @@ export function parseLinkedIssueRefs(baseRepo: string, pr: Partial<Pick<PullRequ
     out.push({ repo: issueRepo, number: num });
   };
 
-  const textSources = [String(pr?.title || ""), String(pr?.body || "")];
+  const textSources = [pr?.title || "", pr?.body || ""];
   for (const src of textSources) {
     for (const m of src.matchAll(ISSUE_REF_RE)) addRef(m[1], m[2]);
     for (const m of src.matchAll(STANDALONE_ISSUE_RE)) addRef(m[1], m[2]);
   }
-  const branch = String(pr?.headRefName || "");
+  const branch = pr?.headRefName || "";
   if (branch) {
     for (const m of branch.matchAll(BRANCH_ISSUE_RE)) addRef(baseRepo, m[1] || m[2]);
   }
@@ -393,7 +359,7 @@ export function parseLinkedIssueRefs(baseRepo: string, pr: Partial<Pick<PullRequ
 }
 
 export async function fetchLinkedIssues(baseRepo: string, pr: Partial<Pick<PullRequest, "number" | "title" | "body" | "headRefName">> | null | undefined): Promise<LinkedIssue[]> {
-  const settings = await trackerSettings().catch(() => ({}));
+  const settings = await trackerSettings();
   const [issues, tickets] = await Promise.all([fetchForgeIssues(baseRepo, pr), linkedTickets(pr, settings).catch(() => [])]);
   const enriched = await Promise.all(issues.map((i) => (isForgeRepo(i.repo) ? i : withProjectFields(i, settings))));
   const seen = new Set<string>();
@@ -403,8 +369,7 @@ async function fetchForgeIssues(baseRepo: string, pr: Partial<Pick<PullRequest, 
   const refs = parseLinkedIssueRefs(baseRepo, pr);
   if (!refs.length) return [];
   const list = await Promise.all(
-    refs.slice(0, 3).map(async ({ repo: issueRepo, number: num }): Promise<LinkedIssue | null> => {
-      if (!REPO_RE.test(issueRepo)) return null;
+    refs.map(async ({ repo: issueRepo, number: num }): Promise<LinkedIssue | null> => {
       try {
         const iss = (isForgeRepo(issueRepo) ? await forgeOf(issueRepo).issue(issueRepo, num) : JSON.parse(await ghAsync(["issue", "view", String(num), "-R", issueRepo, "--json", "number,title,body,state,url,labels"]))) as RawIssue | null;
         if (!iss || !iss.number) return null;

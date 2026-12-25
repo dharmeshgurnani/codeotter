@@ -9,18 +9,18 @@ import { pathToFileURL } from "node:url";
 import { SERVER, serverEnv } from "../../../web/e2e/server.ts";
 
 export const ROOT = resolve(import.meta.dirname, "..", "..", "..");
-export const RUNS = join(ROOT, ".local", "verify");
-export const LIVE_PORTS = [3000, 4747, 4748, 5173, 8090];
+const RUNS = join(ROOT, ".local", "verify");
+const LIVE_PORTS = [3000, 4747, 4748, 5173, 8090];
 const HOME_PREFIX = "codeotter-verify-";
 const WIN = process.platform === "win32";
 export const OFFLINE = ["--import", pathToFileURL(join(import.meta.dirname, "offline.ts")).href];
 const PB_EMAIL = "verify@example.test";
 
-export interface Proc { name: string; pid: number }
+interface Proc { name: string; pid: number }
 export interface Run { id: string; startedAt: number; commit: string; home: string; evidence: string; url: string; stub: string; pb: string; procs: Proc[]; stoppedAt?: number }
-export interface Check { name: string; ok: boolean; detail: string }
+interface Check { name: string; ok: boolean; detail: string }
 
-export const sleep = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
+const sleep = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 export const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const runFile = (id: string) => join(RUNS, id, "run.json");
 const save = (run: Run) => writeFileSync(runFile(run.id), `${JSON.stringify(run, null, 2)}\n`);
@@ -64,7 +64,7 @@ export function appEnv(run: Run): Record<string, string> {
   };
 }
 
-export function findPocketBase(): string {
+function findPocketBase(): string {
   const name = WIN ? "pocketbase.exe" : "pocketbase";
   const main = dirname(resolve(ROOT, git("rev-parse", "--git-common-dir")));
   return [join(ROOT, ".pb"), join(main, ".pb"), ...(process.env.PATH || "").split(delimiter).filter(Boolean)].map((dir) => join(dir, name)).find(existsSync) || "";
@@ -85,7 +85,7 @@ async function ready(what: string, check: () => Promise<boolean>) {
   throw new Error(`${what} was not ready within 30 s`);
 }
 const answers = (url: string) => async () => (await fetch(url, { signal: AbortSignal.timeout(2000) })).ok;
-export interface Health { version?: string; storage?: { kind?: string; ok?: boolean } }
+interface Health { version?: string; storage?: { kind?: string; ok?: boolean } }
 const health = async (run: Run) => (await (await fetch(`${run.url}/healthz`, { signal: AbortSignal.timeout(5000) })).json()) as Health;
 
 export async function launch({ pocketbase = false } = {}): Promise<Run> {

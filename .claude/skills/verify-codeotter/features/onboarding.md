@@ -31,7 +31,7 @@ Preconditions:
 - `control api GET api/onboarding/status` shows `"completed": false`.
 
 - **Whole journey.** Run `control drive onboarding`. Five `ok` lines and exit code 0.
-- **Open the app.** Go to the root page. Step 1. The address becomes `/onboarding` and the page reads `Step 1 of 3`.
+- **Open the app.** Go to the root page. Step 1. The address becomes `/onboarding` and the page reads `Choose your Primary Git & OAuth Provider`.
 - **Connect the git server.** Choose `Gitea`, fill the server address and token, choose `Test Connection`. Step 2. `Connected to Gitea` appears.
 - **Choose the models.** Choose `Next: Configure AI Models`, `Cloud APIs (BYOK)`, a custom provider, a model name and a base URL. Step 3. The form holds the values.
 - **Add a repository.** Choose `Next: Connect Repositories`, `acme/shop · Gitea`, then `Go to Dashboard`. Step 4. Home lists `#7 Apply the discount to order totals`.

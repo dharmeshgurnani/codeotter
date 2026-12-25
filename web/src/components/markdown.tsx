@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 
 type NodeRole = "pr" | "cohort" | "file" | "hotspot" | "test";
@@ -15,7 +16,6 @@ type MermaidEdge = {
   from: string;
   to: string;
   dashed: boolean;
-  label?: string;
 };
 
 function inferRole(id: string, label: string, explicit?: string): NodeRole {
@@ -73,14 +73,13 @@ function parseMermaidFlowchart(raw: string): { nodes: MermaidNode[]; edges: Merm
     ) {
       continue;
     }
-    const edgeMatch = line.match(/^(.*?)\s*(-\.->|-->|==>|---)\s*(?:\|([^|]*)\|\s*)?(.*)$/);
+    const edgeMatch = line.match(/^(.*?)\s*(-\.->|-->|==>|---)\s*(?:\|[^|]*\|\s*)?(.*)$/);
     if (edgeMatch) {
       const from = upsertEndpoint(edgeMatch[1]);
       const arrow = edgeMatch[2];
-      const label = edgeMatch[3]?.trim();
-      const to = upsertEndpoint(edgeMatch[4]);
+      const to = upsertEndpoint(edgeMatch[3]);
       if (from && to) {
-        edges.push({ from, to, dashed: arrow.includes("."), label });
+        edges.push({ from, to, dashed: arrow.includes(".") });
       }
     } else {
       upsertEndpoint(line);
@@ -90,7 +89,7 @@ function parseMermaidFlowchart(raw: string): { nodes: MermaidNode[]; edges: Merm
   return { nodes: [...nodeMap.values()], edges };
 }
 
-export function MermaidDiagram({ code, isDark, className }: { code: string; isDark: boolean; className?: string }) {
+export function MermaidDiagram({ code, className }: { code: string; className?: string }) {
   const [showSource, setShowSource] = useState(false);
   const { nodes, edges } = useMemo(() => parseMermaidFlowchart(code), [code]);
 
@@ -169,12 +168,7 @@ export function MermaidDiagram({ code, isDark, className }: { code: string; isDa
 
   if (!layout || !nodes.length) {
     return (
-      <pre
-        className={cn(
-          "my-2.5 overflow-x-auto rounded-lg border p-3 font-mono text-xs leading-relaxed",
-          isDark ? "border-neutral-800 bg-[#090d12] text-neutral-200" : "border-neutral-200 bg-neutral-900 text-neutral-100",
-        )}
-      >
+      <pre className="my-2.5 overflow-x-auto rounded-lg border p-3 font-mono text-xs leading-relaxed border-neutral-200 bg-neutral-900 text-neutral-100">
         {code}
       </pre>
     );
@@ -183,66 +177,39 @@ export function MermaidDiagram({ code, isDark, className }: { code: string; isDa
   const roleStyles: Record<
     NodeRole,
     { fill: string; stroke: string; accent: string; badgeBg: string; badgeText: string; title: string; sub: string; tag: string }
-  > = isDark
-    ? {
-        pr: { fill: "#111c2d", stroke: "#38bdf8", accent: "#38bdf8", badgeBg: "#0c4a6e", badgeText: "#bae6fd", title: "#f8fafc", sub: "#94a3b8", tag: "PR" },
-        cohort: { fill: "#131b26", stroke: "#64748b", accent: "#94a3b8", badgeBg: "#1e293b", badgeText: "#cbd5e1", title: "#f1f5f9", sub: "#94a3b8", tag: "COHORT" },
-        file: { fill: "#0b1017", stroke: "#334155", accent: "#475569", badgeBg: "#1e293b", badgeText: "#94a3b8", title: "#e2e8f0", sub: "#94a3b8", tag: "FILE" },
-        hotspot: { fill: "#291507", stroke: "#f59e0b", accent: "#f59e0b", badgeBg: "#78350f", badgeText: "#fde68a", title: "#fef3c7", sub: "#fcd34d", tag: "HOTSPOT" },
-        test: { fill: "#072415", stroke: "#22c55e", accent: "#22c55e", badgeBg: "#14532d", badgeText: "#bbf7d0", title: "#dcfce7", sub: "#86efac", tag: "TEST" },
-      }
-    : {
-        pr: { fill: "#f0f9ff", stroke: "#0284c7", accent: "#0284c7", badgeBg: "#e0f2fe", badgeText: "#0369a1", title: "#0f172a", sub: "#475569", tag: "PR" },
-        cohort: { fill: "#f8fafc", stroke: "#64748b", accent: "#64748b", badgeBg: "#e2e8f0", badgeText: "#334155", title: "#0f172a", sub: "#475569", tag: "COHORT" },
-        file: { fill: "#ffffff", stroke: "#cbd5e1", accent: "#64748b", badgeBg: "#f1f5f9", badgeText: "#475569", title: "#1e293b", sub: "#64748b", tag: "FILE" },
-        hotspot: { fill: "#fffbeb", stroke: "#d97706", accent: "#d97706", badgeBg: "#fef3c7", badgeText: "#92400e", title: "#78350f", sub: "#b45309", tag: "HOTSPOT" },
-        test: { fill: "#f0fdf4", stroke: "#16a34a", accent: "#16a34a", badgeBg: "#dcfce7", badgeText: "#166534", title: "#14532d", sub: "#15803d", tag: "TEST" },
-      };
+  > = {
+    pr: { fill: "#f0f9ff", stroke: "#0284c7", accent: "#0284c7", badgeBg: "#e0f2fe", badgeText: "#0369a1", title: "#0f172a", sub: "#475569", tag: "PR" },
+    cohort: { fill: "#f8fafc", stroke: "#64748b", accent: "#64748b", badgeBg: "#e2e8f0", badgeText: "#334155", title: "#0f172a", sub: "#475569", tag: "COHORT" },
+    file: { fill: "#ffffff", stroke: "#cbd5e1", accent: "#64748b", badgeBg: "#f1f5f9", badgeText: "#475569", title: "#1e293b", sub: "#64748b", tag: "FILE" },
+    hotspot: { fill: "#fffbeb", stroke: "#d97706", accent: "#d97706", badgeBg: "#fef3c7", badgeText: "#92400e", title: "#78350f", sub: "#b45309", tag: "HOTSPOT" },
+    test: { fill: "#f0fdf4", stroke: "#16a34a", accent: "#16a34a", badgeBg: "#dcfce7", badgeText: "#166534", title: "#14532d", sub: "#15803d", tag: "TEST" },
+  };
 
   const trunc = (s: string, max: number) => (s.length > max ? `${s.slice(0, max - 1)}…` : s);
 
   return (
     <div
-      className={cn(
-        "my-3 overflow-hidden rounded-lg border",
-        isDark ? "border-neutral-800 bg-[#090d12]" : "border-neutral-200 bg-white",
-        className,
-      )}
+      className={cn("my-3 overflow-hidden rounded-lg border border-neutral-200 bg-white", className)}
     >
-      <div
-        className={cn(
-          "flex flex-wrap items-center justify-between gap-2 border-b px-3 py-1.5 text-[11px]",
-          isDark ? "border-neutral-800 bg-[#11161f] text-neutral-300" : "border-neutral-200 bg-neutral-50 text-neutral-700",
-        )}
-      >
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b px-3 py-1.5 text-[11px] border-neutral-200 bg-neutral-50 text-neutral-700">
         <div className="flex flex-wrap items-center gap-2">
           <span className="inline-block size-2 rounded-full bg-sky-400" />
           <span className="font-mono font-semibold tracking-tight">MERMAID · BLAST RADIUS GRAPH</span>
-          <span className={cn("font-mono text-[10px]", isDark ? "text-neutral-400" : "text-neutral-500")}>
+          <span className="font-mono text-[10px] text-neutral-500">
             ({nodes.length} nodes · {edges.length} edges)
           </span>
         </div>
         <button
           type="button"
           onClick={() => setShowSource((s) => !s)}
-          className={cn(
-            "rounded border px-2 py-0.5 font-mono text-[10.5px] transition-colors",
-            isDark
-              ? "border-neutral-700 bg-neutral-800/90 text-neutral-200 hover:bg-neutral-700"
-              : "border-neutral-300 bg-white text-neutral-700 hover:bg-neutral-100",
-          )}
+          className="rounded border px-2 py-0.5 font-mono text-[10.5px] transition-colors border-neutral-300 bg-white text-neutral-700 hover:bg-neutral-100"
         >
           {showSource ? "View Diagram" : "Mermaid Source"}
         </button>
       </div>
 
       {showSource ? (
-        <pre
-          className={cn(
-            "overflow-x-auto p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap break-words",
-            isDark ? "text-neutral-200" : "text-neutral-800",
-          )}
-        >
+        <pre className="overflow-x-auto p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap break-words text-neutral-800">
           {code}
         </pre>
       ) : (
@@ -257,7 +224,7 @@ export function MermaidDiagram({ code, isDark, className }: { code: string; isDa
           >
             <defs>
               <marker id="mermaid-arrow-std" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-                <path d="M 0 1 L 9 5 L 0 9 z" fill={isDark ? "#64748b" : "#94a3b8"} />
+                <path d="M 0 1 L 9 5 L 0 9 z" fill="#94a3b8" />
               </marker>
               <marker id="mermaid-arrow-hot" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
                 <path d="M 0 1 L 9 5 L 0 9 z" fill="#f59e0b" />
@@ -279,7 +246,7 @@ export function MermaidDiagram({ code, isDark, className }: { code: string; isDa
               const d = `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
               const isHot = b.node.role === "hotspot" || e.dashed;
               const isTest = b.node.role === "test";
-              const stroke = isHot ? "#f59e0b" : isTest ? "#22c55e" : isDark ? "#475569" : "#94a3b8";
+              const stroke = isHot ? "#f59e0b" : isTest ? "#22c55e" : "#94a3b8";
               const marker = isHot ? "url(#mermaid-arrow-hot)" : isTest ? "url(#mermaid-arrow-test)" : "url(#mermaid-arrow-std)";
               return (
                 <path
@@ -346,32 +313,23 @@ export function MermaidDiagram({ code, isDark, className }: { code: string; isDa
   );
 }
 
-function SuggestionCodeCard({ code, isDark }: { code: string; isDark: boolean }) {
+function SuggestionCodeCard({ code }: { code: string }) {
   const [copied, setCopied] = useState(false);
 
-  const handleCopy = () => {
+  const handleCopy = async () => {
     try {
-      navigator.clipboard?.writeText(code);
+      if (!navigator.clipboard) throw new Error("Copying needs HTTPS or localhost.");
+      await navigator.clipboard.writeText(code);
       setCopied(true);
       setTimeout(() => setCopied(false), 1800);
-    } catch {}
+    } catch (e) {
+      toast.error((e as Error).message, { id: "copy-fix" });
+    }
   };
 
   return (
-    <div
-      className={cn(
-        "my-2.5 overflow-hidden rounded-lg border",
-        isDark ? "border-emerald-500/40 bg-[#071912]" : "border-emerald-300 bg-emerald-50/40",
-      )}
-    >
-      <div
-        className={cn(
-          "flex flex-wrap items-center justify-between gap-2 border-b px-3 py-1.5 text-[11px]",
-          isDark
-            ? "border-emerald-500/30 bg-emerald-950/60 text-emerald-200"
-            : "border-emerald-200 bg-emerald-100/70 text-emerald-900",
-        )}
-      >
+    <div className="my-2.5 overflow-hidden rounded-lg border border-emerald-300 bg-emerald-50/40">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b px-3 py-1.5 text-[11px] border-emerald-200 bg-emerald-100/70 text-emerald-900">
         <div className="flex items-center gap-2">
           <span className="inline-block size-2 rounded-full bg-emerald-500" />
           <span className="font-mono font-semibold tracking-tight">Suggested Fix (suggestion)</span>
@@ -379,29 +337,16 @@ function SuggestionCodeCard({ code, isDark }: { code: string; isDark: boolean })
         <button
           type="button"
           onClick={handleCopy}
-          className={cn(
-            "rounded border px-2 py-0.5 font-mono text-[10.5px] font-medium transition-colors",
-            isDark
-              ? "border-emerald-500/50 bg-emerald-900/70 text-emerald-100 hover:bg-emerald-800"
-              : "border-emerald-300 bg-white text-emerald-900 hover:bg-emerald-50",
-          )}
+          className="rounded border px-2 py-0.5 font-mono text-[10.5px] font-medium transition-colors border-emerald-300 bg-white text-emerald-900 hover:bg-emerald-50"
         >
           {copied ? "✓ Copied fix" : "Copy fix"}
         </button>
       </div>
-      <pre
-        className={cn(
-          "overflow-x-auto p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap break-words",
-          isDark ? "text-emerald-200" : "text-emerald-950",
-        )}
-      >
+      <pre className="overflow-x-auto p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap break-words text-emerald-950">
         {code.split("\n").map((line, i) => (
           <div
             key={i}
-            className={cn(
-              "flex items-start rounded px-1.5 py-0.5",
-              isDark ? "bg-emerald-500/10 text-emerald-300" : "bg-emerald-100/70 text-emerald-900",
-            )}
+            className="flex items-start rounded px-1.5 py-0.5 bg-emerald-100/70 text-emerald-900"
           >
             <span className="select-none pr-2 font-bold text-emerald-500">+</span>
             <span className="flex-1">{line}</span>
@@ -414,53 +359,30 @@ function SuggestionCodeCard({ code, isDark }: { code: string; isDark: boolean })
 
 export function MarkdownView({
   content,
-  variant = "light",
   className,
 }: {
   content: string;
-  variant?: "light" | "dark";
   className?: string;
 }) {
-  const isDark = variant === "dark";
-
   return (
     <div
-      className={cn(
-        "text-[13.5px] leading-relaxed break-words",
-        isDark ? "text-neutral-200" : "text-neutral-800",
-        className,
-      )}
+      className={cn("text-[13.5px] leading-relaxed break-words text-neutral-800", className)}
     >
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         components={{
           h1: ({ children }) => (
-            <h1
-              className={cn(
-                "mt-1 mb-3 border-b pb-2 text-base font-semibold tracking-tight",
-                isDark ? "border-neutral-800 text-neutral-100" : "border-neutral-200 text-neutral-900",
-              )}
-            >
+            <h1 className="mt-1 mb-3 border-b pb-2 text-base font-semibold tracking-tight border-neutral-200 text-neutral-900">
               {children}
             </h1>
           ),
           h2: ({ children }) => (
-            <h2
-              className={cn(
-                "mt-5 mb-2 flex items-center gap-2 text-sm font-semibold tracking-wide uppercase",
-                isDark ? "text-amber-400/95" : "text-neutral-900",
-              )}
-            >
+            <h2 className="mt-5 mb-2 flex items-center gap-2 text-sm font-semibold tracking-wide uppercase text-neutral-900">
               {children}
             </h2>
           ),
           h3: ({ children }) => (
-            <h3
-              className={cn(
-                "mt-3.5 mb-1.5 text-[13.5px] font-semibold",
-                isDark ? "text-neutral-100" : "text-neutral-900",
-              )}
-            >
+            <h3 className="mt-3.5 mb-1.5 text-[13.5px] font-semibold text-neutral-900">
               {children}
             </h3>
           ),
@@ -469,12 +391,7 @@ export function MarkdownView({
           ol: ({ children }) => <ol className="my-2 list-decimal space-y-1 pl-5">{children}</ol>,
           li: ({ children }) => <li className="leading-relaxed">{children}</li>,
           blockquote: ({ children }) => (
-            <blockquote
-              className={cn(
-                "my-2.5 border-l-2 pl-3.5 italic",
-                isDark ? "border-amber-500/60 text-neutral-400" : "border-neutral-300 text-neutral-600",
-              )}
-            >
+            <blockquote className="my-2.5 border-l-2 pl-3.5 italic border-neutral-300 text-neutral-600">
               {children}
             </blockquote>
           ),
@@ -483,45 +400,25 @@ export function MarkdownView({
               href={href}
               target="_blank"
               rel="noreferrer"
-              className={cn(
-                "underline underline-offset-2",
-                isDark ? "text-amber-400 hover:text-amber-300" : "text-brand hover:opacity-80",
-              )}
+              className="underline underline-offset-2 text-brand hover:opacity-80"
             >
               {children}
             </a>
           ),
           table: ({ children }) => (
             <div className="my-3 overflow-x-auto">
-              <table
-                className={cn(
-                  "w-full border-collapse text-xs",
-                  isDark ? "border-neutral-800" : "border-neutral-200",
-                )}
-              >
+              <table className="w-full border-collapse text-xs border-neutral-200">
                 {children}
               </table>
             </div>
           ),
           th: ({ children }) => (
-            <th
-              className={cn(
-                "border px-2.5 py-1.5 text-left font-semibold",
-                isDark
-                  ? "border-neutral-800 bg-neutral-900/90 text-neutral-200"
-                  : "border-neutral-200 bg-neutral-100 text-neutral-800",
-              )}
-            >
+            <th className="border px-2.5 py-1.5 text-left font-semibold border-neutral-200 bg-neutral-100 text-neutral-800">
               {children}
             </th>
           ),
           td: ({ children }) => (
-            <td
-              className={cn(
-                "border px-2.5 py-1.5 align-top",
-                isDark ? "border-neutral-800 text-neutral-300" : "border-neutral-200 text-neutral-700",
-              )}
-            >
+            <td className="border px-2.5 py-1.5 align-top border-neutral-200 text-neutral-700">
               {children}
             </td>
           ),
@@ -529,35 +426,21 @@ export function MarkdownView({
             const isBlock = Boolean(codeClass && codeClass.includes("language-")) || String(children).includes("\n");
             if (!isBlock) {
               return (
-                <code
-                  className={cn(
-                    "rounded px-1.5 py-0.5 font-mono text-[12px]",
-                    isDark
-                      ? "bg-neutral-800/90 text-amber-300 border border-neutral-700/70"
-                      : "bg-neutral-100 text-neutral-900 border border-neutral-200/80",
-                  )}
-                >
+                <code className="rounded px-1.5 py-0.5 font-mono text-[12px] bg-neutral-100 text-neutral-900 border border-neutral-200/80">
                   {children}
                 </code>
               );
             }
             const raw = String(children).replace(/\n$/, "");
             if (codeClass?.includes("language-mermaid")) {
-              return <MermaidDiagram code={raw} isDark={isDark} />;
+              return <MermaidDiagram code={raw} />;
             }
             if (codeClass?.includes("language-suggestion")) {
-              return <SuggestionCodeCard code={raw} isDark={isDark} />;
+              return <SuggestionCodeCard code={raw} />;
             }
             const isDiff = codeClass?.includes("language-diff");
             return (
-              <pre
-                className={cn(
-                  "my-2.5 overflow-x-auto rounded-lg border p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap break-words",
-                  isDark
-                    ? "border-neutral-800 bg-[#090d12] text-neutral-200"
-                    : "border-neutral-200 bg-neutral-900 text-neutral-100",
-                )}
-              >
+              <pre className="my-2.5 overflow-x-auto rounded-lg border p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap break-words border-neutral-200 bg-neutral-900 text-neutral-100">
                 {isDiff
                   ? raw.split("\n").map((line, i) => {
                       const tone = line.startsWith("+")
@@ -577,7 +460,7 @@ export function MarkdownView({
               </pre>
             );
           },
-          hr: () => <hr className={cn("my-4", isDark ? "border-neutral-800" : "border-neutral-200")} />,
+          hr: () => <hr className="my-4 border-neutral-200" />,
         }}
       >
         {content}

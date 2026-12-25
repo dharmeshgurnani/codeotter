@@ -5,7 +5,7 @@ import { basename } from "node:path";
 import { createWorkspace, reviewSections } from "./workspace.ts";
 import type { Workspace, WorkspaceEntry, WorkspaceKind, WorkspaceOptions } from "./workspace.ts";
 import { text } from "./review-output.ts";
-import { createTuiHeader, HEADER_HEIGHT } from "./tui-header.ts";
+import { createTuiHeader } from "./tui-header.ts";
 import { openMcpDialog } from "./mcp-dialog.ts";
 import { copyText } from "./clipboard.ts";
 
@@ -16,12 +16,12 @@ type SourceItem = { label: string; options?: Partial<WorkspaceOptions>; branch?:
 export async function startTui(flags: TuiFlags = {}, { screen: suppliedScreen, workspace = createWorkspace(flags) }: { screen?: Widgets.Screen; workspace?: Workspace } = {}): Promise<void> {
   if (!flags.local) {
     const { startRepositoryTui } = await import("./repository-tui.ts");
-    return startRepositoryTui(flags, { screen: suppliedScreen });
+    return startRepositoryTui({ screen: suppliedScreen });
   }
   const screen = suppliedScreen || blessed.screen({ terminal, smartCSR: true, title: "CodeOtter", fullUnicode: true, ignoreLocked: ["C-c"] });
   const header = createTuiHeader(screen, "local");
-  const nav = blessed.list({ parent: screen, top: HEADER_HEIGHT, bottom: 0, width: 24, border: "line", label: " Workspace ", keys: true, vi: true, mouse: true, style: panelStyle(), tags: false, scrollable: true });
-  const detail = blessed.box({ parent: screen, top: HEADER_HEIGHT, left: 24, right: 0, bottom: 0, border: "line", label: " Diff ", keys: true, vi: true, mouse: true, scrollable: true, alwaysScroll: true, scrollbar: { ch: "|" }, padding: { left: 1, right: 1 }, style: panelStyle(), tags: false });
+  const nav = blessed.list({ parent: screen, top: header.height, bottom: 0, width: 24, border: "line", label: " Workspace ", keys: true, vi: true, mouse: true, style: panelStyle(), tags: false, scrollable: true });
+  const detail = blessed.box({ parent: screen, top: header.height, left: 24, right: 0, bottom: 0, border: "line", label: " Diff ", keys: true, vi: true, mouse: true, scrollable: true, alwaysScroll: true, scrollbar: { ch: "|" }, padding: { left: 1, right: 1 }, style: panelStyle(), tags: false });
   let actions: Action[] = [];
   let active: WorkspaceEntry | null = null;
   let controller: AbortController | null = null;
@@ -33,7 +33,6 @@ export async function startTui(flags: TuiFlags = {}, { screen: suppliedScreen, w
   function render() {
     if (closed) return;
     header.update(`${basename(process.cwd())} · ${workspace.snapshot?.source || "Workspace"}`, status);
-    nav.top = detail.top = header.height;
     const narrow = Number(screen.width) < 72;
     nav.width = narrow ? 19 : 24;
     detail.left = narrow ? 19 : 24;

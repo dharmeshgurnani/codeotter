@@ -4,16 +4,14 @@ import type { Widgets } from "blessed";
 import { panelStyle } from "./tui-theme.ts";
 import { text } from "./review-output.ts";
 import { clearConnection, clientCommands, maskToken, probeConnection, readConnection, saveConnection } from "./mcp-connection.ts";
-import type { McpConnection, ProbeResult } from "./mcp-connection.ts";
 
 export type McpDialogOptions = {
   onStatus: (status: string) => void;
   onClose: () => void;
-  copy?: (value: string) => Promise<unknown>;
-  probe?: (conn: McpConnection) => Promise<ProbeResult>;
+  copy: (value: string) => Promise<unknown>;
 };
 
-export function openMcpDialog(screen: Widgets.Screen, { onStatus, onClose, copy, probe = probeConnection }: McpDialogOptions): void {
+export function openMcpDialog(screen: Widgets.Screen, { onStatus, onClose, copy }: McpDialogOptions): void {
   let modal: Widgets.BlessedElement | null = null;
   const close = () => { modal?.destroy(); modal = null; };
   const done = () => { close(); onClose(); screen.render(); };
@@ -40,7 +38,7 @@ export function openMcpDialog(screen: Widgets.Screen, { onStatus, onClose, copy,
     const conn = { url, token: token || (saved && saved.url === url ? saved.token : ""), org };
     onStatus("Connecting…");
     try {
-      const p = await probe(conn);
+      const p = await probeConnection(conn);
       const stored = saveConnection(conn);
       onStatus(`Connected to ${stored.url} · ${p.tools} tools`);
     } catch (err) {
@@ -54,7 +52,7 @@ export function openMcpDialog(screen: Widgets.Screen, { onStatus, onClose, copy,
     if (!saved) { onStatus("Not connected"); return menu(); }
     onStatus("Testing connection…");
     try {
-      const p = await probe(saved);
+      const p = await probeConnection(saved);
       onStatus(`Connected to ${saved.url} · ${p.server} ${p.version} · ${p.tools} tools`);
     } catch (err) {
       onStatus(`Could not connect: ${(err as Error).message}`);
@@ -70,7 +68,7 @@ export function openMcpDialog(screen: Widgets.Screen, { onStatus, onClose, copy,
       { label: saved ? "Change connection…" : "Connect…", run: () => void connect() },
       { label: "Test", run: () => void test() },
       { label: "Disconnect", run: () => { onStatus(clearConnection() ? "Disconnected" : "Not connected"); menu(); } },
-      ...clientCommands().map((cmd) => ({ label: `Copy  ${cmd}`, run: () => { void (copy ? copy(cmd).then(() => onStatus("Copied"), (e: Error) => onStatus(`Copy failed: ${e.message}`)) : Promise.resolve()); menu(); } })),
+      ...clientCommands().map((cmd) => ({ label: `Copy  ${cmd}`, run: () => { void copy(cmd).then(() => onStatus("Copied"), (e: Error) => onStatus(`Copy failed: ${e.message}`)); menu(); } })),
     ];
     const list = modal = blessed.list({ parent: screen, top: "center", left: "center", width: "85%", height: items.length + 2, border: "line", label: " MCP connection · Esc back ", keys: true, vi: true, mouse: true, style: panelStyle(), tags: false, items: items.map((i) => text(i.label)) });
     list.on("select", (_, index) => items[index]?.run());

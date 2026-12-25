@@ -191,7 +191,7 @@ function fixture(args){
  if(args[0]==='pr'&&args[1]==='diff')return 'diff --git a/math.js b/math.js\\n--- /dev/null\\n+++ b/math.js\\n@@ -0,0 +1,3 @@\\n+export function add(a, b) {\\n+  return a - b;\\n+}';
  if(args[0]==='api'&&args[1].startsWith('search/'))return '{"items":[]}';
  if(args[0]==='api'&&args[1].includes('/commits?'))return '[]';
- throw new Error('GitHub fixture: absent');
+ throw new Error('HTTP 404: GitHub fixture: absent');
 }
 const real=cp.execFileSync; cp.execFileSync=(bin,args,...rest)=>{if(bin==='gh')return fixture(args); if(bin==='git')throw new Error('No checkout'); return real(bin,args,...rest);};
 const spawn=cp.spawn; cp.spawn=(bin,args,opts)=>{if(bin!=='gh')return spawn(bin,args,opts); let out; try{out=fixture(args);}catch(e){return spawn(process.execPath,['-e','console.error(process.argv[1]);process.exit(1)',e.message],opts);} return spawn(process.execPath,['-e','process.stdout.write(process.argv[1])',out],opts);};syncBuiltinESMExports();`);

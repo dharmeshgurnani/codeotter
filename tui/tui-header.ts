@@ -1,4 +1,4 @@
-﻿import blessed from "blessed";
+import blessed from "blessed";
 import type { Widgets } from "blessed";
 import { readFileSync } from "node:fs";
 import { text } from "./review-output.ts";
@@ -6,7 +6,6 @@ import { attachTerminalIcon } from "./terminal-icon.ts";
 import { PRIMARY, applyBrandColor } from "./tui-theme.ts";
 
 const version: string = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
-export const HEADER_HEIGHT = 7;
 
 if (blessed.unicode.charWidth("🦦") !== 2) {
   const charWidth = blessed.unicode.charWidth;
@@ -14,8 +13,6 @@ if (blessed.unicode.charWidth("🦦") !== 2) {
     (typeof value === "number" ? value : value.codePointAt(index)) === 0x1f9a6 ? 2 : charWidth(value, index);
   blessed.unicode.chars.all = new RegExp(`(${blessed.unicode.chars.all.source}|🦦)`, "g");
 }
-
-export type TuiHeader = ReturnType<typeof createTuiHeader>;
 
 export function createTuiHeader(screen: Widgets.Screen, mode: "repositories" | "local" = "repositories") {
   applyBrandColor(screen);
@@ -37,7 +34,7 @@ export function createTuiHeader(screen: Widgets.Screen, mode: "repositories" | "
   if (local) label({ top: 5, left: 2, right: 2, tags: true, content: [key("m", "Settings"), key("c", "MCP"), key("e", "Export"), key("Esc", "Cancel"), key("q", "Quit")].join("  ") });
   const divider = label({ top: height - 1, left: 1, right: 1 });
   return {
-    get height() { return height; },
+    height,
     update(contextLabel: string, statusLabel = "") {
       context.setContent(text(contextLabel));
       status.setContent(text(statusLabel));

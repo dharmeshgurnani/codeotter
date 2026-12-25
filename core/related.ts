@@ -20,7 +20,7 @@ export interface RelatedBudget {
 export const RELATED_BUDGET: RelatedBudget = { symbols: 5, perRepoHits: 6, totalHits: 24, perRepoMs: 8000, totalMs: 20000, snippetChars: 160 };
 
 // <scope>
-const orgOf = (repo: string) => String(repo).split("/")[0] || "";
+const orgOf = (repo: string) => repo.split("/")[0] || "";
 export const sameScope = (repo: string, other: string) => other !== repo && REPO_RE.test(other) && orgOf(other) === orgOf(repo) && forgeId(other) === forgeId(repo);
 export const relatedChoices = (repo: string, onboarded: string[]): string[] => onboarded.filter((r) => sameScope(repo, r));
 export function validateRelated(repo: string, list: unknown, onboarded: string[]): string[] {
@@ -34,7 +34,7 @@ export function validateRelated(repo: string, list: unknown, onboarded: string[]
 }
 export const usableRelated = (repo: string, list: string[], onboarded: string[]): string[] => {
   const ok = new Set(relatedChoices(repo, onboarded));
-  return [...new Set(list)].filter((r) => ok.has(r)).slice(0, RELATED_MAX);
+  return [...new Set(list)].filter((r) => ok.has(r));
 };
 // </scope>
 
@@ -107,10 +107,9 @@ async function oneRepo(repo: string, symbols: string[], sha: string, b: RelatedB
 
 export async function relatedImpact(related: string[], symbols: string[], sha: string, b: RelatedBudget = RELATED_BUDGET): Promise<Pick<Required<OutsideImpact>, "related" | "relatedCallers" | "relatedFormatted">> {
   const syms = symbols.slice(0, b.symbols);
-  const list = related.slice(0, RELATED_MAX);
-  if (!syms.length || !list.length) return { related: list.map((repo) => ({ repo, status: "skipped", callers: 0, files: 0 })), relatedCallers: [], relatedFormatted: "" };
+  if (!syms.length || !related.length) return { related: related.map((repo) => ({ repo, status: "skipped", callers: 0, files: 0 })), relatedCallers: [], relatedFormatted: "" };
   const deadline = Date.now() + b.totalMs;
-  const runs = await Promise.all(list.map((repo) => oneRepo(repo, syms, sha, b, deadline).catch((e: Error) => ({ result: { repo, status: "failed" as const, callers: 0, files: 0, error: e.message }, callers: [] }))));
+  const runs = await Promise.all(related.map((repo) => oneRepo(repo, syms, sha, b, deadline)));
   const callers: OutsideCaller[] = [];
   for (const r of runs) for (const c of r.callers) if (callers.length < b.totalHits) callers.push(c);
   return { related: runs.map((r) => r.result), relatedCallers: callers, relatedFormatted: formatRelated(callers) };

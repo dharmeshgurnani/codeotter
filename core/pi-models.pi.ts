@@ -193,7 +193,7 @@ export async function complete(prompt: string, c: LlmConfig): Promise<AssistantM
   return m;
 }
 
-export function jsonObjects(text: string): Record<string, unknown>[] {
+function jsonObjects(text: string): Record<string, unknown>[] {
   const out: Record<string, unknown>[] = [];
   for (let start = text.indexOf("{"); start >= 0; start = text.indexOf("{", start + 1)) {
     let depth = 0;

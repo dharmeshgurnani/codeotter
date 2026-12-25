@@ -9,7 +9,7 @@ A repository's pre-merge checks are yes/no questions asked on every review. Code
 - `checks-status` sends a commit status: `pending` `Running N check(s)`, then `success` (`All N checks passed`, or `n/N passed; warning: …`) or `failure` (`Failed: …`). A review that fails sends `error` `Checks not run: <error>`.
 - `checks-run` (GitHub App) shows `Review running`, then completes as success, neutral (changes requested or any failing gate) or failure (a failing Block check), with annotations in batches of 50. A review that fails shows `Review failed`.
 - `override` `/override <check name|all> <reason>` (a quoted name works too) records the override for the head commit, republishes `codeotter/checks` and replies on the PR with who overrode which check and why.
-- `override-refused` refuses the author, anyone who is not a requested reviewer, a repository with overrides off, and a git server with no reviewer list. Logged in the audit log as `check.override.refused`.
+- `override-refused` refuses the author, anyone who is not a requested reviewer, and a repository with overrides off. Logged in the audit log as `check.override.refused`.
 
 ## How to get to it (user POV)
 

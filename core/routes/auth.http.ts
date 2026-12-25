@@ -82,12 +82,14 @@ auth.get("/auth/callback", async (c) => {
   if (!code) return fail("Sign-in returned no code, try again");
   let signedIn: AuthResult | undefined;
   const who = () => signedIn?.meta?.username || signedIn?.record.email || "";
+  const refuse = async (reason: string, account?: AuthResult["record"]) => {
+    if (account && !account.role) await store.deleteUser(account.id).catch((e) => console.error(`Could not delete refused account ${account.id}: ${e.message}`));
+    await audit({ id: "anonymous", name: who() || "anonymous" }, "signin.refused", who(), { provider: flow.provider, reason });
+  };
   try {
     signedIn = await store.authWithOAuth2({ provider: flow.provider, code, codeVerifier: flow.codeVerifier, redirectURL: `${APP_URL}/auth/callback` });
     if (flow.provider !== SSO_PB && (await ssoRequired())) {
-      const refused = signedIn.record;
-      if (!refused.role) await store.deleteUser(refused.id).catch((e) => console.error(`Could not delete account ${refused.id}: ${e.message}`));
-      await audit({ id: "anonymous", name: who() || "anonymous" }, "signin.refused", who(), { provider: flow.provider, reason: "SSO required" });
+      await refuse("SSO required", signedIn.record);
       return fail("Sign in with SSO");
     }
     let entraEmail = "";
@@ -100,14 +102,13 @@ auth.get("/auth/callback", async (c) => {
       if (!entraEmail && signedIn.record.role && (await store.identities(signedIn.record.id)).some((p) => p !== SSO_PB)) return fail("SSO sign-in needs a verified email in an allowed domain");
     }
     if (!(await admit(signedIn.record, [flow.provider], signedIn.meta?.username, entraEmail))) {
-      const refused = signedIn.record.id;
-      await store.deleteUser(refused).catch((e) => console.error(`Could not delete uninvited account ${refused}: ${e.message}`));
-      await audit({ id: "anonymous", name: who() || "anonymous" }, "signin.refused", who(), { provider: flow.provider, reason: NOT_INVITED });
+      await refuse(NOT_INVITED, signedIn.record);
       return fail(NOT_INVITED);
     }
   } catch (e) {
-    await audit({ id: "anonymous", name: who() || "anonymous" }, "signin.refused", who(), { provider: flow.provider, reason: e instanceof Error ? e.message : String(e) });
-    return fail(e instanceof Error ? e.message : String(e));
+    const reason = e instanceof Error ? e.message : String(e);
+    await refuse(reason);
+    return fail(reason);
   }
   await audit({ id: signedIn.record.id, name: userView(signedIn.record).name }, "signin.success", who(), { provider: flow.provider, role: signedIn.record.role || "" });
   cookie(c, "pr_auth", signedIn.token, 14 * 86400);
@@ -124,7 +125,7 @@ auth.get("/github/manifest/callback", async (c) => {
   const fail = (msg: string) => c.redirect(`${returnTo}?error=${encodeURIComponent(msg)}`, 302);
   const state = getCookie(c, "pr_manifest");
   if (!state || state !== c.req.query("state")) return fail("GitHub app creation state mismatch, try again");
-  const conv = await guardedFetch("github:anon", "GitHub", `https://api.github.com/app-manifests/${encodeURIComponent(String(c.req.query("code")))}/conversions`, { method: "POST", headers: { accept: "application/vnd.github+json", "user-agent": "CodeOtter" }, redirect: "error", signal: AbortSignal.timeout(15000) });
+  const conv = await guardedFetch("github:anon", "GitHub", `https://api.github.com/app-manifests/${encodeURIComponent(String(c.req.query("code")))}/conversions`, { method: "POST", headers: { accept: "application/vnd.github+json", "user-agent": "CodeOtter" }, signal: AbortSignal.timeout(15000) });
   if (!conv.ok) return fail(`GitHub rejected the app manifest (${conv.status})`);
   const app = (await conv.json()) as GithubAppConversion;
   const o = await store.getOAuth();

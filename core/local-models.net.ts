@@ -35,7 +35,7 @@ export interface LocalModel {
   revision: string;
   sha256: Record<string, string>;
 }
-interface RuntimeBase { version: string; license: string; notes?: string; }
+interface RuntimeBase { version: string; license: string; }
 export interface BinaryRuntime extends RuntimeBase { kind?: undefined; source: string; bin: string; assets: Record<string, string[]>; sha256: Record<string, string>; }
 export interface PipStep { index?: string; packages: string[] }
 export interface PythonRuntime extends RuntimeBase { kind: "python"; script: string; pip: PipStep[]; }
@@ -51,13 +51,13 @@ const downloads = new Map<string, DownloadState>();
 export const downloadState = (key: string): Readonly<DownloadState> | undefined => downloads.get(key);
 export const setDownload = (key: string, st: DownloadState): void => { downloads.set(key, st); };
 export const clearDownload = (key: string): void => { downloads.delete(key); };
-export const sha256File = (path: string): Promise<string> => new Promise((res, rej) => {
+const sha256File = (path: string): Promise<string> => new Promise((res, rej) => {
   const h = createHash("sha256");
   createReadStream(path).on("data", (d) => h.update(d)).on("error", rej).on("end", () => res(h.digest("hex")));
 });
 const SHA256_RE = /^[0-9a-f]{64}$/;
 /** Throws unless the file at `path` has the expected sha256. */
-export async function verifySha256(path: string, want: string | undefined, name: string): Promise<void> {
+async function verifySha256(path: string, want: string | undefined, name: string): Promise<void> {
   if (!want || !SHA256_RE.test(want)) throw new Error(`No checksum for ${name} in the catalog`);
   const got = await sha256File(path);
   if (got !== want) throw new Error(`Checksum mismatch for ${name}: expected ${want.slice(0, 12)}…, got ${got.slice(0, 12)}…`);
@@ -159,9 +159,9 @@ export async function ensureRuntime(name: string): Promise<string> {
   for (const asset of assets) {
     const archive = join(runtimeDir(name), asset);
     try {
-      if (!existsSync(archive)) await downloadFile(`${rt.source}${asset}`, archive, `runtime:${name}`, rt.sha256?.[asset] || "");
+      if (!existsSync(archive)) await downloadFile(`${rt.source}${asset}`, archive, `runtime:${name}`, rt.sha256[asset] || "");
       if (downloads.get(`runtime:${name}`)?.error) throw new Error(downloads.get(`runtime:${name}`)?.error);
-      await verifySha256(archive, rt.sha256?.[asset], asset);
+      await verifySha256(archive, rt.sha256[asset], asset);
       execFileSync(TAR, ["-xf", asset], { cwd: runtimeDir(name) });
       if (!existsSync(bin)) for (const d of readdirSync(runtimeDir(name))) { const inner = join(runtimeDir(name), d, process.platform === "win32" ? `${rt.bin}.exe` : rt.bin); if (existsSync(inner)) for (const f of readdirSync(join(runtimeDir(name), d))) renameSync(join(runtimeDir(name), d, f), join(runtimeDir(name), f)); }
       if (existsSync(bin)) return bin;
@@ -176,7 +176,7 @@ export async function ensureRuntime(name: string): Promise<string> {
 const hfUrl = (m: LocalModel, file: string) => `https://huggingface.co/${m.repo}/resolve/${m.revision}/${file}`;
 export async function downloadModel(m: LocalModel): Promise<void> {
   if (!/^[0-9a-f]{40}$/.test(m.revision || "")) { downloads.set(m.id, { active: false, done: 0, total: 0, error: `${m.label} has no pinned revision in the catalog` }); return; }
-  if (!m.files) return downloadFile(hfUrl(m, m.file || ""), modelPath(m), m.id, m.sha256?.[m.file || ""] || "");
+  if (!m.files) return downloadFile(hfUrl(m, m.file || ""), modelPath(m), m.id, m.sha256[m.file || ""] || "");
   const st: DownloadState = { active: true, done: 0, total: m.sizeMB * 1e6, error: "" };
   downloads.set(m.id, st);
   try {
@@ -186,7 +186,7 @@ export async function downloadModel(m: LocalModel): Promise<void> {
       const sub = `${m.id}/${f}`;
       const before = st.done;
       const tick = setInterval(() => { const d = downloads.get(sub); if (d) st.done = before + d.done; }, 500);
-      await downloadFile(hfUrl(m, f), dest, sub, m.sha256?.[f] || "");
+      await downloadFile(hfUrl(m, f), dest, sub, m.sha256[f] || "");
       clearInterval(tick);
       const d = downloads.get(sub);
       if (d?.error) throw new Error(d.error);
@@ -220,20 +220,11 @@ export function stopSidecar(kind: ModelKind): void {
 }
 export const stopSidecars = () => { stopSidecar("s1"); stopSidecar("llm"); };
 let gpuIndex: number | null = null;
-function discreteGpu(bin: string, m: LocalModel): number {
+function discreteGpu(bin: string, args: string[], timeout: number, device: RegExp): number {
   if (gpuIndex !== null) return gpuIndex;
-  const r = spawnSync(bin, ["info", modelPath(m), "--device", "auto"], { encoding: "utf8", timeout: 120000, windowsHide: true });
+  const r = spawnSync(bin, args, { encoding: "utf8", timeout, windowsHide: true });
   const out = String(r.stdout || "") + String(r.stderr || "");
-  const devs = [...out.matchAll(/ggml_vulkan: (\d+) = ([^|\n]+)/g)].map((x) => ({ i: Number(x[1]), name: x[2].trim() }));
-  const discrete = devs.find((d) => /nvidia|geforce|radeon|amd|\barc\b/i.test(d.name) && !/intel\(r\) (uhd|iris)/i.test(d.name));
-  gpuIndex = discrete ? discrete.i : -1;
-  return gpuIndex;
-}
-function discreteGpuLlama(bin: string): number {
-  if (gpuIndex !== null) return gpuIndex;
-  const r = spawnSync(bin, ["--list-devices"], { encoding: "utf8", timeout: 60000, windowsHide: true });
-  const out = String(r.stdout || "") + String(r.stderr || "");
-  const devs = [...out.matchAll(/Vulkan(\d+): ([^(\n]+)/g)].map((x) => ({ i: Number(x[1]), name: x[2].trim() }));
+  const devs = [...out.matchAll(device)].map((x) => ({ i: Number(x[1]), name: x[2].trim() }));
   const discrete = devs.find((d) => /nvidia|geforce|radeon|amd|\barc\b/i.test(d.name) && !/intel\(r\) (uhd|iris)/i.test(d.name));
   gpuIndex = discrete ? discrete.i : -1;
   return gpuIndex;
@@ -242,11 +233,11 @@ function sidecarArgs(m: LocalModel, bin: string, port: number): string[] {
   const rt: Runtime = RUNTIMES[m.runtime];
   if (rt.kind === "python") return [join(import.meta.dirname, rt.script), "--model", modelPath(m), "--port", String(port), "--device", process.env.LLM_DEVICE || "auto"];
   if (m.runtime === "laya") {
-    const dev = process.env.S1_DEVICE || (discreteGpu(bin, m) >= 0 ? `vulkan:${gpuIndex}` : "auto");
+    const dev = process.env.S1_DEVICE || (discreteGpu(bin, ["info", modelPath(m), "--device", "auto"], 120000, /ggml_vulkan: (\d+) = ([^|\n]+)/g) >= 0 ? `vulkan:${gpuIndex}` : "auto");
     return ["serve", modelPath(m), "--port", String(port), "--device", dev];
   }
   const args = ["-m", modelPath(m), "--host", "127.0.0.1", "--port", String(port), "-c", String(m.contextTokens || 8192), "-ngl", "99"];
-  const dev = process.env.LLM_DEVICE || (discreteGpuLlama(bin) >= 0 ? `Vulkan${gpuIndex}` : "");
+  const dev = process.env.LLM_DEVICE || (discreteGpu(bin, ["--list-devices"], 60000, /Vulkan(\d+): ([^(\n]+)/g) >= 0 ? `Vulkan${gpuIndex}` : "");
   if (dev === "cpu") args.push("-ngl", "0");
   else if (dev) args.push("--device", dev);
   return args;

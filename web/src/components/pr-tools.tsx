@@ -3,6 +3,7 @@ import { Loader2, Wrench } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { MarkdownView } from "@/components/markdown";
+import { post } from "@/lib/api";
 
 type Tool = { id: string; label: string; input: string | null; apply: string | null };
 type Result = { tool: string; markdown: string; at: string; message?: string };
@@ -39,13 +40,7 @@ export function PrTools({ org, prUrl }: { org: string; prUrl: string }) {
     setBusy(action);
     setNote("");
     try {
-      const res = await fetch(endpoint, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ prUrl, tool: id, action, question }),
-      });
-      const d = await res.json().catch(() => ({ error: `${res.status}` }));
-      if (!res.ok || d.error) throw new Error(d.error || `${res.status}`);
+      const d = await post(endpoint, { prUrl, tool: id, action, question });
       setResults((prev) => ({ ...prev, [id]: d }));
       if (d.message) setNote(d.message);
     } catch (e) {

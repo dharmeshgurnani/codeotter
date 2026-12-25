@@ -8,7 +8,7 @@ import { downloadModel, downloadState, localStatus } from "../local-models.net.t
 import type { LocalModel } from "../local-models.net.ts";
 import { PB_URL, store } from "../store.net.ts";
 import { applyGithubToken, ghAsync, repoLabel, repos, repositoryChoices } from "../git.ts";
-import { llmConfig, s1Config } from "../models.ts";
+import { llmConfig } from "../models.ts";
 import { AZURE_ORG_RE, entraTenant, FORGE_CONNECTIONS, LOGIN_PROVIDERS, oauthProvider, SETTINGS_PAGES } from "../settings-pages.ts";
 import { audit, settingsChanges } from "../audit.ts";
 import { guardedFetch } from "../outbound.net.ts";
@@ -21,18 +21,15 @@ onboarding.use(gate("admin"));
 async function status(c: Context<Env>) {
   const rs = await repos();
   const savedComplete = (await store.getSetting("onboardingComplete")) === true;
-  const s1 = await s1Config();
   const llm = await llmConfig();
   const o = PB_URL ? await store.getOAuth() : null;
   return c.json({
     completed: savedComplete && rs.length > 0,
     appUrl: APP_URL,
-    hasPb: !!PB_URL,
     primaryProvider: (await store.getSetting("primaryProvider")) || FORGE_IDS.find(forgeActive) || "github",
     forges: Object.fromEntries(Object.entries(FORGES).map(([id, f]) => [id, { url: f.url, configured: !!f.url && !!f.token }])),
     oauth: o ? { enabled: o.enabled, providers: o.providers.map((p) => ({ name: p.name, clientId: p.clientId || "" })) } : null,
     repos: rs,
-    s1: { provider: s1.provider, model: s1.model, baseUrl: s1.baseUrl, hasKey: !!s1.apiKey },
     llm: { provider: llm.provider, model: llm.model, baseUrl: llm.baseUrl, hasKey: !!llm.apiKey },
     llmProviders: Object.entries(PROVIDERS).filter(([, p]) => !p.local).map(([id, p]) => ({ id, label: p.label })),
     localModels: {
@@ -55,7 +52,7 @@ onboarding.post("/test-provider", async (c) => {
   if (provider === "github") {
     try {
       if (body.token) {
-        const r = await guardedFetch("github:token", "GitHub", "https://api.github.com/user", { headers: { authorization: `token ${body.token}`, "user-agent": "CodeOtter" }, redirect: "error", signal: AbortSignal.timeout(10000) });
+        const r = await guardedFetch("github:token", "GitHub", "https://api.github.com/user", { headers: { authorization: `token ${body.token}`, "user-agent": "CodeOtter" }, signal: AbortSignal.timeout(10000) });
         if (!r.ok) throw new Error(`GitHub token verification failed (${r.status})`);
         const user: unknown = await r.json();
         return c.json({ ok: true, message: `Connected as @${isRecord(user) ? user.login : undefined}` });

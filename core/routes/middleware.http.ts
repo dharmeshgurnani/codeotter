@@ -7,7 +7,7 @@ import { gate as decide } from "../access.ts";
 import { actorOf, withActor } from "../audit.ts";
 import type { Access, GateResult } from "../access.ts";
 
-export type Viewer = Extract<GateResult, { ok: true }>;
+type Viewer = Extract<GateResult, { ok: true }>;
 export type Env = { Variables: { viewer: Viewer } };
 
 export const session = (c: Context) => getCookie(c, "pr_auth");
@@ -27,6 +27,8 @@ export const sameSite = createMiddleware(async (c, next) => {
   if (c.req.header("sec-fetch-site") === "cross-site") return c.json({ error: "Cross-site request refused" }, 403);
   await next();
 });
+
+export const tooLarge = (c: Context) => c.json({ error: "Request body too large" }, 413);
 
 export const own = <T extends object>(table: T, key: string): T[keyof T] | false => Object.hasOwn(table, key) && table[key as keyof T];
 

@@ -7,7 +7,7 @@ import { clearDownload, downloadModel, downloadState, ensureRuntime, findPython,
 import { PB_URL, store } from "./store.net.ts";
 import { applyGithubToken, appPostingActive, cleanRepo, forgeApi, forgeId, forgeOf, ghAsync, ghHasLogin, isForgeRepo, nativeRepo, repoLabel, repos, repositoryChoices } from "./git.ts";
 import { askModel, askSystemOne, llmConfig, s1Config } from "./models.ts";
-import { clearGuideCache, getRepoAccepted, getRepoLearnings, guideFiles, normalizeLearningList, PROMOTE_AFTER, repoConfigFile, REVIEW_DEFAULTS, reviewConfig, RULE_MIN_FIX_RATE, RULE_MIN_SAMPLES, storedReview } from "./context.ts";
+import { clearRepoConfigCache, getRepoAccepted, getRepoLearnings, guideFiles, normalizeLearningList, PROMOTE_AFTER, repoConfigFile, REVIEW_DEFAULTS, reviewConfig, RULE_MIN_FIX_RATE, RULE_MIN_SAMPLES, storedReview } from "./context.ts";
 import { repoRules, ruleAction } from "./learned.ts";
 import type { RuleAction, RuleRow } from "./learned.ts";
 import { TRIAGE_STOP, triageConfig } from "./review.ts";
@@ -18,7 +18,7 @@ import { auditPage, auditRepos } from "./audit.ts";
 import type { Access, Role, SessionUser } from "./access.ts";
 import { RELATED_MAX, relatedChoices, validateRelated } from "./related.ts";
 import type { Cell, CellObject, Tone } from "./views.ts";
-import type { OAuthProviderConfig, SsoSetting } from "./store.net.ts";
+import type { ModelSetting, OAuthProviderConfig, RepoSetting, SsoSetting } from "./store.net.ts";
 import type { ProviderDef } from "./providers.ts";
 import type { LocalModel } from "./local-models.net.ts";
 import type { ReviewSettings } from "./context.ts";
@@ -32,7 +32,7 @@ import { analyzerAsset, analyzerBin, ANALYZER_IDS, ANALYZERS, canInstall, instal
 import { guardedFetch } from "./outbound.net.ts";
 
 export type Option = { value: string | number; label: string; icon?: string };
-export type FieldType = "text" | "password" | "select" | "multiselect" | "combo" | "picker" | "number" | "range" | "checkbox" | "readonly" | "list" | "table" | "textarea" | "rows";
+type FieldType = "text" | "password" | "select" | "multiselect" | "picker" | "number" | "range" | "checkbox" | "readonly" | "list" | "table" | "textarea" | "rows";
 export type Field = {
   key: string;
   label: string;
@@ -59,7 +59,7 @@ export type RowSettings = { title?: string; description?: string; help?: string;
 export type Row = { id: string; label: string; cells: Record<string, Cell>; actions?: Action[]; settings?: RowSettings; toggle?: boolean; toggleDisabled?: boolean; state?: string };
 export type Section = { id: string; title: string; description?: string; fields: Field[]; actions?: Action[]; poll?: number };
 export type PageData = { sections: Section[]; values: Record<string, Record<string, unknown>> };
-export type SettingsGroup = "workspace" | "admin" | "repo";
+type SettingsGroup = "workspace" | "admin" | "repo";
 export type PageScope = { org?: string; repo?: string };
 export type Body = Record<string, unknown>;
 export type CookieWriter = { setCookie(name: string, value: string, maxAgeSeconds: number): void };
@@ -74,9 +74,9 @@ export interface SettingsPage {
   test?(): Promise<{ ok: boolean; reply: string; ms?: number }>;
   actions?: Record<string, PageAction>;
 }
-export type LoginProvider = { label: string; pb: string };
-export interface OAuthFlow { provider: string; state?: string; codeVerifier?: string; back: string; expires: number }
-export interface ForgeConnection { save(body: Body): Promise<void>; test(): Promise<{ ok: boolean; reply: string }> }
+type LoginProvider = { label: string; pb: string };
+interface OAuthFlow { provider: string; state?: string; codeVerifier?: string; back: string; expires: number }
+export interface ForgeConnection { save(body: Body): Promise<void> }
 const isObj = (x: unknown): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x);
 const rec = (x: unknown): Record<string, unknown> => (isObj(x) ? x : {});
 const arr = (x: unknown): unknown[] => (Array.isArray(x) ? x : []);
@@ -151,8 +151,8 @@ const oidcUrl = (value: string, what: string): URL => {
   if (u.username || u.password || u.hash || !(u.protocol === "https:" || (u.protocol === "http:" && local))) throw new Error(`${what} must be an https URL without credentials`);
   return u;
 };
-export type OidcEndpoints = { issuer: string; authURL: string; tokenURL: string; userInfoURL: string; jwksURL: string };
-export async function discoverOidc(input: unknown): Promise<OidcEndpoints> {
+type OidcEndpoints = { issuer: string; authURL: string; tokenURL: string; userInfoURL: string; jwksURL: string };
+async function discoverOidc(input: unknown): Promise<OidcEndpoints> {
   const issuer = String(input || "").trim().replace(/\/\.well-known\/openid-configuration$/, "").replace(/\/+$/, "");
   if (!issuer) throw new Error("Set the SSO issuer URL");
   if (oidcUrl(issuer, "Issuer URL").search) throw new Error("Issuer URL must not have a query");
@@ -165,7 +165,7 @@ export async function discoverOidc(input: unknown): Promise<OidcEndpoints> {
   const ep = (k: string) => { const v = d[k]; if (typeof v !== "string" || !v) throw new Error(`The discovery document has no ${k}`); return oidcUrl(v, k).href; };
   return { issuer: d.issuer, authURL: ep("authorization_endpoint"), tokenURL: ep("token_endpoint"), userInfoURL: ep("userinfo_endpoint"), jwksURL: ep("jwks_uri") };
 }
-export function parseDomains(v: unknown): string[] {
+function parseDomains(v: unknown): string[] {
   const list = [...new Set((Array.isArray(v) ? v : String(v ?? "").split(/[\s,]+/)).map((x) => String(x).trim().toLowerCase().replace(/^@/, "")).filter(Boolean))];
   for (const d of list) if (!isEmailDomain(d)) throw new Error(`Not an email domain: ${d}`);
   return list;
@@ -192,7 +192,7 @@ export const FORGE_CONNECTIONS: Record<string, ForgeConnection> = Object.fromEnt
         }
         await store.setSetting(id, next);
         setForgeConfig(id, next);
-        clearGuideCache();
+        clearRepoConfigCache();
         return;
       }
       const nextUrl = forgeOrigin(v.url);
@@ -206,10 +206,7 @@ export const FORGE_CONNECTIONS: Record<string, ForgeConnection> = Object.fromEnt
       await store.setSetting(id, { url: nextUrl, token });
       await store.setSetting(`${id}Origin`, nextUrl);
       setForgeConfig(id, { url: nextUrl, token });
-      clearGuideCache();
-    },
-    async test() {
-      return { ok: true, reply: await FORGE_API[id].test() };
+      clearRepoConfigCache();
     },
   }]));
 async function githubManifest(body: Body, http: CookieWriter): Promise<ActionResult> {
@@ -248,6 +245,7 @@ async function githubManifest(body: Body, http: CookieWriter): Promise<ActionRes
 const PROVIDER_COLUMNS: { key: string; label: string }[] = [{ key: "provider", label: "Provider" }, { key: "server", label: "Server" }, { key: "status", label: "Status" }];
 const PROVIDER_ICONS: Record<string, string> = { github: "https://github.com/github.png?size=64", forgejo: "https://forgejo.org/favicon.svg", gitea: "https://github.com/go-gitea.png?size=64", bitbucket: "/providers/bitbucket.svg", bitbucketdc: "/providers/bitbucket.svg", gitlab: "/providers/gitlab.svg", azure: "/providers/azure-devops.svg", microsoft: "/providers/microsoft.svg", jira: "https://github.com/atlassian.png?size=64", linear: "https://github.com/linear.png?size=64" };
 const providerUrl = (id: string) => (id === "github" ? "https://github.com" : FORGES[id].url);
+const CLEAR_FIELD: Field = { key: "clear", label: "Saved connection", type: "checkbox", text: "Remove it" };
 const connection = (ok: boolean): CellObject => (ok ? { text: "Connected", tone: "ok" } : { text: "Not connected", tone: "muted" });
 function providerRow(id: string, status: CellObject, extra: Pick<Row, "actions" | "settings" | "toggle" | "toggleDisabled">, as: { label?: string; url?: string; icon?: string } = {}): Row {
   const label = as.label || (id === "github" ? "GitHub" : FORGES[id].label);
@@ -282,6 +280,19 @@ function ssoRow(id: string, current: Partial<OAuthProviderConfig>, on: boolean, 
       values: { issuer: sso.issuer || "", displayName: current.displayName || "", clientId: current.clientId || "", clientSecret: "", domains: (sso.domains || []).join(", "), autoAdmit: !!sso.autoAdmit, require: !!sso.require, callback: `${APP_URL}/auth/callback` },
     },
   }, { label: on && current.displayName ? `${current.displayName} (SSO)` : "OpenID Connect (SSO)", url: sso.issuer || "", icon: "sso" });
+}
+function listKind(engine: "llm" | "s1", c: { provider: string; baseUrl: string; apiKey: string }): string {
+  if (engine === "s1") return c.provider === "jev" && c.apiKey ? "s1-typesafe" : S1_PROVIDERS[c.provider]?.listPrefix ? "s1-openrouter" : "";
+  const p = PROVIDERS[c.provider] || PROVIDERS.custom;
+  return c.baseUrl && (c.apiKey || p.noKey || c.provider === "openrouter" || /localhost|127\.0\.0\.1/.test(c.baseUrl)) ? (p.api === "anthropic" ? "anthropic" : "openai") : "";
+}
+async function saveEngine(engine: "llm" | "s1", v: Body, localId: string | undefined, extra: ModelSetting = {}): Promise<void> {
+  const provider = String(v.provider);
+  const prev = (await store.getSetting(engine)) || {};
+  const apiKey = String(v.apiKey || (prev.provider === v.provider && (v.baseUrl || "") === (prev.baseUrl || "") ? prev.apiKey : "") || "");
+  await store.setSetting(engine, localId || provider === "none" ? { provider } : { provider, model: String(v.model || ""), baseUrl: String(v.baseUrl || ""), apiKey, ...extra });
+  if (localId && sidecars[engine].id && sidecars[engine].id !== localId) stopSidecar(engine);
+  clearModelCache();
 }
 export const SETTINGS_PAGES: Record<string, SettingsPage> = {
   repos: {
@@ -330,18 +341,18 @@ export const SETTINGS_PAGES: Record<string, SettingsPage> = {
       if (org) for (const r of listed.map((it) => clean(it.id))) if (!r.startsWith(`${org}/`)) throw new Error(`${r} is not under ${org}`);
       const others = org ? (await repos()).filter((r) => !r.startsWith(`${org}/`)) : [];
       const next = [...others, ...mine];
-      if (add && !arr(v.list).map(clean).includes(add)) {
+      if (add && !listed.some((it) => clean(it.id) === add)) {
         try {
           if (isForgeRepo(add)) await forgeOf(add).repoExists(add);
           else await ghAsync("repo", "view", add, "--json", "nameWithOwner");
-        } catch {
-          throw new Error(`Cannot access ${nativeRepo(add)}: check the name and ${isForgeRepo(add) ? FORGES[forgeId(add)].label : "GitHub"} credentials`);
+        } catch (e) {
+          throw new Error(`Cannot access ${nativeRepo(add)}: check the name and ${isForgeRepo(add) ? FORGES[forgeId(add)].label : "GitHub"} credentials (${e instanceof Error ? e.message : String(e)})`);
         }
       }
       const before = await repos();
       await store.setSetting("repos", next);
       await auditRepos(before, next);
-      reposChanged(before, next).catch((e) => console.warn(`[repos] ${e.message}`));
+      reposChanged(before, next);
       for (const r of before.filter((x) => !next.includes(x))) if (await store.getSetting(`learned:${r}`)) await store.setSetting(`learned:${r}`, { signals: [], rules: {} });
       const [guides, repoSettings] = await Promise.all([
         store.getSetting("guides").then((x) => ({ ...(x || {}) })),
@@ -480,38 +491,34 @@ export const SETTINGS_PAGES: Record<string, SettingsPage> = {
     },
     async save(body, { org = "", repo = "" } = {}) {
       await onboardedRepo(repo, org);
-      if (body.queue) {
-        const next = queueSetting(rec(body.queue));
-        const rs0 = await store.getSetting("repoSettings");
-        const { queue: _old, ...rest } = rs0?.[repo] || {};
-        await store.setSetting("repoSettings", { ...(rs0 || {}), [repo]: { ...rest, ...(Object.keys(next).length ? { queue: next } : {}) } });
+      const queue = body.queue ? queueSetting(rec(body.queue)) : null;
+      const sandbox = body.sandbox ? normalizeSandbox(rec(body.sandbox)) : null;
+      if (sandbox?.enabled) {
+        const docker = await dockerStatus();
+        if (!docker.ok) throw new Error(`Docker not reachable: ${docker.error}`);
+        const missing = sandboxReady(sandbox);
+        if (missing) throw new Error(missing);
       }
-      if (body.sandbox) {
-        const next = normalizeSandbox(rec(body.sandbox));
-        if (next.enabled) {
-          const docker = await dockerStatus();
-          if (!docker.ok) throw new Error(`Docker not reachable: ${docker.error}`);
-          const missing = sandboxReady(next);
-          if (missing) throw new Error(missing);
-        }
-        const rs0 = await store.getSetting("repoSettings");
-        await store.setSetting("repoSettings", { ...(rs0 || {}), [repo]: { ...(rs0?.[repo] || {}), sandbox: next } });
-      }
-      if (!body.repo) return;
+      if (!queue && !sandbox && !body.repo) return;
       const v = rec(body.repo);
       if ("related" in v) v.related = validateRelated(repo, v.related, await repos());
-      const [guides0, rs0, current] = await Promise.all([store.getSetting("guides"), store.getSetting("repoSettings"), reviewConfig(repo)]);
       const pruned = (now: unknown, loaded: unknown, sent: unknown) => {
         const keep = new Set(normalizeLearningList(sent));
         const gone = normalizeLearningList(loaded).filter((x) => !keep.has(x));
         return normalizeLearningList(now).filter((x) => !gone.includes(x));
       };
-      const prev = rs0?.[repo] || {};
       const reviewKeys = Object.keys(REVIEW_DEFAULTS).filter((k) => k in v);
-      const next = { ...prev, ...(reviewKeys.length ? { review: storedReview(current, Object.fromEntries(reviewKeys.map((k) => [k, v[k]]))) } : {}) };
-      const g = { ...(guides0?.[repo] || {}), ...("useGuides" in v ? { use: !!v.useGuides } : {}) };
-      if ("accepted" in v) next.accepted = pruned(await getRepoAccepted(repo), v.loadedAccepted, v.accepted);
-      await Promise.all([store.setSetting("guides", { ...(guides0 || {}), [repo]: g }), store.setSetting("repoSettings", { ...(rs0 || {}), [repo]: next })]);
+      const review = reviewKeys.length ? storedReview(await reviewConfig(repo), Object.fromEntries(reviewKeys.map((k) => [k, v[k]]))) : null;
+      await store.updateSetting("repoSettings", (all) => {
+        const next: RepoSetting = { ...all?.[repo] };
+        if (queue) delete next.queue;
+        if (queue && Object.keys(queue).length) next.queue = queue;
+        if (sandbox) next.sandbox = sandbox;
+        if (review) next.review = review;
+        if ("accepted" in v) next.accepted = pruned(next.accepted, v.loadedAccepted, v.accepted);
+        return { ...(all || {}), [repo]: next };
+      });
+      if (body.repo) await store.updateSetting("guides", (all) => ({ ...(all || {}), [repo]: { ...(all?.[repo] || {}), ...("useGuides" in v ? { use: !!v.useGuides } : {}) } }));
     },
     actions: Object.fromEntries((["accept", "remove", "lock", "switch"] as const).map((id): [string, PageAction] => [id, async (body, _http, { org = "", repo = "" } = {}) => {
       await onboardedRepo(repo, org);
@@ -527,11 +534,8 @@ export const SETTINGS_PAGES: Record<string, SettingsPage> = {
       const s1 = await s1Config();
       const p = PROVIDERS[c.provider] || PROVIDERS.custom;
       const localIds = Object.keys(LOCAL);
-      const llmCanList = !c.local && c.baseUrl && (c.apiKey || p.noKey || c.provider === "openrouter" || /localhost|127\.0\.0\.1/.test(c.baseUrl));
-      const [llmLive, s1Live] = await Promise.all([
-        llmCanList ? listModels(p.api === "anthropic" ? "anthropic" : "openai", c) : [],
-        s1.provider === "jev" && s1.apiKey ? listModels("s1-typesafe", s1) : S1_PROVIDERS[s1.provider]?.listPrefix ? listModels("s1-openrouter", s1) : [],
-      ]);
+      const llmKind = c.local ? "" : listKind("llm", c), s1Kind = listKind("s1", s1);
+      const [llmLive, s1Live] = await Promise.all([llmKind ? listModels(llmKind, c) : [], s1Kind ? listModels(s1Kind, s1) : []]);
       const llmFields: Field[] = [
             { key: "provider", label: "Provider", type: "select", options: Object.entries(PROVIDERS).map(([value, x]) => ({ value, label: x.label, icon: providerIcon(value) })) },
             { key: "model", label: "Model", type: "select", hint: llmLive.length ? `${llmLive.length} models listed by ${p.label}.` : c.provider === "custom" ? "Type the model id your endpoint serves." : "Paste a key to list the provider's models.", optionsFrom: { action: "listmodels", on: ["provider", "apiKey", "baseUrl"] }, optionsBy: { field: "provider", map: { ...Object.fromEntries(Object.entries(PROVIDERS).map(([k, x]) => [k, x.models.map((value) => ({ value, label: value, icon: modelIcon(value, k) }))])), ...(llmLive.length ? { [c.provider]: llmLive } : {}) } } },
@@ -605,22 +609,14 @@ export const SETTINGS_PAGES: Record<string, SettingsPage> = {
         const v = rec(body.llm);
         const provider = String(v.provider), spec = PROVIDERS[provider];
         if (!spec) throw new Error(`Unknown provider ${v.provider}`);
-        const prev = (await store.getSetting("llm")) || {};
-        const apiKey = String(v.apiKey || (prev.provider === v.provider && (v.baseUrl || "") === (prev.baseUrl || "") ? prev.apiKey : "") || "");
-        await store.setSetting("llm", spec.local ? { provider } : { provider, model: String(v.model || ""), baseUrl: String(v.baseUrl || ""), apiKey });
-        if (spec.local && sidecars.llm.id && sidecars.llm.id !== spec.local.id) stopSidecar("llm");
-        clearModelCache();
+        await saveEngine("llm", v, spec.local?.id);
       }
       if (body.s1) {
         const v = rec(body.s1);
         const provider = String(v.provider);
         if (provider !== "none" && !S1_PROVIDERS[provider]) throw new Error(`Unknown System One provider ${v.provider}`);
         if (provider === "custom" && !/^https?:\/\//.test(String(v.baseUrl || ""))) throw new Error("Custom endpoint needs a base URL");
-        const prev = (await store.getSetting("s1")) || {};
-        const apiKey = String(v.apiKey || (prev.provider === v.provider && (v.baseUrl || "") === (prev.baseUrl || "") ? prev.apiKey : "") || "");
-        await store.setSetting("s1", provider === "none" ? { provider: "none" } : S1_PROVIDERS[provider].local ? { provider } : { provider, model: String(v.model || ""), baseUrl: String(v.baseUrl || ""), apiKey, ...(Number(v.contextChars) > 0 ? { contextChars: Math.round(Number(v.contextChars)) } : {}) });
-        if (S1_PROVIDERS[provider]?.local && sidecars.s1.id && sidecars.s1.id !== provider) stopSidecar("s1");
-        clearModelCache();
+        await saveEngine("s1", v, S1_PROVIDERS[provider]?.local ? provider : undefined, Number(v.contextChars) > 0 ? { contextChars: Math.round(Number(v.contextChars)) } : {});
       }
     },
     actions: {
@@ -629,15 +625,11 @@ export const SETTINGS_PAGES: Record<string, SettingsPage> = {
         const provider = String(body.provider || "");
         const typed = String(body.apiKey || "");
         const prev = (await store.getSetting(engine)) || {};
-        const llm = engine === "llm" ? PROVIDERS[provider] : undefined;
-        const s1 = engine === "s1" ? S1_PROVIDERS[provider] : undefined;
-        const spec = llm || s1;
+        const spec = engine === "s1" ? S1_PROVIDERS[provider] : PROVIDERS[provider];
         if (!spec || spec.local) return { options: [] };
         const baseUrl = String(body.baseUrl || spec.baseUrl || "");
         const apiKey = typed || (prev.provider === provider && baseUrl === String(prev.baseUrl || "") ? String(prev.apiKey || "") : "");
-        const kind = llm
-          ? baseUrl && (apiKey || llm.noKey || provider === "openrouter" || /localhost|127\.0\.0\.1/.test(baseUrl)) ? (llm.api === "anthropic" ? "anthropic" : "openai") : ""
-          : provider === "jev" && apiKey ? "s1-typesafe" : s1?.listPrefix ? "s1-openrouter" : "";
+        const kind = listKind(engine, { provider, baseUrl, apiKey });
         if (!kind || !/^https?:\/\//.test(baseUrl)) return { options: [] };
         const options = await listModels(kind, { provider, baseUrl, apiKey });
         if (!options.length && typed) throw new Error(`${spec.label} listed no models. Check the key and base URL.`);
@@ -712,7 +704,7 @@ export const SETTINGS_PAGES: Record<string, SettingsPage> = {
       };
     },
     actions: {
-      ...Object.fromEntries(Object.entries(FORGE_CONNECTIONS).map(([id, connection]): [string, PageAction] => [`test${id}`, async () => ({ message: (await connection.test()).reply })])),
+      ...Object.fromEntries(FORGE_IDS.map((id): [string, PageAction] => [`test${id}`, async () => ({ message: await FORGE_API[id].test() })])),
       async testgithub() {
         const login = (await ghAsync("api", "user", "--jq", ".login")).trim();
         return { message: `Connected to GitHub as ${login}` };
@@ -732,9 +724,7 @@ export const SETTINGS_PAGES: Record<string, SettingsPage> = {
         await SETTINGS_PAGES.oauth.save({ [`${id}oauth`]: { enabled: true, clientId: app.client_id, clientSecret: app.client_secret } });
         return { message: `${f.label} OAuth app created. Sign-in with ${f.label} is on.` };
       }])),
-      async connect(body, http) {
-        return githubManifest(body, http);
-      },
+      connect: githubManifest,
     },
     async save(body) {
       const edited = editedRow(body.providers, (r) => r.id === "github" || !!FORGES[String(r.id)]);
@@ -766,14 +756,7 @@ export const SETTINGS_PAGES: Record<string, SettingsPage> = {
       const githubReady = !!github.projects?.length;
       const jiraReady = !!(jira.url && jira.token);
       const rows: Row[] = [
-        {
-          id: "jira",
-          label: "Jira",
-          cells: {
-            provider: { text: "Jira", icon: PROVIDER_ICONS.jira },
-            server: jira.url ? { text: jira.url.replace(/^https?:\/\//, ""), mono: true } : { text: "Not set", tone: "muted" },
-            status: connection(jiraReady),
-          },
+        providerRow("jira", connection(jiraReady), {
           actions: [{ id: "testjira", label: "Test", ...(jiraReady ? {} : { disabled: true }) }],
           settings: {
             title: "Jira connection",
@@ -782,49 +765,35 @@ export const SETTINGS_PAGES: Record<string, SettingsPage> = {
               { key: "email", label: "Account email", type: "text", placeholder: "you@example.com", hint: "Jira Cloud, with an API token. Leave empty for a Data Center personal access token." },
               { key: "token", label: "API token", type: "password", placeholder: mask(jira.token), hint: jira.token ? "Leave blank to keep the stored token." : "" },
               { key: "projects", label: "Project keys", type: "text", placeholder: "ABC, OPS" },
-              ...(jiraReady ? ([{ key: "clear", label: "Saved connection", type: "checkbox", text: "Remove it" }] satisfies Field[]) : []),
+              ...(jiraReady ? [CLEAR_FIELD] : []),
             ],
             values: { url: jira.url || "", email: jira.email || "", token: "", projects: (jira.projects || []).join(", "), ...(jiraReady ? { clear: false } : {}) },
           },
-        },
-        {
-          id: "linear",
-          label: "Linear",
-          cells: {
-            provider: { text: "Linear", icon: PROVIDER_ICONS.linear },
-            server: { text: new URL(LINEAR_API).host, mono: true },
-            status: connection(!!linear.apiKey),
-          },
+        }, { label: "Jira", url: jira.url || "" }),
+        providerRow("linear", connection(!!linear.apiKey), {
           actions: [{ id: "testlinear", label: "Test", ...(linear.apiKey ? {} : { disabled: true }) }],
           settings: {
             title: "Linear connection",
             fields: [
               { key: "apiKey", label: "API key", type: "password", placeholder: mask(linear.apiKey), hint: linear.apiKey ? "Leave blank to keep the stored key." : "", link: { label: "Get a key", url: "https://linear.app/settings/account/security" } },
               { key: "teams", label: "Team keys", type: "text", placeholder: "ENG, OPS", hint: "linear.app issue links count without one." },
-              ...(linear.apiKey ? ([{ key: "clear", label: "Saved connection", type: "checkbox", text: "Remove it" }] satisfies Field[]) : []),
+              ...(linear.apiKey ? [CLEAR_FIELD] : []),
             ],
             values: { apiKey: "", teams: (linear.teams || []).join(", "), ...(linear.apiKey ? { clear: false } : {}) },
           },
-        },
-        {
-          id: "github",
-          label: "GitHub Projects",
-          cells: {
-            provider: { text: "GitHub Projects", icon: PROVIDER_ICONS.github },
-            server: { text: new URL(GITHUB_GRAPHQL).host, mono: true },
-            status: connection(githubReady),
-          },
+        }, { label: "Linear", url: new URL(LINEAR_API).origin }),
+        providerRow("github", connection(githubReady), {
           actions: [{ id: "testgithub", label: "Test", ...(githubReady ? {} : { disabled: true }) }],
           settings: {
             title: "GitHub Projects connection",
             fields: [
               { key: "projects", label: "Projects", type: "text", placeholder: "acme/4, octocat/12", hint: "owner/number" },
               { key: "token", label: "Token", type: "password", placeholder: mask(github.token), hint: github.token ? "Leave blank to keep the stored token." : "Projects read. Empty uses the GitHub connection.", link: { label: "Get a token", url: "https://github.com/settings/personal-access-tokens/new" } },
-              ...(githubReady ? ([{ key: "clear", label: "Saved connection", type: "checkbox", text: "Remove it" }] satisfies Field[]) : []),
+              ...(githubReady ? [CLEAR_FIELD] : []),
             ],
             values: { projects: (github.projects || []).join(", "), token: "", ...(githubReady ? { clear: false } : {}) },
           },
-        },
+        }, { label: "GitHub Projects", url: new URL(GITHUB_GRAPHQL).origin }),
       ];
       return {
         sections: [{
@@ -918,11 +887,6 @@ export const SETTINGS_PAGES: Record<string, SettingsPage> = {
         values: { signin: { rows } },
       };
     },
-    actions: {
-      async connect(body, http) {
-        return githubManifest(body, http);
-      },
-    },
     async save(body) {
       const edited = editedRow(body.signin, (r) => !!LOGIN_PROVIDERS[String(r.id)]);
       if (edited) {
@@ -965,10 +929,8 @@ const INVITE_ROLES: Role[] = ["developer", "admin"];
 const INVITE_LOGIN_RE = /^[a-z0-9](?:[a-z0-9._-]{0,98}[a-z0-9])?$/;
 const INVITE_EMAIL_RE = /^[^\s@"\\]+@[^\s@"\\]+\.[^\s@"\\]+$/;
 async function signInOptions() {
-  try {
-    const m = await store.authMethods();
-    return Object.entries(LOGIN_PROVIDERS).filter(([, spec]) => m.oauth2?.enabled && m.oauth2.providers.some((p) => p.name === spec.pb)).map(([value, spec]) => ({ value, label: spec.label }));
-  } catch { return []; }
+  const m = await store.authMethods();
+  return Object.entries(LOGIN_PROVIDERS).filter(([, spec]) => m.oauth2?.enabled && m.oauth2.providers.some((p) => p.name === spec.pb)).map(([value, spec]) => ({ value, label: spec.label }));
 }
 const assignableRepos = async (list: unknown) => { const all = await repos(); return [...new Set((Array.isArray(list) ? list : []).map(String))].filter((r) => all.includes(r)); };
 const reposCell = (role: string, list: string[] = []): Cell => (role !== "developer" ? "All" : list.length === 0 ? { text: "None", tone: "muted" } : list.length <= 2 ? list.map(repoLabel).join(", ") : `${list.length} repositories`);
@@ -1044,8 +1006,7 @@ const accountsPage: SettingsPage & { invite(v: Body): Promise<void> } = {
     await accessQueue(async () => {
       const users = await store.users();
       const next = new Map<string, Role | "" | undefined>(users.map((u) => [u.id, u.role]));
-      const changed = (v.rows ? arr(v.rows).map(rec).filter((r) => r.edited) : arr(v.list).map((it) => (typeof it === "string" ? { id: it } : rec(it)))).filter((it) => !String(it.id).startsWith("invite:"));
-      if (v.list) for (const u of users) if (!changed.some((it) => it.id === u.id)) throw new Error("Removing accounts is not supported yet; change the role instead");
+      const changed = arr(v.rows).map(rec).filter((r) => r.edited && !String(r.id).startsWith("invite:"));
       const access = { ...((await store.getSetting("access")) || {}) };
       let accessChanged = false;
       for (const it of changed) {
@@ -1227,6 +1188,11 @@ SETTINGS_PAGES.mcp = {
   },
 };
 const deviceKind = (device: string | undefined) => (/cpu/i.test(device || "") ? "CPU" : /vulkan|cuda|metal|rocm|hip|gpu|sycl|opencl/i.test(device || "") ? "GPU" : "");
+function localModel(body: Body): LocalModel {
+  const m = LOCAL[String(body?.item)];
+  if (!m) throw new Error("Unknown model");
+  return m;
+}
 const RUNTIME_LABEL: Record<string, string> = { laya: "ggmlc", llama: "llama.cpp", codereviewer: "Python (PyTorch)" };
 SETTINGS_PAGES.models = {
   title: "Local models",
@@ -1253,7 +1219,7 @@ SETTINGS_PAGES.models = {
         id: m.id,
         label,
         cells: {
-          model: { text: label, icon: m.icon || modelIcon(m.repo || m.modelId, m.id), info: [m.license, m.notes, contextNote(m)].filter(Boolean).join(" · ") || undefined },
+          model: { text: label, icon: m.icon, info: [m.license, m.notes, contextNote(m)].filter(Boolean).join(" · ") || undefined },
           maker: m.maker || "",
           size: `${m.sizeMB} MB`,
           context: m.contextTokens ? `${m.contextTokens} tokens` : "",
@@ -1319,16 +1285,14 @@ SETTINGS_PAGES.models = {
   async save() {},
   actions: {
     async download(body) {
-      const m = LOCAL[String(body?.item)];
-      if (!m) throw new Error("Unknown model");
+      const m = localModel(body);
       const haveModel = modelReady(m);
       if (!haveModel && !downloadState(m.id)?.active) downloadModel(m);
       ensureRuntime(m.runtime).catch(() => {});
       return { message: haveModel ? `Installing the ${m.runtime} runtime…` : `Downloading ${m.label} (${m.sizeMB} MB)…` };
     },
     async use(body) {
-      const m = LOCAL[String(body?.item)];
-      if (!m) throw new Error("Unknown model");
+      const m = localModel(body);
       if (!modelReady(m)) throw new Error(`${m.label} is not downloaded`);
       if (sidecars[m.kind].id && sidecars[m.kind].id !== m.id) stopSidecar(m.kind);
       if (m.kind === "s1") await store.setSetting("s1", { provider: m.id });
@@ -1337,8 +1301,7 @@ SETTINGS_PAGES.models = {
       return { message: `${m.label} is now the ${m.kind === "s1" ? "System One" : "language"} model.` };
     },
     async delete(body) {
-      const m = LOCAL[String(body?.item)];
-      if (!m) throw new Error("Unknown model");
+      const m = localModel(body);
       if (sidecars[m.kind].id === m.id) stopSidecar(m.kind);
       rmSync(modelPath(m), { force: true, recursive: true });
       rmSync(`${modelPath(m)}.part`, { force: true });
@@ -1350,6 +1313,11 @@ SETTINGS_PAGES.models = {
   },
 };
 
+function analyzerId(body: Body) {
+  const id = body?.item;
+  if (!isAnalyzerId(id)) throw new Error("Unknown analyzer");
+  return id;
+}
 SETTINGS_PAGES.analyzers = {
   title: "Analyzers",
   group: "admin",
@@ -1397,16 +1365,14 @@ SETTINGS_PAGES.analyzers = {
   async save() {},
   actions: {
     async download(body) {
-      const id = body?.item;
-      if (!isAnalyzerId(id)) throw new Error("Unknown analyzer");
+      const id = analyzerId(body);
       if (!canInstall(id)) throw new Error(ANALYZERS[id].install.kind === "pip" ? "Python 3.10+ is needed" : `No ${ANALYZERS[id].label} build for ${process.platform}-${process.arch}`);
       installAnalyzer(id).catch(() => {});
       const asset = analyzerAsset(id);
       return { message: asset ? `Downloading ${asset.file}…` : `Installing ${ANALYZERS[id].label}…` };
     },
     async delete(body) {
-      const id = body?.item;
-      if (!isAnalyzerId(id)) throw new Error("Unknown analyzer");
+      const id = analyzerId(body);
       removeAnalyzer(id);
       return { message: `${ANALYZERS[id].label} deleted.` };
     },
@@ -1415,5 +1381,5 @@ SETTINGS_PAGES.analyzers = {
 
 export const settingsPages = async (user: { role?: Role | "" } | null | undefined) => {
   const role = await effectiveRole(user);
-  return Object.entries(SETTINGS_PAGES).filter(([, p]) => allowed(role, p.access)).map(([id, p]) => ({ id, title: p.title, group: p.group || "settings" }));
+  return Object.entries(SETTINGS_PAGES).filter(([, p]) => allowed(role, p.access)).map(([id, p]) => ({ id, title: p.title, group: p.group }));
 };

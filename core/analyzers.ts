@@ -7,7 +7,7 @@ import { delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "no
 import { parseDiff } from "./diff-parse.ts";
 import type { DiffHunk } from "./diff-parse.ts";
 import { runtimeDir } from "./providers.ts";
-import { clearDownload, downloadFile, downloadState, findPython, setDownload, sha256File, TAR } from "./local-models.net.ts";
+import { clearDownload, downloadFile, downloadState, findPython, setDownload, TAR } from "./local-models.net.ts";
 
 export const ANALYZER_IDS = ["gitleaks", "semgrep", "trivy"] as const;
 export type AnalyzerId = (typeof ANALYZER_IDS)[number];
@@ -87,7 +87,7 @@ const installedBin = (id: AnalyzerId): string => ANALYZERS[id].install.kind === 
   ? join(analyzerDir(id), "venv", process.platform === "win32" ? "Scripts" : "bin", `${ANALYZERS[id].bin}${EXE}`)
   : join(analyzerDir(id), `${ANALYZERS[id].bin}${EXE}`);
 const onPath = (name: string): string => {
-  for (const d of String(process.env.PATH || "").split(delimiter).filter(Boolean)) {
+  for (const d of (process.env.PATH || "").split(delimiter).filter(Boolean)) {
     const p = join(d, `${name}${EXE}`);
     if (existsSync(p)) return p;
   }
@@ -134,15 +134,13 @@ export async function installAnalyzer(id: AnalyzerId): Promise<void> {
   const asset = a.install.assets[platform];
   if (!asset) { setDownload(key, { active: false, done: 0, total: 0, error: `No ${a.label} build for ${platform}` }); return; }
   const archive = join(dir, asset.file);
-  await downloadFile(`${a.install.source}${asset.file}`, archive, key);
+  await downloadFile(`${a.install.source}${asset.file}`, archive, key, asset.sha256);
   const fetched = downloadState(key);
   if (!fetched || fetched.error) { rmSync(archive, { force: true }); return; }
-  const st = { ...fetched, active: true, label: "Verifying" };
+  const st = { ...fetched, active: true };
   setDownload(key, st);
   let error = "";
   try {
-    const got = await sha256File(archive);
-    if (got !== asset.sha256) throw new Error(`Checksum mismatch for ${asset.file}: expected ${asset.sha256.slice(0, 12)}…, got ${got.slice(0, 12)}…`);
     execFileSync(TAR, ["-xf", asset.file], { cwd: dir, windowsHide: true });
     if (!existsSync(installedBin(id))) for (const d of readdirSync(dir)) { const inner = join(dir, d, `${a.bin}${EXE}`); if (existsSync(inner)) renameSync(inner, installedBin(id)); }
     if (!existsSync(installedBin(id))) throw new Error(`${asset.file} did not contain ${a.bin}`);
@@ -206,19 +204,19 @@ export function changedLines(diff: string): Map<string, Changed> {
   }
   return out;
 }
-export const NEAR = 3;
-export function onChangedLines(results: AnalyzerResult[], changed: Map<string, Changed>, near = NEAR): AnalyzerResult[] {
+const NEAR = 3;
+export function onChangedLines(results: AnalyzerResult[], changed: Map<string, Changed>): AnalyzerResult[] {
   return results.filter((r) => {
     const c = changed.get(r.file);
     if (!c) return false;
     if (r.analyzer === "trivy") return c.added.some((t) => t.includes(r.rule.split(" ")[1] || "\u0000"));
-    for (let l = r.line - near; l <= (r.endLine || r.line) + near; l++) if (c.lines.has(l)) return true;
+    for (let l = r.line - NEAR; l <= (r.endLine || r.line) + NEAR; l++) if (c.lines.has(l)) return true;
     return false;
   });
 }
 
 export function redact(text: string, secrets: string[]): string {
-  let out = String(text ?? "");
+  let out = text;
   for (const s of [...secrets].filter((x) => x.length >= 4).sort((a, b) => b.length - a.length)) out = out.split(s).join("[REDACTED]");
   return out;
 }

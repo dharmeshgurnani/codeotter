@@ -1,5 +1,4 @@
 @import "tailwindcss";
-@import "tw-animate-css";
 
 @theme inline {
   --color-background: var(--background);
@@ -23,8 +22,6 @@
   --color-accent-foreground: var(--accent-foreground);
   --color-popover: var(--popover);
   --color-popover-foreground: var(--popover-foreground);
-  --color-card: var(--card);
-  --color-card-foreground: var(--card-foreground);
   --color-brand: #c2410c;
   --radius-lg: 10px;
   --radius-md: 8px;
@@ -34,8 +31,6 @@
 :root {
   --background: #ffffff;
   --foreground: #1f1f1f;
-  --card: #ffffff;
-  --card-foreground: #1f1f1f;
   --popover: #ffffff;
   --popover-foreground: #1f1f1f;
   --primary: #111111;

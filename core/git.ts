@@ -1,20 +1,20 @@
 // Repository ids, pull request URLs, the gh CLI and the GitHub App.
-import { execFileSync, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { createSign } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { defaultRepo, FORGE_API, FORGE_IDS, FORGES, OWNER_RE, REPO_RE } from "./config.ts";
 import { store } from "./store.net.ts";
+import type { GithubAppSetting } from "./store.net.ts";
 import { guarded, guardedFetch } from "./outbound.net.ts";
 import type { OutboundKey } from "./outbound.net.ts";
 import { FIX_BRANCH_RE, MERGED_MAX, ownReview } from "./forges.forge.ts";
 import type { ApiOptions, GitFetch, PullRequest, StackedOps } from "./forges.forge.ts";
 
-export interface ParsedPr { repo: string; number: number; selfHosted: boolean }
-export interface GitHubAppConfig { id?: string | number; pem?: string; owner?: string }
-interface GhRepo { full_name?: string }
+interface ParsedPr { repo: string; number: number; selfHosted: boolean }
 
+const withToken = (token: string): NodeJS.ProcessEnv => ({ ...process.env, GH_TOKEN: token, GITHUB_TOKEN: token });
 export const ghAsync = async (...rawArgs: string[] | [string[]]): Promise<string> => {
   const args: string[] = Array.isArray(rawArgs[0]) ? rawArgs[0] : (rawArgs as string[]);
   return runGh(args, await ghEnvFor(args));
@@ -23,7 +23,7 @@ export const ghAsync = async (...rawArgs: string[] | [string[]]): Promise<string
 export const ghAsApp = async (repo: string, ...rawArgs: string[] | [string[]]): Promise<string> => {
   const args: string[] = Array.isArray(rawArgs[0]) ? rawArgs[0] : (rawArgs as string[]);
   const token = await appInstallationToken(repo).catch((e: Error) => { console.warn(`[github-app] ${repo}: ${e.message}`); return ""; });
-  return runGh(args, token ? { ...process.env, GH_TOKEN: token, GITHUB_TOKEN: token } : await ghEnvFor(args));
+  return runGh(args, token ? withToken(token) : await ghEnvFor(args));
 };
 const ghOutcome = (e: unknown) => {
   const m = e instanceof Error ? e.message : String(e);
@@ -52,9 +52,9 @@ function spawnGh(args: string[], env: NodeJS.ProcessEnv): Promise<string> {
 }
 // <pr-url>
 const FORGE_PREFIX = /^(forgejo|gitea|bitbucket|bitbucketdc|azure|gitlab)~/;
-export const forgeId = (repo: string) => FORGE_PREFIX.exec(String(repo))?.[1] || "";
+export const forgeId = (repo: string) => FORGE_PREFIX.exec(repo)?.[1] || "";
 export const isForgeRepo = (repo: string) => !!forgeId(repo);
-export const nativeRepo = (repo: string) => String(repo).replace(FORGE_PREFIX, "");
+export const nativeRepo = (repo: string) => repo.replace(FORGE_PREFIX, "");
 export const forgeOf = (repo: string) => FORGE_API[forgeId(repo)];
 export const repoLabel = (repo: string) => isForgeRepo(repo) ? `${nativeRepo(repo)} · ${FORGES[forgeId(repo)].label}` : repo;
 export const forgeUrl = (repo: string) => isForgeRepo(repo) ? FORGES[forgeId(repo)].url : "https://github.com";
@@ -76,7 +76,7 @@ export function parsePrUrl(value: string): ParsedPr | null {
 }
 export const validPrUrl = (value: string) => !!parsePrUrl(value);
 export function cleanRepo(value: string, org = ""): string {
-  const s = String(value).trim().replace(/\/+$/, "");
+  const s = value.trim().replace(/\/+$/, "");
   for (const [id, f] of Object.entries(FORGES)) {
     if (f.url && s.startsWith(`${f.url}/`)) {
       const n = FORGE_API[id].parseRepo(s.slice(f.url.length + 1));
@@ -116,26 +116,11 @@ export const createPrComment = (url: string, repo: string, number: number, body:
   ? forgeOf(repo).comment(repo, number, body)
   : ghAsApp(repo, "pr", "comment", url, "--body", body);
 
-function base64url(input: string | Buffer) {
-  const buf = Buffer.isBuffer(input) ? input : Buffer.from(input);
-  return buf.toString("base64").replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
-}
-
 export function createGitHubAppJwt(appId: string | number, pem: string): string {
-  const header = base64url(JSON.stringify({ alg: "RS256", typ: "JWT" }));
+  const part = (claims: object) => Buffer.from(JSON.stringify(claims)).toString("base64url");
   const now = Math.floor(Date.now() / 1000);
-  const payload = base64url(
-    JSON.stringify({
-      iat: now - 60,
-      exp: now + 600,
-      iss: String(appId),
-    }),
-  );
-  const sign = createSign("RSA-SHA256");
-  sign.update(`${header}.${payload}`);
-  sign.end();
-  const signature = base64url(sign.sign(pem));
-  return `${header}.${payload}.${signature}`;
+  const body = `${part({ alg: "RS256", typ: "JWT" })}.${part({ iat: now - 60, exp: now + 600, iss: String(appId) })}`;
+  return `${body}.${createSign("RSA-SHA256").update(body).sign(pem, "base64url")}`;
 }
 
 const APP_TOKEN_MARGIN = 5 * 60_000;
@@ -157,15 +142,53 @@ export function forgetAppTokens(): void {
   appTokens.clear();
   appMisses.clear();
 }
-const appHeaders = (bearer: string) => ({ authorization: `Bearer ${bearer}`, accept: "application/vnd.github+json", "user-agent": "CodeOtter", "x-github-api-version": "2022-11-28" });
-export const appPostingActive = (app: GitHubAppConfig | null | undefined): boolean => !!(app?.id && app.pem);
-type AppInstallation = { id?: unknown; account?: { login?: unknown } };
+const appHeaders = (bearer: string): Record<string, string> => ({ ...(bearer ? { authorization: `Bearer ${bearer}` } : {}), accept: "application/vnd.github+json", "user-agent": "CodeOtter", "x-github-api-version": "2022-11-28" });
+/** Every row of a GitHub list, read page by page to the last one; throws when a page fails. */
+async function* githubRows(key: OutboundKey, bearer: string, path: string, timeout: number, rowsOf = (body: unknown): unknown => body): AsyncGenerator<Record<string, unknown>> {
+  for (let page = 1; ; page++) {
+    const res = await guardedFetch(key, "GitHub", `https://api.github.com/${path}${page > 1 ? `&page=${page}` : ""}`, { headers: appHeaders(bearer), signal: AbortSignal.timeout(timeout) });
+    if (!res.ok) throw new Error(`GitHub GET ${path.split("?")[0]} answered ${res.status}`);
+    const rows = rowsOf(await res.json());
+    if (!Array.isArray(rows)) return;
+    for (const row of rows as unknown[]) if (row && typeof row === "object") yield row as Record<string, unknown>;
+    if (rows.length < 100) return;
+  }
+}
+export const appPostingActive = (app: GithubAppSetting | null | undefined): boolean => !!(app?.id && app.pem);
 const installationId = (v: unknown): number | undefined => (typeof v === "number" && Number.isSafeInteger(v) && v > 0 ? v : undefined);
+async function appInstallationList(jwt: string): Promise<{ id: number; login: string }[]> {
+  const installs: { id: number; login: string }[] = [];
+  for await (const row of githubRows("github:app", jwt, "app/installations?per_page=100", 10000)) {
+    const id = installationId(row.id);
+    const login = (row.account as { login?: unknown } | null | undefined)?.login;
+    if (id) installs.push({ id, login: typeof login === "string" ? login : "" });
+  }
+  return installs;
+}
+const cachedAppToken = (id: number | undefined): string => {
+  const cached = id ? appTokens.get(id) : undefined;
+  return cached && cached.expires - APP_TOKEN_MARGIN > Date.now() ? cached.token : "";
+};
+/** The token of one installation, cached until shortly before it expires; "" when the installation is gone. */
+async function installationToken(id: number, jwt: string): Promise<string> {
+  const cached = cachedAppToken(id);
+  if (cached) return cached;
+  const res = await guardedFetch("github:app", "GitHub", `https://api.github.com/app/installations/${id}/access_tokens`, { method: "POST", headers: appHeaders(jwt), signal: AbortSignal.timeout(10000) });
+  if (res.status === 404) return "";
+  if (!res.ok) throw new Error(`installation token answered ${res.status}`);
+  const data: unknown = await res.json();
+  const field = (k: string): unknown => (data && typeof data === "object" && k in data ? (data as Record<string, unknown>)[k] : undefined);
+  const token = field("token");
+  if (typeof token !== "string" || !token) throw new Error("installation token missing from GitHub's reply");
+  const expiresAt = field("expires_at");
+  appTokens.set(id, { token, expires: (typeof expiresAt === "string" && Date.parse(expiresAt)) || Date.now() + 60 * 60_000 });
+  return token;
+}
 /** `target` is "owner/repo", "owner", or "" for a call that names no owner. */
 export async function appInstallationToken(target: string): Promise<string> {
   const isRepo = target.includes("/");
   if (isForgeRepo(target) || (isRepo ? !REPO_RE.test(target) : !!target && !OWNER_RE.test(target))) return "";
-  const app = (await store.getSetting("githubApp")) as GitHubAppConfig | null | undefined;
+  const app = await store.getSetting("githubApp");
   if (!app?.id || !app.pem) return "";
   const key = `${app.id}:${app.pem.length}:${app.pem.slice(-64)}`;
   if (key !== appTokenKey) { forgetAppTokens(); appTokenKey = key; }
@@ -174,15 +197,11 @@ export async function appInstallationToken(target: string): Promise<string> {
   if (isRepo && (appMisses.get(repoKey) || 0) > now) return "";
   const owner = target.split("/")[0].toLowerCase();
   let installation = isRepo ? repoInstallations.get(repoKey) : appInstallations.get(owner);
-  const cachedToken = (id: number | undefined) => {
-    const cached = id ? appTokens.get(id) : undefined;
-    return cached && cached.expires - APP_TOKEN_MARGIN > now ? cached.token : "";
-  };
-  const known = cachedToken(installation);
+  const known = cachedAppToken(installation);
   if (known) return known;
   const jwt = createGitHubAppJwt(app.id, app.pem);
   if (!installation && isRepo) {
-    const res = await guardedFetch("github:app", "GitHub", `https://api.github.com/repos/${target}/installation`, { headers: appHeaders(jwt), redirect: "error", signal: AbortSignal.timeout(10000) });
+    const res = await guardedFetch("github:app", "GitHub", `https://api.github.com/repos/${target}/installation`, { headers: appHeaders(jwt), signal: AbortSignal.timeout(10000) });
     if (res.status === 404) { appMisses.set(repoKey, now + APP_MISS_TTL); return ""; }
     if (!res.ok) throw new Error(`installation lookup answered ${res.status}`);
     const body: unknown = await res.json();
@@ -190,30 +209,16 @@ export async function appInstallationToken(target: string): Promise<string> {
     if (!installation) throw new Error("installation lookup returned no id");
     repoInstallations.set(repoKey, installation);
   } else if (!installation) {
-    const res = await guardedFetch("github:app", "GitHub", "https://api.github.com/app/installations?per_page=100", { headers: appHeaders(jwt), redirect: "error", signal: AbortSignal.timeout(10000) });
-    if (!res.ok) throw new Error(`installation list answered ${res.status}`);
-    const list: unknown = await res.json();
-    const installs = (Array.isArray(list) ? (list as AppInstallation[]) : []).filter((i) => installationId(i?.id));
-    for (const i of installs) if (typeof i.account?.login === "string") appInstallations.set(i.account.login.toLowerCase(), i.id as number);
-    if (!owner && installs.length === 1) appInstallations.set("", installs[0].id as number);
+    const installs = await appInstallationList(jwt);
+    for (const i of installs) if (i.login) appInstallations.set(i.login.toLowerCase(), i.id);
+    if (!owner && installs.length === 1) appInstallations.set("", installs[0].id);
     installation = appInstallations.get(owner);
     if (!installation) return "";
   }
-  const shared = cachedToken(installation);
-  if (shared) return shared;
-  const res = await guardedFetch("github:app", "GitHub", `https://api.github.com/app/installations/${installation}/access_tokens`, { method: "POST", headers: appHeaders(jwt), redirect: "error", signal: AbortSignal.timeout(10000) });
-  if (res.status === 404) {
+  const token = await installationToken(installation, jwt);
+  if (!token) {
     if (isRepo) { repoInstallations.delete(repoKey); appMisses.set(repoKey, now + APP_MISS_TTL); } else appInstallations.delete(owner);
-    return "";
   }
-  if (!res.ok) throw new Error(`installation token answered ${res.status}`);
-  const data: unknown = await res.json();
-  const field = (k: string): unknown => (data && typeof data === "object" && k in data ? (data as Record<string, unknown>)[k] : undefined);
-  const token = field("token");
-  if (typeof token !== "string" || !token) throw new Error("installation token missing from GitHub's reply");
-  const expiresAt = field("expires_at");
-  const expires = (typeof expiresAt === "string" && Date.parse(expiresAt)) || now + 60 * 60_000;
-  appTokens.set(installation, { token, expires });
   return token;
 }
 
@@ -222,17 +227,17 @@ const appLogins = new Map<string, string>();
 export async function githubCommenter(repo: string): Promise<{ login: string; gh: (args: string[]) => Promise<string> } | null> {
   const token = await appInstallationToken(repo).catch(() => "");
   if (token) {
-    const app = (await store.getSetting("githubApp")) as (GitHubAppConfig & { slug?: string }) | null | undefined;
+    const app = await store.getSetting("githubApp");
     if (!app?.id || !app.pem) return null;
     let slug = app.slug || appLogins.get(String(app.id)) || "";
     if (!slug) {
-      const res = await guardedFetch("github:app", "GitHub", "https://api.github.com/app", { headers: appHeaders(createGitHubAppJwt(app.id, app.pem)), redirect: "error", signal: AbortSignal.timeout(10000) });
+      const res = await guardedFetch("github:app", "GitHub", "https://api.github.com/app", { headers: appHeaders(createGitHubAppJwt(app.id, app.pem)), signal: AbortSignal.timeout(10000) });
       const body: unknown = res.ok ? await res.json() : null;
       slug = body && typeof body === "object" && "slug" in body && typeof body.slug === "string" ? body.slug : "";
       if (!slug) return null;
       appLogins.set(String(app.id), slug);
     }
-    return { login: `${slug}[bot]`, gh: (args) => runGh(args, { ...process.env, GH_TOKEN: token, GITHUB_TOKEN: token }) };
+    return { login: `${slug}[bot]`, gh: (args) => runGh(args, withToken(token)) };
   }
   const user: unknown = JSON.parse(await ghAsync("api", "user"));
   const login = user && typeof user === "object" && "login" in user && typeof user.login === "string" ? user.login : "";
@@ -246,7 +251,6 @@ export async function appApi(repo: string, method: "GET" | "POST" | "PATCH", pat
     method,
     headers: { ...appHeaders(token), ...(body === undefined ? {} : { "content-type": "application/json" }) },
     body: body === undefined ? undefined : JSON.stringify(body),
-    redirect: "error",
     signal: AbortSignal.timeout(15000),
   });
   if (!res.ok) {
@@ -261,68 +265,6 @@ export async function githubGet(repo: string, path: string): Promise<unknown> {
   return JSON.parse(await ghAsync("api", path));
 }
 
-async function getGitHubAppRepos(appConfig: GitHubAppConfig | null | undefined): Promise<string[]> {
-  if (!appConfig?.id || !appConfig?.pem) return [];
-  try {
-    const jwt = createGitHubAppJwt(appConfig.id, appConfig.pem);
-    const instRes = await guardedFetch("github:app", "GitHub", "https://api.github.com/app/installations?per_page=100", {
-      headers: {
-        authorization: `Bearer ${jwt}`,
-        accept: "application/vnd.github+json",
-        "user-agent": "CodeOtter",
-      },
-      redirect: "error",
-      signal: AbortSignal.timeout(10000),
-    });
-    if (!instRes.ok) return [];
-    const installations: unknown = await instRes.json();
-    if (!Array.isArray(installations)) return [];
-
-    const repoNames: string[] = [];
-    for (const inst of installations as { id: number }[]) {
-      const tokenRes = await guardedFetch("github:app", "GitHub", `https://api.github.com/app/installations/${inst.id}/access_tokens`, {
-        method: "POST",
-        headers: {
-          authorization: `Bearer ${jwt}`,
-          accept: "application/vnd.github+json",
-          "user-agent": "CodeOtter",
-        },
-        redirect: "error",
-        signal: AbortSignal.timeout(10000),
-      });
-      if (!tokenRes.ok) continue;
-      const tokenData = (await tokenRes.json()) as { token?: string };
-      const instToken = tokenData.token;
-      if (!instToken) continue;
-
-      let page = 1;
-      for (;;) {
-        const reposRes = await guardedFetch(`github:app:${inst.id}`, "GitHub", `https://api.github.com/installation/repositories?per_page=100&page=${page}`, {
-          headers: {
-            authorization: `Bearer ${instToken}`,
-            accept: "application/vnd.github+json",
-            "user-agent": "CodeOtter",
-          },
-          redirect: "error",
-          signal: AbortSignal.timeout(10000),
-        });
-        if (!reposRes.ok) break;
-        const reposData = (await reposRes.json()) as { repositories?: { full_name?: string }[] };
-        const batch = Array.isArray(reposData.repositories) ? reposData.repositories : [];
-        if (!batch.length) break;
-        for (const r of batch) {
-          if (r.full_name) repoNames.push(r.full_name);
-        }
-        if (batch.length < 100) break;
-        page++;
-      }
-    }
-    return repoNames;
-  } catch {
-    return [];
-  }
-}
-
 export const repos = async (): Promise<string[]> => {
   const saved = await store.getSetting("repos");
   return Array.isArray(saved) ? (saved as string[]) : defaultRepo() ? [defaultRepo()] : [];
@@ -330,7 +272,7 @@ export const repos = async (): Promise<string[]> => {
 let ghReposCache: Map<string, string[]> | null | undefined;
 export const forgetGithubRepos = () => { ghReposCache = null; forgetAppTokens(); };
 let savedGithubToken = "";
-export const ghEnv = (): NodeJS.ProcessEnv => (savedGithubToken ? { ...process.env, GH_TOKEN: savedGithubToken, GITHUB_TOKEN: savedGithubToken } : process.env);
+export const ghEnv = (): NodeJS.ProcessEnv => (savedGithubToken ? withToken(savedGithubToken) : process.env);
 export function ghOwnerOf(args: string[]): string {
   const name = /^[\w][\w.-]*$/;
   for (let i = 0; i < args.length; i++) {
@@ -348,16 +290,13 @@ export function ghOwnerOf(args: string[]): string {
   }
   return "";
 }
+const ghCliToken = (): Promise<string> => spawnGh(["auth", "token", "--hostname", "github.com"], withToken("")).then((t) => t.trim(), () => "");
 let ghLoggedIn: Promise<boolean> | undefined;
-export const ghHasLogin = () => (ghLoggedIn ||= new Promise<boolean>((resolve) => {
-  const p = spawn("gh", ["auth", "token"], { stdio: "ignore", windowsHide: true, env: { ...process.env, GH_TOKEN: "", GITHUB_TOKEN: "" } });
-  p.on("error", () => resolve(false));
-  p.on("close", (code) => resolve(code === 0));
-}));
+export const ghHasLogin = () => (ghLoggedIn ||= ghCliToken().then(Boolean));
 async function ghEnvFor(args: string[]): Promise<NodeJS.ProcessEnv> {
   if (savedGithubToken || process.env.GH_TOKEN || process.env.GITHUB_TOKEN || await ghHasLogin()) return ghEnv();
   const token = await appInstallationToken(ghOwnerOf(args)).catch(() => "");
-  return token ? { ...process.env, GH_TOKEN: token, GITHUB_TOKEN: token } : process.env;
+  return token ? withToken(token) : process.env;
 }
 export function applyGithubToken(token: string | null | undefined): void {
   savedGithubToken = token || "";
@@ -367,96 +306,36 @@ export async function repositoryChoices(owner = ""): Promise<string[]> {
   if (owner && !OWNER_RE.test(owner)) return [];
   if (isForgeRepo(owner)) return (await forgeOf(owner).listRepos()).filter((r) => REPO_RE.test(r) && r.startsWith(`${owner}/`));
 
-  let savedGhToken = savedGithubToken || process.env.GITHUB_TOKEN || process.env.GH_TOKEN || "";
-  if (!savedGhToken) {
-    try {
-      savedGhToken = execFileSync("gh", ["auth", "token"], { encoding: "utf8" }).trim();
-    } catch {}
-  }
-
-  const githubApp = (await store.getSetting("githubApp")) as GitHubAppConfig | null | undefined;
-  const githubOwner = ((await store.getSetting("githubOwner")) || "") as string;
+  const savedGhToken = savedGithubToken || process.env.GITHUB_TOKEN || process.env.GH_TOKEN || await ghCliToken();
+  const githubApp = await store.getSetting("githubApp");
+  const githubOwner = (await store.getSetting("githubOwner")) || "";
+  const ofOwner = (r: string) => !owner || r.startsWith(`${owner}/`);
 
   ghReposCache ||= new Map();
   if (!ghReposCache.has(owner)) {
     const listSet = new Set<string>();
-
-    if (githubApp?.id && githubApp?.pem) {
+    const addRepos = async (...list: Parameters<typeof githubRows>) => {
       try {
-        const appRepos = await getGitHubAppRepos(githubApp);
-        for (const r of appRepos) {
-          if (!owner || r.startsWith(`${owner}/`)) listSet.add(r);
+        for await (const { full_name: name } of githubRows(...list)) if (typeof name === "string" && name && ofOwner(name)) listSet.add(name);
+      } catch {}
+    };
+
+    if (githubApp?.id && githubApp.pem) {
+      try {
+        const jwt = createGitHubAppJwt(githubApp.id, githubApp.pem);
+        for (const { id } of await appInstallationList(jwt)) {
+          const token = await installationToken(id, jwt).catch(() => "");
+          if (token) await addRepos(`github:app:${id}`, token, "installation/repositories?per_page=100", 10000, (body) => (body as { repositories?: unknown } | null)?.repositories);
         }
       } catch {}
     }
 
+    const key = githubKey(savedGhToken);
     if (savedGhToken) {
+      await addRepos(key, savedGhToken, "user/repos?per_page=100&visibility=all&affiliation=owner,collaborator,organization_member&sort=updated", 10000);
       try {
-        let page = 1;
-        for (;;) {
-          const ghUrl = `https://api.github.com/user/repos?per_page=100&page=${page}&visibility=all&affiliation=owner,collaborator,organization_member&sort=updated`;
-          const res = await guardedFetch("github:token", "GitHub", ghUrl, {
-            headers: {
-              authorization: `Bearer ${savedGhToken}`,
-              accept: "application/vnd.github+json",
-              "user-agent": "CodeOtter",
-            },
-            redirect: "error",
-            signal: AbortSignal.timeout(10000),
-          });
-          if (!res.ok) break;
-          const items: unknown = await res.json();
-          if (!Array.isArray(items) || !items.length) break;
-          for (const r of items as GhRepo[]) {
-            if (r.full_name && (!owner || r.full_name.startsWith(`${owner}/`))) {
-              listSet.add(r.full_name);
-            }
-          }
-          if (items.length < 100) break;
-          page++;
-        }
-      } catch {}
-
-      try {
-        const orgsRes = await guardedFetch("github:token", "GitHub", "https://api.github.com/user/orgs?per_page=100", {
-          headers: {
-            authorization: `Bearer ${savedGhToken}`,
-            accept: "application/vnd.github+json",
-            "user-agent": "CodeOtter",
-          },
-          redirect: "error",
-          signal: AbortSignal.timeout(8000),
-        });
-        if (orgsRes.ok) {
-          const orgs: unknown = await orgsRes.json();
-          if (Array.isArray(orgs)) {
-            for (const org of orgs as { login?: string }[]) {
-              if (org.login) {
-                let page = 1;
-                for (;;) {
-                  const res = await guardedFetch("github:token", "GitHub", `https://api.github.com/orgs/${encodeURIComponent(org.login)}/repos?per_page=100&page=${page}&type=all&sort=updated`, {
-                    headers: {
-                      authorization: `Bearer ${savedGhToken}`,
-                      accept: "application/vnd.github+json",
-                      "user-agent": "CodeOtter",
-                    },
-                    redirect: "error",
-                    signal: AbortSignal.timeout(8000),
-                  });
-                  if (!res.ok) break;
-                  const items: unknown = await res.json();
-                  if (!Array.isArray(items) || !items.length) break;
-                  for (const r of items as GhRepo[]) {
-                    if (r.full_name && (!owner || r.full_name.startsWith(`${owner}/`))) {
-                      listSet.add(r.full_name);
-                    }
-                  }
-                  if (items.length < 100) break;
-                  page++;
-                }
-              }
-            }
-          }
+        for await (const { login } of githubRows(key, savedGhToken, "user/orgs?per_page=100", 8000)) {
+          if (typeof login === "string" && login) await addRepos(key, savedGhToken, `orgs/${encodeURIComponent(login)}/repos?per_page=100&type=all&sort=updated`, 8000);
         }
       } catch {}
     }
@@ -469,29 +348,7 @@ export async function repositoryChoices(owner = ""): Promise<string[]> {
     ].filter((o): o is string => !!o && OWNER_RE.test(o) && !isForgeRepo(o)));
 
     for (const o of ownersToTry) {
-      for (const ep of ["users", "orgs"]) {
-        try {
-          const res = await guardedFetch(savedGhToken ? "github:token" : "github:anon", "GitHub", `https://api.github.com/${ep}/${o}/repos?per_page=100&sort=updated`, {
-            headers: {
-              ...(savedGhToken ? { authorization: `Bearer ${savedGhToken}` } : {}),
-              accept: "application/vnd.github+json",
-              "user-agent": "CodeOtter",
-            },
-            redirect: "error",
-            signal: AbortSignal.timeout(6000),
-          });
-          if (res.ok) {
-            const items: unknown = await res.json();
-            if (Array.isArray(items)) {
-              for (const r of items as GhRepo[]) {
-                if (r.full_name && (!owner || r.full_name.startsWith(`${owner}/`))) {
-                  listSet.add(r.full_name);
-                }
-              }
-            }
-          }
-        } catch {}
-      }
+      for (const ep of ["users", "orgs"]) await addRepos(key, savedGhToken, `${ep}/${o}/repos?per_page=100&sort=updated`, 6000);
     }
 
     if (!listSet.size) {
@@ -510,10 +367,10 @@ export async function repositoryChoices(owner = ""): Promise<string[]> {
   const github = ghReposCache.get(owner) || [];
   const allChoices = new Set(github);
   const launch = defaultRepo();
-  if (launch && (!owner || launch.startsWith(`${owner}/`))) allChoices.add(launch);
+  if (launch && ofOwner(launch)) allChoices.add(launch);
   const currentSaved: unknown = await store.getSetting("repos");
   if (Array.isArray(currentSaved)) {
-    for (const r of currentSaved as string[]) if (!owner || r.startsWith(`${owner}/`)) allChoices.add(r);
+    for (const r of currentSaved as string[]) if (ofOwner(r)) allChoices.add(r);
   }
 
   if (!owner) {
@@ -571,10 +428,10 @@ export async function prFetchSource(pr: { url: string; number: number; headRepo?
   if (!REPO_RE.test(repo)) throw new Error(`Not an owner/name: ${repo}`);
   const token = (await appInstallationToken(repo).catch(() => ""))
     || savedGithubToken || process.env.GH_TOKEN || process.env.GITHUB_TOKEN
-    || (await runGh(["auth", "token", "--hostname", "github.com"], process.env).then((t) => t.trim(), () => ""));
+    || (await ghCliToken());
   return { url: `https://github.com/${repo}.git`, header: token ? `Basic ${Buffer.from(`x-access-token:${token}`).toString("base64")}` : "", ref: `refs/pull/${number}/head` };
 }
-export async function ghApi<T = unknown>(repo: string, method: string, path: string, body?: unknown): Promise<T> {
+async function ghApi<T = unknown>(repo: string, method: string, path: string, body?: unknown): Promise<T> {
   if (!REPO_RE.test(repo) || isForgeRepo(repo) || !path.startsWith(`repos/${repo}/`) || path.split(/[/?]/).some((x) => x === "." || x === "..")) throw new Error("Invalid GitHub API path");
   let dir = "";
   try {

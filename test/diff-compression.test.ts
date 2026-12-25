@@ -90,7 +90,6 @@ ctx.diagnostic("oversized single file shows its start");
 const hunk = (i: number) => `@@ -${i * 100},2 +${i * 100},2 @@\n ctx\n-${"o".repeat(300)}\n+${"n".repeat(300)}`;
 const big = `diff --git a/src/big.ts b/src/big.ts\n--- a/src/big.ts\n+++ b/src/big.ts\n${[...Array(40)].map((_, i) => hunk(i + 1)).join("\n")}`;
 const p = compressDiff([big, file("src/small.ts", 20)].join("\n"), 10000);
-assert.deepStrictEqual(p.partial, ["src/big.ts"]);
 assert(/\(\d+ more hunk\(s\) in src\/big\.ts not shown\)/.test(p.diff));
 assert(p.diff.includes("diff --git a/src/small.ts"), "smaller file still shown");
 assert(p.diff.length <= 10000);

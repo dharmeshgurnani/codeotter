@@ -11,18 +11,19 @@ import type { PullRequest } from "./context.ts";
 import type { Finding } from "./engines.ts";
 import type { FixFile, StackedOps } from "./forges.forge.ts";
 
-export interface PromptPr { url: string; number: number; title?: string; headRefName?: string; baseRefName?: string }
-export interface PromptContext { repo: string; pr: PromptPr; guide?: string | null }
-export interface AgentPrompts { all: string; findings: string[] }
+interface PromptPr { url: string; number: number; title?: string; headRefName?: string; baseRefName?: string }
+interface PromptContext { repo: string; pr: PromptPr; guide?: string | null }
+interface AgentPrompts { all: string; findings: string[] }
 
 // <agent-prompts>
 const HUNK_LINES = 40;
+export const fenceTicks = (text: string) => "`".repeat(Math.max(3, ...[...text.matchAll(/`+/g)].map((m) => m[0].length + 1)));
 export const fence = (text: string, lang = "") => {
-  const ticks = "`".repeat(Math.max(3, ...[...text.matchAll(/`+/g)].map((m) => m[0].length + 1)));
+  const ticks = fenceTicks(text);
   return `${ticks}${lang}\n${text.replace(/\r?\n$/, "")}\n${ticks}`;
 };
 const plainRepo = (repo: string) => repo.replace(/^[a-z]+~/, "");
-const flat = (x: unknown, max: number) => String(x ?? "").replace(/\s+/g, " ").trim().slice(0, max);
+export const oneLine = (x: unknown, max: number) => String(x ?? "").replace(/\s+/g, " ").trim().slice(0, max);
 
 export function hunkAt(diff: string, file: string, line = 0): string {
   if (!diff || !file) return "";
@@ -46,10 +47,10 @@ export function hunkAt(diff: string, file: string, line = 0): string {
 function findingSection(raw: Finding, heading: string): string {
   const f = deriveSuggestionFromDetail(raw, "");
   const where = `${f.file}${f.line ? `:L${f.startLine ? `${f.startLine}-` : ""}${f.line}` : ""}`;
-  const explanation = String(f.detail || "").split("\n\n@@")[0].trim();
+  const explanation = f.detail.split("\n\n@@")[0].trim();
   const hunk = typeof raw.hunk === "string" ? raw.hunk.slice(0, 6000) : "";
   return [
-    `${heading} [${String(f.severity).toUpperCase()}] ${where}: ${flat(f.title, 300) || "Finding"}`,
+    `${heading} [${String(f.severity).toUpperCase()}] ${where}: ${oneLine(f.title, 300) || "Finding"}`,
     ...(explanation ? ["", explanation] : []),
     ...(hunk ? ["", "Code at the finding (diff hunk):", fence(hunk, "diff")] : []),
     ...(f.suggestion ? ["", `Suggested replacement for ${f.startLine ? `lines ${f.startLine}-${f.line}` : `line ${f.line || "?"}`}:`, fence(f.suggestion)] : []),
@@ -58,7 +59,7 @@ function findingSection(raw: Finding, heading: string): string {
 function promptHeader(ctx: PromptContext, what: string): string[] {
   const { pr } = ctx;
   return [
-    `Fix ${what} from a code review of pull request #${pr.number}${pr.title ? ` "${flat(pr.title, 200)}"` : ""} in ${plainRepo(ctx.repo)}.`,
+    `Fix ${what} from a code review of pull request #${pr.number}${pr.title ? ` "${oneLine(pr.title, 200)}"` : ""} in ${plainRepo(ctx.repo)}.`,
     `PR: ${pr.url}`,
     ...(pr.headRefName ? [`Branch: ${pr.headRefName}${pr.baseRefName ? ` (merging into ${pr.baseRefName})` : ""}. Work on this branch.`] : []),
     ...(ctx.guide ? [`Repository instructions: read ${ctx.guide} at the repository root first and follow it.`] : []),
@@ -90,9 +91,10 @@ export function reviewPrompts(r: { pr: PromptPr; guide?: string | null; review?:
 // </agent-prompts>
 
 // <fix-patch>
-export interface PatchHunk { file: string; oldStart: number; lines: string[] }
-export interface Replacement { file: string; startLine: number; endLine: number; text: string }
+interface PatchHunk { file: string; oldStart: number; lines: string[] }
+interface Replacement { file: string; startLine: number; endLine: number; text: string }
 const FUZZ = 100;
+const splitLines = (t: string) => t.split("\n").map((l) => l.replace(/\r$/, ""));
 
 export function extractPatch(out: string): string {
   const fenced = out.match(/```(?:diff|patch)[^\n]*\n([\s\S]*?)```/);
@@ -104,7 +106,7 @@ export function parsePatch(patch: string): PatchHunk[] {
   const hunks: PatchHunk[] = [];
   let file = "";
   let cur: PatchHunk | null = null;
-  const all = patch.split("\n").map((l) => l.replace(/\r$/, ""));
+  const all = splitLines(patch);
   for (let i = 0; i < all.length; i++) {
     const l = all[i];
     if (l.startsWith("diff --git")) { cur = null; continue; }
@@ -125,7 +127,7 @@ export function parsePatch(patch: string): PatchHunk[] {
   for (const h of hunks) while (h.lines.length && h.lines.at(-1) === " ") h.lines.pop();
   return hunks;
 }
-export function locateHunk(fileLines: string[], h: PatchHunk): number {
+function locateHunk(fileLines: string[], h: PatchHunk): number {
   const old = h.lines.filter((l) => l[0] !== "+").map((l) => l.slice(1).trimEnd());
   if (!old.length) return -1;
   const matches = (at: number) => at >= 0 && at + old.length <= fileLines.length && old.every((l, i) => fileLines[at + i].trimEnd() === l);
@@ -136,7 +138,7 @@ export function locateHunk(fileLines: string[], h: PatchHunk): number {
   }
   return -1;
 }
-export function hunkReplacement(fileLines: string[], h: PatchHunk): Replacement | string {
+function hunkReplacement(fileLines: string[], h: PatchHunk): Replacement | string {
   const at = locateHunk(fileLines, h);
   if (at < 0) return `${h.file}: hunk at line ${h.oldStart} does not match the head`;
   const L = h.lines;
@@ -163,7 +165,7 @@ export function patchReplacements(patch: string, files: Map<string, string>): { 
   for (const h of hunks) {
     const text = files.get(h.file);
     if (text === undefined) { rejected.push(`${h.file}: not a file of the findings`); continue; }
-    const r = hunkReplacement(text.split("\n").map((l) => l.replace(/\r$/, "")), h);
+    const r = hunkReplacement(splitLines(text), h);
     if (typeof r === "string") { rejected.push(r); continue; }
     if (ok.some((o) => o.file === r.file && o.startLine <= r.endLine && r.startLine <= o.endLine)) { rejected.push(`${r.file}: hunk at line ${r.startLine} overlaps another`); continue; }
     ok.push(r);
@@ -196,13 +198,13 @@ export async function fixFindings(prUrl: string, repo: string, arg = ""): Promis
   const usable = targets.filter((t) => files.has(t.f.file));
   if (!usable.length) throw new Error("Could not read the findings' files at the PR head");
   const guide = await prGuide(repo, pr).then((g) => g.guide, () => null);
-  const prompt = `Write a patch that fixes these code review findings in pull request #${pr.number} "${flat(pr.title, 200)}". Each file is shown at the PR head with line numbers ("  123| code"); the numbers and "| " are not part of the file.
+  const prompt = `Write a patch that fixes these code review findings in pull request #${pr.number} "${oneLine(pr.title, 200)}". Each file is shown at the PR head with line numbers ("  123| code"); the numbers and "| " are not part of the file.
 Reply with ONLY a unified diff (git diff format, paths a/<file> and b/<file>) in a \`\`\`diff fence. Context and removed lines must match the file exactly. Change only what the findings need. Leave out a finding you cannot fix safely within the lines shown.
 ${guide ? `\nRepository guidelines from ${guide.file}:\n${guide.text.slice(0, 8000)}\n` : ""}
 ${usable.map(({ n: i, f }) => {
   const d = deriveSuggestionFromDetail(f, "");
-  return `### Finding ${i} [${d.severity.toUpperCase()}] ${d.file}${d.line ? `:L${d.line}` : ""}: ${flat(d.title, 300)}
-${String(d.detail || "").split("\n\n@@")[0].trim().slice(0, 2000)}
+  return `### Finding ${i} [${d.severity.toUpperCase()}] ${d.file}${d.line ? `:L${d.line}` : ""}: ${oneLine(d.title, 300)}
+${d.detail.split("\n\n@@")[0].trim().slice(0, 2000)}
 ${d.suggestion ? `Reviewer's suggested replacement:\n${fence(d.suggestion)}\n` : ""}
 ${d.file} at the head:
 ${numberedLines(files.get(d.file)!, d.line || 0)}`;
@@ -213,7 +215,7 @@ ${numberedLines(files.get(d.file)!, d.line || 0)}`;
   if (!ok.length) throw new Error(`the patch from ${c.provider}/${c.model} did not apply to ${sha || "the head"}${rejected.length ? ` (${rejected.slice(0, 3).join("; ")})` : ""}`);
   const suggestions: Finding[] = ok.map((r) => {
     const near = usable.filter((t) => t.f.file === r.file).sort((x, y) => Math.abs((x.f.line || 0) - r.endLine) - Math.abs((y.f.line || 0) - r.endLine))[0];
-    return { file: r.file, line: r.endLine, ...(r.startLine < r.endLine ? { startLine: r.startLine } : {}), severity: near.f.severity, title: `Fix for finding ${near.n}: ${flat(near.f.title, 200)}`, detail: "", suggestion: r.text };
+    return { file: r.file, line: r.endLine, ...(r.startLine < r.endLine ? { startLine: r.startLine } : {}), severity: near.f.severity, title: `Fix for finding ${near.n}: ${oneLine(near.f.title, 200)}`, detail: "", suggestion: r.text };
   });
   const { posted, mode } = await postInlineSuggestionsOnPr({ pr, review: { findings: suggestions } }, repo, { agentPrompts: false });
   return `posted ${posted} suggestion${posted === 1 ? "" : "s"} checked against \`${sha}\`${mode === "pr_comment_fallback" ? " as a PR comment (lines outside the diff)" : ""}${rejected.length ? `; ${rejected.length} hunk${rejected.length === 1 ? "" : "s"} did not apply` : ""}. Nothing was pushed.`;
@@ -221,10 +223,9 @@ ${numberedLines(files.get(d.file)!, d.line || 0)}`;
 // </fix-command>
 
 // <fix-stacked-plan>
-export interface StackTarget { n: number; f: Finding }
-export interface StackPlan { files: FixFile[]; applied: StackTarget[]; skipped: (StackTarget & { why: string })[] }
+interface StackTarget { n: number; f: Finding }
+interface StackPlan { files: FixFile[]; applied: StackTarget[]; skipped: (StackTarget & { why: string })[] }
 const STACK_CONTEXT = 3;
-const splitLines = (t: string) => t.split("\n").map((l) => l.replace(/\r$/, ""));
 export function planStackedFix(targets: StackTarget[], reviewed: Map<string, string>, head: Map<string, string>): StackPlan {
   const applied: StackTarget[] = [];
   const skipped: StackPlan["skipped"] = [];
@@ -272,7 +273,7 @@ export function planStackedFix(targets: StackTarget[], reviewed: Map<string, str
 // </fix-stacked-plan>
 
 // <fix-stacked>
-const md = (x: unknown, max: number) => flat(x, max).replace(/<!--/g, "<!-​-").replace(/(^|[^\w`])@(?=[\w-])/g, "$1@​").replace(/`/g, "'");
+const md = (x: unknown, max: number) => oneLine(x, max).replace(/<!--/g, "<!-​-").replace(/(^|[^\w`])@(?=[\w-])/g, "$1@​").replace(/`/g, "'");
 const stackedOpsOf = (repo: string): StackedOps => (isForgeRepo(repo) ? forgeOf(repo).stacked : githubStacked);
 const findingAt = (f: Finding) => {
   const d = deriveSuggestionFromDetail(f, "");
@@ -309,9 +310,9 @@ export async function fixStacked(prUrl: string, repo: string): Promise<StackedRe
   const existing = await ops.findFixPr(repo, headBranch, prefix);
   const branch = existing?.branch || `${prefix}${sha}`;
   const count = `${plan.applied.length} fix${plan.applied.length === 1 ? "" : "es"}`;
-  const message = [`fix: CodeOtter suggestions for #${pr.number}`, "", ...plan.applied.map((t) => `- finding ${t.n}: ${flat(t.f.title, 120)}`), "", `From the review at ${reviewSha.slice(0, 7)}, applied to ${sha}.`].join("\n");
+  const message = [`fix: CodeOtter suggestions for #${pr.number}`, "", ...plan.applied.map((t) => `- finding ${t.n}: ${oneLine(t.f.title, 120)}`), "", `From the review at ${reviewSha.slice(0, 7)}, applied to ${sha}.`].join("\n");
   await ops.commit(repo, { branch, headSha, headBranch, files: plan.files, message });
-  const title = `CodeOtter fixes for #${pr.number}: ${flat(pr.title, 120)}`.slice(0, 200);
+  const title = `CodeOtter fixes for #${pr.number}: ${oneLine(pr.title, 120)}`.slice(0, 200);
   const body = [
     `<!-- codeotter:fix-stacked:${pr.number} -->`,
     `🦦 Fixes from the CodeOtter review of [#${pr.number}](${pr.url}), made on \`${md(headBranch, 200)}\` at \`${sha}\`. Merge into \`${md(headBranch, 200)}\` to apply them.`,

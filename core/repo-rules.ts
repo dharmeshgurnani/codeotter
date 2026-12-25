@@ -77,11 +77,11 @@ export const pathAllowed = (path: string, r: Pick<RepoRules, "pathInclude" | "pa
   (!r.pathInclude?.length || anyGlob(path, r.pathInclude)) && !anyGlob(path, r.pathExclude || []);
 
 const blockPath = (block: string): string => parseDiff(block)[0]?.file || "";
-export const diffFiles = (diff: string): string[] => [...new Set(String(diff || "").split(/^(?=diff --git )/m).map(blockPath).filter(Boolean))];
+export const diffFiles = (diff: string): string[] => [...new Set(diff.split(/^(?=diff --git )/m).map(blockPath).filter(Boolean))];
 export function filterDiff(diff: string, r: Pick<RepoRules, "pathInclude" | "pathExclude">): { diff: string; excluded: string[] } {
   if (!r.pathInclude?.length && !r.pathExclude?.length) return { diff, excluded: [] };
   const excluded: string[] = [];
-  const kept = String(diff || "").split(/^(?=diff --git )/m).filter((block) => {
+  const kept = diff.split(/^(?=diff --git )/m).filter((block) => {
     const path = blockPath(block);
     if (!path || pathAllowed(path, r)) return true;
     excluded.push(path);
@@ -105,10 +105,10 @@ export function skipReason(p: SkipInput, r: Partial<RepoRules>): string {
   if (label) return `label ${label}`;
   const author = String((typeof p.author === "object" ? p.author?.login : p.author) || "");
   if (author && (r.skipAuthors || []).some((a) => wildcard(a, author))) return `author ${author}`;
-  const base = String(p.baseRefName || "");
+  const base = p.baseRefName || "";
   if (base && r.onlyBaseBranches?.length && !r.onlyBaseBranches.some((b) => wildcard(b, base))) return `base ${base}`;
   if (base && (r.skipBaseBranches || []).some((b) => wildcard(b, base))) return `base ${base}`;
-  const title = String(p.title || "").toLowerCase();
+  const title = (p.title || "").toLowerCase();
   const kw = (r.skipTitleKeywords || []).find((k) => title.includes(k.toLowerCase()));
   if (kw) return `title ${kw}`;
   return "";

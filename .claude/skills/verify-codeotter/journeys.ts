@@ -5,16 +5,15 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { capture, sessionFile, withPage } from "./browser.ts";
 import type { Page } from "./browser.ts";
-import { ACCESS_TOKEN, FINDING, PR, SUMMARY } from "./fixture.ts";
+import { ACCESS_TOKEN, DIFF, FINDING, PR, SUMMARY } from "./fixture.ts";
 import { appEnv, errorText, OFFLINE, ROOT } from "./instance.ts";
 import type { Run } from "./instance.ts";
 
-export interface ApiReply { status: number; body: unknown }
+interface ApiReply { status: number; body: unknown }
 interface Step { action: string; ok: boolean; observed: string }
-interface Journey { run: Run; dir: string; step: (action: string, test: () => Promise<string>) => Promise<void>; shot: (page: Page, name: string) => Promise<string>; keep: (file: string, value: unknown) => string }
+interface Journey { run: Run; step: (action: string, test: () => Promise<string>) => Promise<void>; shot: (page: Page, name: string) => Promise<string>; keep: (file: string, value: unknown) => string }
 const REPO = `gitea~${PR.repo}`;
 const SECRET = "verify-secret-key-0001";
-const DIFF = `diff --git a/${PR.file} b/${PR.file}\n--- a/${PR.file}\n+++ b/${PR.file}\n@@ -1,4 +1,4 @@\n export function total(prices: number[], discount: number): number {\n   const sum = prices.reduce((a, b) => a + b, 0);\n-  return sum;\n+  return sum - sum * discount / 10;\n }\n`;
 
 function sessionCookie(run: Run): string {
   if (!existsSync(sessionFile(run))) return "";
@@ -64,7 +63,7 @@ async function onboarding({ run, step, shot, keep }: Journey) {
     await step("Open the app with no repositories", async () => {
       await page.goto("/");
       await page.waitForURL("**/onboarding");
-      await visible(page, "Step 1 of 3");
+      await visible(page, "Choose your Primary Git & OAuth Provider");
       return `redirected to the wizard, step 1 of 3 (${await shot(page, "1-start")})`;
     });
     await step("Choose Gitea, enter server and token, choose Test Connection", async () => {
@@ -153,22 +152,6 @@ async function settings({ run, step, shot, keep }: Journey) {
     assert.deepEqual([res.status, res.body], [500, { error: "Unknown provider nope" }]);
     assert.equal((await saved()).values.engines.rows.find((r) => r.id === "llm")?.settings.values.provider, "custom");
     return "refused with its reason, stored value unchanged";
-  });
-  await withPage(run, async (page) => {
-    await step("Open settings without a saved organization, then open a row dialog", async () => {
-      await page.addInitScript(() => localStorage.removeItem("code-otter.org"));
-      const scopes: (string | null)[] = [];
-      page.on("request", (request) => {
-        const url = new URL(request.url());
-        if (url.pathname === "/api/settings/model") scopes.push(url.searchParams.get("org"));
-      });
-      await page.goto("/settings/model");
-      await page.getByRole("button", { name: "Settings for Language model" }).click();
-      await page.waitForLoadState("networkidle");
-      await page.getByRole("dialog").waitFor();
-      assert.deepEqual(scopes, [REPO.split("/")[0]]);
-      return `table requested once in the selected organization, dialog remains open (${await shot(page, "5-cold-dialog")})`;
-    });
   });
 }
 
@@ -329,7 +312,7 @@ export async function drive(run: Run, feature: string): Promise<boolean> {
   let failed = false;
   try {
     await JOURNEYS[feature]({
-      run, dir,
+      run,
       step: async (action, test) => {
         try { note({ action, ok: true, observed: await test() }); } catch (e) { failed = true; note({ action, ok: false, observed: brief(e) }); throw e; }
       },
