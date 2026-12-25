@@ -18,7 +18,7 @@ WORKDIR /app
 COPY bin/deploy/pnpm/package.json bin/deploy/pnpm/package-lock.json /opt/pnpm/
 RUN npm ci --prefix /opt/pnpm --ignore-scripts --no-audit --no-fund
 ENV PATH=/opt/pnpm/node_modules/.bin:$PATH
-COPY package.json pnpm-lock.yaml ./
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN pnpm install --prod --frozen-lockfile
 
 # Runtime = node + python3 + venv + gh + pocketbase in one image
