@@ -154,6 +154,22 @@ async function settings({ run, step, shot, keep }: Journey) {
     assert.equal((await saved()).values.engines.rows.find((r) => r.id === "llm")?.settings.values.provider, "custom");
     return "refused with its reason, stored value unchanged";
   });
+  await withPage(run, async (page) => {
+    await step("Open settings without a saved organization, then open a row dialog", async () => {
+      await page.addInitScript(() => localStorage.removeItem("code-otter.org"));
+      const scopes: (string | null)[] = [];
+      page.on("request", (request) => {
+        const url = new URL(request.url());
+        if (url.pathname === "/api/settings/model") scopes.push(url.searchParams.get("org"));
+      });
+      await page.goto("/settings/model");
+      await page.getByRole("button", { name: "Settings for Language model" }).click();
+      await page.waitForLoadState("networkidle");
+      await page.getByRole("dialog").waitFor();
+      assert.deepEqual(scopes, [REPO.split("/")[0]]);
+      return `table requested once in the selected organization, dialog remains open (${await shot(page, "5-cold-dialog")})`;
+    });
+  });
 }
 
 async function reviewDiff({ run, step, keep }: Journey) {
