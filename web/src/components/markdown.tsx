@@ -73,11 +73,11 @@ function parseMermaidFlowchart(raw: string): { nodes: MermaidNode[]; edges: Merm
     ) {
       continue;
     }
-    const edgeMatch = line.match(/^(.*?)\s*(-\.->|-->|==>|---)\s*(?:\|[^|]*\|\s*)?(.*)$/);
+    const edgeMatch = line.match(/^(.*?)\s*(-\.->|-->|==>|---)\s*(?:\|([^|]*)\|\s*)?(.*)$/);
     if (edgeMatch) {
       const from = upsertEndpoint(edgeMatch[1]);
       const arrow = edgeMatch[2];
-      const to = upsertEndpoint(edgeMatch[3]);
+      const to = upsertEndpoint(edgeMatch[4]);
       if (from && to) {
         edges.push({ from, to, dashed: arrow.includes(".") });
       }
