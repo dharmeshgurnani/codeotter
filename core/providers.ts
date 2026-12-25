@@ -50,7 +50,7 @@ const HF_AVATAR_MAX = 500;
 export function rememberAvatar(owner: string, url: string): void {
   if (Object.keys(hfAvatars).length < HF_AVATAR_MAX) hfAvatars[owner.toLowerCase()] = url;
 }
-export const SARVAM_ICON = "https://www.sarvam.ai/favicon.svg";
+export const SARVAM_ICON = "https://assets.sarvam.ai/assets/brand/sarvam_logo_pack/logomark-dark.svg";
 const CLOUDFLARE_ICON = "https://www.cloudflare.com/favicon.ico";
 export const GEMINI_ICON = "https://www.google.com/favicon.ico";
 export function modelIcon(id = "", provider = ""): string {
