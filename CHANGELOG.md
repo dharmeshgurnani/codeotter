@@ -2,6 +2,38 @@
 
 ## Unreleased
 
+## 0.16.0 (2026-12-25)
+
+### Contributors
+
+- @jayantkjais: settings row dialogs stay open on the first visit (#400).
+
+### Changes
+
+- **Auto-review follows the repository's posting settings.** With **Post scores on PR** or **Add PR review as a comment** switched off, an auto-review still posted both comments. It now posts only what the repository allows (#268).
+- **Inline suggestions are posted once.** Every auto-review posted the same inline comments again on each push. CodeOtter now skips a finding it already posted on that line, counting only its own comments (#267).
+- **Suggestions that contain backticks stay intact.** A suggestion holding ```` ``` ```` (Markdown, docs) closed its fence early, and "Commit suggestion" committed a cut replacement. The fence is now longer than any backtick run inside, on GitHub and GitLab (#281).
+- **Removed lines stay in large diffs.** Once a diff went over its budget, hunks that only remove lines were dropped even with room left, so a removed auth check was never seen. They are now included after added code while the budget lasts (#287).
+- **The whole prompt fits the model's context.** Only the diff followed `contextChars`; guides, the incremental delta, history, issues, learnings and analyzer output came on top. Each context block now has a share of one budget and the diff gets the rest (#284).
+- **Hosted System One answers in one request.** Hosted System One models got their questions in chunks of two, each re-sending the whole diff. Only local runtimes are chunked now (#283).
+- **No rule-based verdicts or severities.** System One-only reviews no longer get a canned summary and threshold verdict, and CodeReviewer findings get their severity and learned-rule match from System One instead of keyword rules (#285).
+- **Check runs left pending by a crash are closed.** A `codeotter/checks` run started before a crash or restart stayed in progress forever and blocked a required check. Running checks are recorded and closed at the next start (#286).
+- **Commands past the first page are run.** The catch-up poll read only a slice of comments or pull requests on each git provider and then moved on, so a `/review` or `/fix` past it was never run. Every provider now reads to the last page (#282).
+- **Auto-review marks are not lost.** A review and the 120 s poll each wrote back their own copy of the reviewed and failed marks, so a pull request could be reviewed and posted twice or get its final feedback twice. Each now changes only its own entries (#277).
+- **GitHub rate limits are per credential.** One spent quota, such as an anonymous lookup at 60 per hour, paused every GitHub call, App installations included. Limits are now kept per token, installation and the App itself (#280).
+- **The GitHub App installation is found per repository.** With the App on `acme/a` only, `acme/b` reused that installation's token and failed with 403 instead of falling back to the saved token (#269).
+- **The repository picker asks GitHub only about configured owners.** It looked up a hardcoded account and every local user's name on GitHub; it now lists the App's, the token's and the configured owners' repositories (#266).
+- **Onboarding keeps stored keys and checks repositories.** Saving the model step again with a blank key wiped the stored language model and System One keys, and saved repositories skipped validation and cleanup. Onboarding now saves through the same rules as Model provider and Manage repositories (#273, #272).
+- **The setup wizard uses picklists.** Provider and local model cards become labelled selects, so setup works from the keyboard and with a screen reader (#293).
+- **Each pull request has its own review file.** In the JSON-file store, `a-b/c#1` and `a/b-c#1` shared one file and overwrote each other. Old files are renamed at start (#276).
+- **Triage results fit PocketBase.** After about 250 triaged pull requests every triage save failed on PocketBase's 100 KB value limit. Stored results are now kept under it on both stores (#274).
+- **Manage accounts saves no longer race sign-ins.** A role change saved while an invited developer signed in could drop their repositories or bring back a used invite (#275).
+- **A settings save lands on its own page.** A save that returned after switching organization or page wrote the old page's values into the open form (#270).
+- **Sliders no longer change on scroll.** Scrolling past a range slider stepped its value; the wheel now moves a slider only when it has focus (#289).
+- **The live review page survives a dropped poll.** One 502 or network blip ended polling while the review kept running. Polls retry with backoff, and the error has a Retry button (#291).
+- **Local runtimes start once.** Two first calls for the same local model could each spawn a runtime on the same port and leave one running untracked (#278).
+- **Sandbox trees from an earlier process are removed.** After a kill or out-of-memory, the pull request's source tree stayed behind; the server's start now removes its own leftovers (#279).
+- **Container image on Node 26.** The Docker image moves from Node 25 to Node 26, and pnpm installs from a lockfile.
 - **Settings dialogs stay open on the first visit.** A settings table now waits for the selected organization before loading, so it does not reset a dialog the user just opened (#400).
 - **Sandbox containers are removed on every exit.** Stopping CodeOtter right after a cancel or time-out could leave the pull request's container running, and stopping it while Docker created the container left it behind. The exit now stops the docker client and removes the container, and the server removes its own leftovers at start ([Sandbox run](https://docs.codeotter.io/docs/review-context#sandbox-run), #405, #406, #407).
 - **A webhook redelivery is handled when the first delivery failed, and ignored when it did not.** A delivery whose handling failed, for example while PocketBase was unreachable, was still remembered, so sending it again did nothing. Its id is now forgotten. The ids of handled deliveries are kept for three days (at most 20,000) and survive a restart ([Webhooks](https://docs.codeotter.io/docs/docker-quickstart#webhooks), #410, #411).
@@ -10,7 +42,7 @@
 - **More accounts and repositories than one page.** With PocketBase, accounts past the first 200 were missing from the account list, and GitHub repository lists stopped at 1,000. Every list is read to its last page (#394).
 - **Redirects are refused by default.** Every outbound call that carries a key fails on a redirect instead of following it, model requests and webhook redelivery included (#394).
 - **A failed account check is shown.** When `/api/me` fails, the web app shows the error instead of silently looking signed out (#394).
-- **Agents can prove a change in the running app.** The `verify-codeotter` skill launches a throwaway CodeOtter with a stub model and git server, drives onboarding, settings, diff and pull request reviews and sign-in, and keeps screenshots, transcripts and API replies as evidence (#393).
+- **Agents can prove a change in the running app.** The `verify-codeotter` skill launches a throwaway CodeOtter with a stub model and git server, drives onboarding, settings, diff and pull request reviews and sign-in, and keeps screenshots, transcripts and API replies as evidence (#393). A feature map lists every user-facing feature with its screen names and source files (#415).
 
 ## 0.15.0 (2026-12-23)
 

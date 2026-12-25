@@ -112,7 +112,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7   # lets the review read AGENTS.md / CLAUDE.md and the repo
-      - uses: dharmeshgurnani/CodeOtter@v0.15.0
+      - uses: dharmeshgurnani/CodeOtter@v0.16.0
         with:
           provider: anthropic
           api-key: ${{ secrets.ANTHROPIC_API_KEY }}
