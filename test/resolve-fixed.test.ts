@@ -57,8 +57,8 @@ test("resolve fixed comments", async (ctx) => {
       if (args.some((a) => a.startsWith("query=query"))) return JSON.stringify({ data: { repository: { pullRequest: { reviewThreads: pages[args.includes("cursor=c1") ? 1 : 0] } } } });
       return "{}";
     };
-    const block = new Function("ghAsApp", "isForgeRepo", "forgeOf", "REPO_RE", "deriveSuggestionFromDetail", `${serverBlock("resolve-fixed")}; return resolveFixedComments;`);
-    const resolve = block(ghAsApp, () => false, () => { throw new Error("no forge"); }, /^[\w.-]+\/[\w.-]+$/, (f: F) => f) as (pr: object, repo: string, f: F[], sha: string) => Promise<number>;
+    const block = new Function("ghAsApp", "isForgeRepo", "forgeOf", "REPO_RE", "deriveSuggestionFromDetail", "shownFinding", `${serverBlock("resolve-fixed")}; return resolveFixedComments;`);
+    const resolve = block(ghAsApp, () => false, () => { throw new Error("no forge"); }, /^[\w.-]+\/[\w.-]+$/, (f: F) => f, (f: F) => f) as (pr: object, repo: string, f: F[], sha: string) => Promise<number>;
     const n = await resolve({ url: "https://github.com/acme/shop/pull/7", number: 7 }, "acme/shop", [fixedFinding], "f".repeat(40));
     assert.equal(n, 2);
     const mutations = calls.filter((a) => a.some((x) => x.startsWith("query=mutation")));

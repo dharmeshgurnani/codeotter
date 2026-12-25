@@ -6,6 +6,7 @@ import { issueLabel } from "./context.ts";
 import { deriveSuggestionFromDetail, S1_SCORES } from "./engines.ts";
 import { allFindingsPrompt, fence, promptDetails } from "./fix.ts";
 import { repoLabel } from "./git.ts";
+import { shownFinding } from "./language.ts";
 import { cell, detailsUrl, gateRow, SCORE_ROWS } from "./merge-checks.ts";
 import { relatedCount } from "./related.ts";
 import { effort, gateStatus, repoOf, VERDICT } from "./views.ts";
@@ -64,7 +65,7 @@ export function buildBlastMermaid(r: MermaidInput, { relatedUsages = false }: { 
     : walkthrough.map((w) => ({ path: w.file, additions: 0, deletions: 0 }));
   const walkMap = new Map<string, string>();
   for (const w of walkthrough) {
-    if (w.file && w.change) walkMap.set(w.file, w.change);
+    if (w.file && w.change) walkMap.set(w.file, w.translation || w.change);
   }
 
   const out = [
@@ -195,7 +196,7 @@ export function formatReviewComment(r: ReviewCommentInput, { agentPrompts = fals
   const vl = v.verdict ? VERDICT[v.verdict]?.[0] || "Commented" : "";
   const e = effort(blast);
   const open = (v.findings || []).filter((f) => !f.dismissed && f.severity !== "nit");
-  const actionable = open.map((f) => deriveSuggestionFromDetail(f, ""));
+  const actionable = open.map((f) => shownFinding(deriveSuggestionFromDetail(f, "")));
   const resolved = incremental?.resolvedFindings || [];
   const related = relatedCount(r.outsideDiffImpact);
   const prompt = agentPrompts && open.length ? promptDetails(allFindingsPrompt({ repo: repo || repoOf(pr), pr, guide: r.guide }, open)) : "";
@@ -227,7 +228,7 @@ export function formatReviewComment(r: ReviewCommentInput, { agentPrompts = fals
         ]
       : []),
     ...checksTable("Check", custom.map((g) => gateRow(g, gateStatus(g)))),
-    ...(v.summary ? ["", `#### Summary`, v.summary] : []),
+    ...(v.summary ? ["", `#### Summary`, v.translation?.summary || v.summary] : []),
     ...(actionable.length
       ? [
           "",
@@ -248,7 +249,7 @@ export function formatReviewComment(r: ReviewCommentInput, { agentPrompts = fals
       ? [
           "",
           `#### ✅ Resolved since \`${incremental!.prevSha.slice(0, 7)}\` (${resolved.length})`,
-          ...resolved.map((f) => `- ~~**[${f.severity.toUpperCase()}] \`${f.file}\`**: ${f.title}~~`),
+          ...resolved.map(shownFinding).map((f) => `- ~~**[${f.severity.toUpperCase()}] \`${f.file}\`**: ${f.title}~~`),
         ]
       : []),
     ...(r.outsideDiffImpact?.callers?.length

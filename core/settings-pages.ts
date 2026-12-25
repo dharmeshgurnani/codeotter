@@ -11,6 +11,8 @@ import { clearRepoConfigCache, getRepoAccepted, getRepoLearnings, guideFiles, no
 import { repoRules, ruleAction } from "./learned.ts";
 import type { RuleAction, RuleRow } from "./learned.ts";
 import { TRIAGE_STOP, triageConfig } from "./review.ts";
+import { isLanguage, languageConfig, languageOptions, requireLanguage, translateTexts } from "./language.ts";
+import { SARVAM_LANGUAGE } from "./provider-defs.ts";
 import { actionSecret, describeDelivery, forwarderStatus, LOCAL_APP_URL, reposChanged, syncForwarders, webhookUrl } from "./queue.ts";
 import { clearTicketCache, GITHUB_GRAPHQL, githubProjects, jiraBase, LINEAR_API, testGithubProjects, testJira, testLinear, trackerKeys, trackerSettings } from "./trackers.ts";
 import { accessQueue, allowed, effectiveRole, emailDomainAllowed, isEmailDomain, isRole, onboardedRepo, ROLES, SSO_PB, userView } from "./access.ts";
@@ -387,6 +389,7 @@ export const SETTINGS_PAGES: Record<string, SettingsPage> = {
           fields: [
             { key: "profile", label: "Profile", type: "select", options: [{ value: "chill", label: "Chill: high and medium only" }, { value: "balanced", label: "Balanced" }, { value: "assertive", label: "Assertive: nitpicks included" }] },
             { key: "minSeverity", label: "Minimum severity to post", type: "select", options: (["nit", "low", "medium", "high"] as const).map((v) => ({ value: v, label: v[0].toUpperCase() + v.slice(1) })) },
+            { key: "language", label: "Review language", type: "select", options: languageOptions() },
             { key: "maxFindings", label: "Max findings", type: "range", min: 3, max: 12, step: 1 },
             { key: "diffChars", label: "Diff sent to the model", type: "select", options: [30000, 60000, 90000, 150000, 300000].map((v) => ({ value: v, label: `${v / 1000}k characters` })), hint: "Larger diffs cost more and may exceed the model's context." },
             { key: "contextLines", label: "Context above a change", type: "select", options: [0, 8, 16, 32].map((v) => ({ value: v, label: v ? `Up to ${v} lines, to the enclosing declaration` : "Off: git's 3 lines" })) },
@@ -506,8 +509,10 @@ export const SETTINGS_PAGES: Record<string, SettingsPage> = {
         const gone = normalizeLearningList(loaded).filter((x) => !keep.has(x));
         return normalizeLearningList(now).filter((x) => !gone.includes(x));
       };
+      const current = await reviewConfig(repo);
+      if (isLanguage(v.language) && v.language !== current.language) await requireLanguage(v.language);
       const reviewKeys = Object.keys(REVIEW_DEFAULTS).filter((k) => k in v);
-      const review = reviewKeys.length ? storedReview(await reviewConfig(repo), Object.fromEntries(reviewKeys.map((k) => [k, v[k]]))) : null;
+      const review = reviewKeys.length ? storedReview(current, Object.fromEntries(reviewKeys.map((k) => [k, v[k]]))) : null;
       await store.updateSetting("repoSettings", (all) => {
         const next: RepoSetting = { ...all?.[repo] };
         if (queue) delete next.queue;
@@ -584,6 +589,24 @@ export const SETTINGS_PAGES: Record<string, SettingsPage> = {
           ], values: { provider: s1.provider, model: s1.model, apiKey: "", baseUrl: s1.baseUrl, contextChars: s1.local ? "" : s1.contextChars ?? "", status: s1.local ? localStatus(s1.local).text : "", triageAuto: triage.auto, triageStopAt: triage.stopAt } },
         },
       ];
+      const own = (await store.getSetting("language")) || {};
+      const lang = await languageConfig();
+      const keyHint: Record<typeof lang.keyFrom, string> = { own: `Saved key ${mask(own.apiKey)}. Leave blank to keep it.`, llm: "Uses the language model's Sarvam key.", s1: "Uses the System One model's Sarvam key.", env: `Uses ${SARVAM_LANGUAGE.keyEnv}.`, "": "No key saved yet." };
+      rows.push({
+        id: "language",
+        label: "Translation",
+        cells: {
+          engine: "Translation",
+          provider: { text: SARVAM_LANGUAGE.label, icon: providerIcon("sarvam") },
+          model: { text: SARVAM_LANGUAGE.model, mono: true },
+          status: connection(!!lang.apiKey),
+        },
+        actions: [{ id: "testlanguage", label: "Test", ...(lang.apiKey ? {} : { disabled: true }) }],
+        settings: { title: "Translation", fields: [
+          { key: "apiKey", label: "API key", type: "password", hint: keyHint[lang.keyFrom], placeholder: mask(own.apiKey) || "paste key", link: { label: "Get a key", url: SARVAM_LANGUAGE.keyUrl } },
+          { key: "baseUrl", label: "Base URL", type: "text" },
+        ], values: { apiKey: "", baseUrl: lang.baseUrl } },
+      });
       const sections: Section[] = [
         {
           id: "engines",
@@ -595,7 +618,7 @@ export const SETTINGS_PAGES: Record<string, SettingsPage> = {
       return { sections, values: { engines: { rows } } };
     },
     async save(body) {
-      const edited = editedRow(body.engines, (r) => r.id === "llm" || r.id === "s1");
+      const edited = editedRow(body.engines, (r) => r.id === "llm" || r.id === "s1" || r.id === "language");
       if (edited) {
         const v = rec(rec(edited.settings).values);
         body = { [String(edited.id)]: v, ...(edited.id === "s1" && "triageAuto" in v ? { triage: { auto: v.triageAuto, stopAt: v.triageStopAt } } : {}) };
@@ -617,6 +640,14 @@ export const SETTINGS_PAGES: Record<string, SettingsPage> = {
         if (provider === "custom" && !/^https?:\/\//.test(String(v.baseUrl || ""))) throw new Error("Custom endpoint needs a base URL");
         await saveEngine("s1", v, S1_PROVIDERS[provider]?.local ? provider : undefined, Number(v.contextChars) > 0 ? { contextChars: Math.round(Number(v.contextChars)) } : {});
       }
+      if (body.language) {
+        const v = rec(body.language);
+        const baseUrl = String(v.baseUrl || SARVAM_LANGUAGE.baseUrl).replace(/\/+$/, "");
+        if (!/^https?:\/\//.test(baseUrl)) throw new Error("Base URL must start with https:// or http://");
+        const prev = (await store.getSetting("language")) || {};
+        const apiKey = String(v.apiKey || (baseUrl === (prev.baseUrl || SARVAM_LANGUAGE.baseUrl) ? prev.apiKey : "") || "");
+        await store.setSetting("language", { baseUrl, apiKey });
+      }
     },
     actions: {
       async listmodels(body) {
@@ -633,6 +664,11 @@ export const SETTINGS_PAGES: Record<string, SettingsPage> = {
         const options = await listModels(kind, { provider, baseUrl, apiKey });
         if (!options.length && typed) throw new Error(`${spec.label} listed no models. Check the key and base URL.`);
         return { options };
+      },
+      async testlanguage() {
+        const t = Date.now();
+        await translateTexts(["The review is ready."], "hi-IN", await languageConfig());
+        return { message: `Connected, translated one sentence in ${Date.now() - t} ms.` };
       },
       async probe() {
         const t = Date.now();

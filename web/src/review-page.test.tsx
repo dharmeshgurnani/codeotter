@@ -103,3 +103,17 @@ it("shows why posting to the pull request failed", async () => {
   expect(await screen.findByText("Listing PR comments: 403")).toBeInTheDocument();
   expect(screen.getByText("Adds add().")).toBeInTheDocument();
 });
+
+it("shows the translation of a review in place of its English text", async () => {
+  const url = "https://github.com/acme/api/pull/9";
+  const pr = { number: 9, title: "Add arithmetic", url, body: "", author: { login: "dev" }, baseRefName: "main", headRefName: "fix", additions: 1, deletions: 0, changedFiles: 1, files: [{ path: "math.js", additions: 1, deletions: 0 }], commits: [] };
+  const finding = { file: "math.js", line: 1, severity: "medium", title: "Off by one", detail: "Wrong bound.", translation: { title: "[hi-IN] Off by one", detail: "[hi-IN] Wrong bound." } };
+  const body = { pr, at: "1", blast: { score: 10, hotspots: [], areas: [] }, gates: [], review: { summary: "Adds a sum.", translation: { language: "hi-IN", summary: "[hi-IN] Adds a sum." }, verdict: "approve", scores: {}, findings: [finding], walkthrough: [{ file: "math.js", change: "New.", translation: "[hi-IN] New." }] } };
+  vi.stubGlobal("EventSource", class { addEventListener() {} close() {} });
+  vi.stubGlobal("fetch", vi.fn(async (input: string) => Response.json(String(input).startsWith("/api/score") ? body : [])));
+  render(<ReviewPage pr={url} repo="" force="" org="acme" forgeUrls={{}} onDone={() => {}} />);
+  expect(await screen.findByText("[hi-IN] Adds a sum.")).toBeInTheDocument();
+  expect(screen.getByText("[hi-IN] Off by one")).toBeInTheDocument();
+  expect(screen.getByText("[hi-IN] Wrong bound.")).toBeInTheDocument();
+  for (const english of ["Adds a sum.", "Off by one", "Wrong bound."]) expect(screen.queryByText(english)).toBeNull();
+});

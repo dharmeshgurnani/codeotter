@@ -1,9 +1,9 @@
-// A local model endpoint and Gitea server for verification runs: node stub.ts <port> <request log>.
+// A local model endpoint, Sarvam's translation API and Gitea server for verification runs: node stub.ts <port> <request log>.
 import { appendFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { IncomingMessage } from "node:http";
 import { openAiStream } from "../../../test/helpers/llm-stream.ts";
-import { ACCESS_TOKEN, DIFF, FINDING, PR, SUMMARY } from "./fixture.ts";
+import { ACCESS_TOKEN, CHANGE, DIFF, FINDING, PR, SARVAM_KEY, SUMMARY } from "./fixture.ts";
 
 const [port, log] = [Number(process.argv[2]), process.argv[3]];
 const origin = `http://127.0.0.1:${port}`;
@@ -17,6 +17,8 @@ const comments: Record<string, unknown>[] = [];
 let nextId = 100;
 let signInAs = "olive";
 
+let outOfCredits = false;
+
 type Reply = { status?: number; body?: unknown; text?: string; type?: string; location?: string };
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const list = (u: URL, rows: unknown[]): Reply => ({ body: Number(u.searchParams.get("page") || 1) > 1 ? [] : rows });
@@ -24,7 +26,7 @@ const list = (u: URL, rows: unknown[]): Reply => ({ body: Number(u.searchParams.
 async function model(body: Record<string, unknown>): Promise<Reply> {
   const asked = JSON.stringify(body.messages);
   const calls = Array.isArray(body.tools) && body.tools.length
-    ? [{ name: "submit_review", arguments: { summary: SUMMARY, verdict: "request_changes", scores: { quality: 55, correctness_risk: 80, test_coverage: 10, readability: 85, pr_hygiene: 70, blast_radius: 35 }, findings: [{ severity: "major", file: PR.file, line: 3, ...FINDING }], walkthrough: [{ file: PR.file, change: "Subtracts the discount from the total." }], checks: {} } }]
+    ? [{ name: "submit_review", arguments: { summary: SUMMARY, verdict: "request_changes", scores: { quality: 55, correctness_risk: 80, test_coverage: 10, readability: 85, pr_hygiene: 70, blast_radius: 35 }, findings: [{ severity: "major", file: PR.file, line: 3, ...FINDING }], walkthrough: [{ file: PR.file, change: CHANGE }], checks: {} } }]
     : [];
   const text = asked.includes("checking another reviewer's findings") ? JSON.stringify({ scores: [{ index: 0, score: 9, why: "The divisor is wrong." }] }) : "OK";
   return { text: await openAiStream(calls.length ? [] : [text], calls).text(), type: "text/event-stream" };
@@ -32,6 +34,12 @@ async function model(body: Record<string, unknown>): Promise<Reply> {
 function systemOne(body: Record<string, unknown>): Reply {
   const questions = isRecord(body.questions) ? body.questions : {};
   return { body: { answers: Object.fromEntries(Object.entries(questions).map(([k, q]) => [k, isRecord(q) && q.type === "score" ? { score: 3, confidence: 0.9 } : { noul: k === "gate_tests" ? 0.1 : 0.9, confidence: 0.9 }])) } };
+}
+function sarvam(body: Record<string, unknown>, key: string): Reply {
+  const refuse = (status: number, code: string, message: string): Reply => ({ status, body: { error: { message, code } } });
+  if (key !== SARVAM_KEY) return refuse(403, "invalid_api_key_error", "Invalid API key");
+  if (outOfCredits) return refuse(402, "insufficient_quota_error", "No credits available.");
+  return { body: { request_id: "stub", source_language_code: "en-IN", translated_text: String(body.input).replace(/^/gm, `[${body.target_language_code}] `) } };
 }
 function gitea(method: string, path: string, u: URL, body: Record<string, unknown>, auth: string): Reply {
   const signedIn = /^Bearer oauth-([\w-]+)$/i.exec(auth);
@@ -60,13 +68,15 @@ function gitea(method: string, path: string, u: URL, body: Record<string, unknow
   const file = shop && rest.startsWith("contents/") ? files[decodeURIComponent(rest.slice(9))] : undefined;
   return file === undefined ? { status: 404, body: { message: "Not found" } } : { body: { encoding: "base64", content: Buffer.from(file).toString("base64") } };
 }
-async function answer(method: string, u: URL, raw: string, auth: string): Promise<Reply> {
+async function answer(method: string, u: URL, raw: string, auth: string, sarvamKey: string): Promise<Reply> {
   let body: unknown = {};
   try { body = JSON.parse(raw || "{}"); } catch { body = Object.fromEntries(new URLSearchParams(raw)); }
   const input = isRecord(body) ? body : {};
   if (u.pathname === "/v1/models") return { body: { data: [{ id: "stub-model" }] } };
   if (u.pathname === "/v1/chat/completions") return model(input);
   if (u.pathname === "/v1/systemone") return systemOne(input);
+  if (u.pathname === "/stub/out-of-credits") { outOfCredits = input.on === true; return { body: { outOfCredits } }; }
+  if (u.pathname === "/sarvam/translate") return sarvam(input, sarvamKey);
   if (u.pathname === "/stub/sign-in-as") { signInAs = String(input.login); return { body: { login: signInAs } }; }
   if (u.pathname === "/login/oauth/authorize") {
     const back = new URL(String(u.searchParams.get("redirect_uri")));
@@ -84,7 +94,7 @@ createServer((req, res) => {
   void (async () => {
     const u = new URL(req.url || "/", origin);
     const raw = await read(req);
-    const reply = await answer(req.method || "GET", u, raw, req.headers.authorization || "");
+    const reply = await answer(req.method || "GET", u, raw, req.headers.authorization || "", String(req.headers["api-subscription-key"] || ""));
     const status = reply.status || 200;
     appendFileSync(log, `${JSON.stringify({ method: req.method, path: u.pathname + (u.pathname.startsWith("/login/") ? "" : u.search), status, ...(req.method === "GET" || u.pathname.startsWith("/login/") ? {} : { body: raw }) })}\n`);
     res.writeHead(status, { "content-type": reply.type || "application/json", ...(reply.location ? { location: reply.location } : {}) });

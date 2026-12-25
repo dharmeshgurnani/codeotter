@@ -18,6 +18,8 @@ import { fetchRepoFiles } from "./repo-files.ts";
 import type { RepoFiles } from "./repo-files.ts";
 import { formatReviewComment, formatScoresComment } from "./comments.ts";
 import { fence, findingPrompt, hunkAt, promptDetails } from "./fix.ts";
+import { ENGLISH, requireLanguage, shownFinding, translateReview } from "./language.ts";
+import type { ReviewTranslation } from "./language.ts";
 import { repoOf } from "./views.ts";
 import { filterDiff } from "./repo-rules.ts";
 import { analysisFailed, ANALYZER_IDS, changedLines, redactDeep, runAnalyzers } from "./analyzers.ts";
@@ -37,6 +39,7 @@ export interface ReviewBody {
   scores: Scores;
   findings: Finding[];
   walkthrough: WalkthroughItem[];
+  translation?: ReviewTranslation;
 }
 export interface IncrementalInfo { prevSha: string; headSha: string; newCommits: IncrementalCommit[]; resolvedFindings: Finding[]; }
 export interface ReviewPending { scores: boolean; readyScores: Partial<Record<ScoreKey, number>>; gates: boolean; narrative: boolean; }
@@ -206,6 +209,7 @@ export async function startOrPollReview(ref: string, force: boolean, repo?: stri
 
   const runScores = !part || part === "scores" || !cached || !hasValidScores(cached.review?.scores);
   const runLlm = !part || part === "llm" || !cached || !written(cached.review);
+  if (runLlm) await requireLanguage(rc.language);
   const pr: PullRequest = cached?.pr || JSON.parse(await readPr(urlGuess, spec));
   const early = await effectiveRules(repoOf(pr), rc, pr).catch(() => null);
   if (early?.checks) rc.checks = early.checks;
@@ -234,6 +238,7 @@ export async function startOrPollReview(ref: string, force: boolean, repo?: stri
       scores: initialScores,
       findings: !runLlm ? (prevReview.findings || []) : [],
       walkthrough: !runLlm ? (prevReview.walkthrough || []) : [],
+      ...(!runLlm && prevReview.translation ? { translation: prevReview.translation } : {}),
     },
     gates: !runScores && cached?.gates ? [...cached.gates] : [],
     engines,
@@ -463,6 +468,11 @@ export async function startOrPollReview(ref: string, force: boolean, repo?: stri
         review = { ...review, scores: initialScores };
       }
       if (review.findings.length) review = { ...review, findings: review.findings.map((f) => (f.hunk || !f.file ? f : { ...f, hunk: hunkAt(diff, f.file, f.line) || undefined })) };
+      if (runLlm && rc.language !== ENGLISH) {
+        live.pending.narrative = true;
+        review = await translateReview(review, rc.language, stored);
+        live.pending.narrative = false;
+      }
       const finalGates = typed?.gates || (live.gates?.length ? live.gates : cached?.gates) || [];
       const finalIncremental = incrementalCtx && live.incremental && runLlm
         ? {
@@ -543,7 +553,7 @@ export async function startOrPollReview(ref: string, force: boolean, repo?: stri
 // <resolve-fixed>
 export function inlineAnchor(f: Finding): { line: number; marker: string; heading: string } {
   const line = Number(f.line) > 0 ? Math.round(Number(f.line)) : 1;
-  return { line, marker: `<!-- codeotter:suggestion:${f.file}:${line} -->`, heading: `**${f.title || "Suggested fix"}**` };
+  return { line, marker: `<!-- codeotter:suggestion:${f.file}:${line} -->`, heading: `**${shownFinding(f).title || "Suggested fix"}**` };
 }
 const THREADS_QUERY = "query($owner:String!,$name:String!,$number:Int!,$cursor:String){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100,after:$cursor){pageInfo{hasNextPage endCursor}nodes{id isResolved viewerCanResolve viewerCanReply comments(first:1){nodes{body viewerDidAuthor}}}}}}}";
 interface GhThread { id?: unknown; isResolved?: unknown; viewerCanResolve?: unknown; viewerCanReply?: unknown; comments?: { nodes?: ({ body?: unknown; viewerDidAuthor?: unknown } | null)[] } }
@@ -637,7 +647,7 @@ export async function postInlineSuggestionsOnPr(r: InlineTarget, repo = repoOf(r
       const f = deriveSuggestionFromDetail(rawF, "");
       if (!f.file) return null;
       const { line: targetLine, marker, heading } = inlineAnchor(f);
-      const explanation = beforeHunk(f.detail).trim();
+      const explanation = beforeHunk(shownFinding(f).detail).trim();
       const bodyLines = [
         marker,
         `🦦 **CodeOtter [${f.severity.toUpperCase()}]**${f.analyzer ? ` · ${f.analyzer}` : ""} — ${heading} (\`${f.file}:L${targetLine}\`)`,
@@ -721,7 +731,7 @@ export async function postInlineSuggestionsOnPr(r: InlineTarget, repo = repoOf(r
       }
   }
   if (failed.length) {
-    const sections = failed.flatMap((c) => [
+    const sections = failed.map((c) => ({ ...c, finding: shownFinding(c.finding) })).flatMap((c) => [
       "",
       inlineAnchor(c.finding).marker,
       `#### \`${c.path}:L${c.line}\` — **${c.finding.title || "Suggested fix"}** (\`${c.finding.severity.toUpperCase()}\`)`,

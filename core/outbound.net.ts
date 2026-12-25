@@ -1,7 +1,7 @@
 // Rate limits and circuit breaker for outbound calls.
 import type { ForgeKind } from "./forges.forge.ts";
 
-export type OutboundKey = "github:app" | `github:app:${number}` | "github:token" | "github:projects" | "github:anon" | "hf" | `${ForgeKind}:${string}` | `llm:${string}` | `s1:${string}` | `tracker:${string}` | `sso:${string}`;
+export type OutboundKey = "github:app" | `github:app:${number}` | "github:token" | "github:projects" | "github:anon" | "hf" | `${ForgeKind}:${string}` | `llm:${string}` | `s1:${string}` | `tracker:${string}` | `sso:${string}` | `sarvam:${string}`;
 interface Limit {
   minGapMs: number;
   failures: number;
@@ -11,6 +11,7 @@ interface Limit {
 export const DEFAULT_LIMIT: Limit = { minGapMs: 0, failures: 5, coolMs: 30_000, maxWaitMs: 60_000 };
 const LIMITS: Record<string, Partial<Limit>> = {
   hf: { minGapMs: 250, failures: 3, maxWaitMs: 5_000 },
+  sarvam: { minGapMs: 250, failures: 10, maxWaitMs: 180_000 },
 };
 
 export type Outcome = "ok" | "fail" | "none" | number;
@@ -25,7 +26,7 @@ interface State {
 }
 let states = new Map<string, State>();
 
-export function setLimit(key: OutboundKey | ForgeKind | "github" | "llm" | "s1" | "tracker" | "sso", limit: Partial<Limit> | null): void {
+export function setLimit(key: OutboundKey | ForgeKind | "github" | "llm" | "s1" | "tracker" | "sso" | "sarvam", limit: Partial<Limit> | null): void {
   if (limit) LIMITS[key] = limit;
   else delete LIMITS[key];
 }

@@ -33,7 +33,7 @@ Preconditions:
 - `control doctor` is all `ok`. The journey onboards the instance if needed.
 
 - **Whole journey.** Run `control drive settings`. Seven `ok` lines and exit code 0.
-- **Open the page.** Choose `System`, `Model provider`. Step 1, or `control page settings/model --name model`. A table lists `Language model` and `System One`, both `Connected`.
+- **Open the page.** Choose `System`, `Model provider`. Step 1, or `control page settings/model --name model`. A table lists `Language model` and `System One`, both `Connected`, and `Translation` (see [Review language](./review-language.md)).
 - **Edit and save.** Choose `Settings for Language model`, change `Base URL`, enter an `API key`, choose `Save`. Step 2. The dialog closes and the save answers 200.
 - **Test the connection.** Choose `Test` on the row. Step 3, or `control page settings/model "click:button:Test" "see:Connected, model answered in" --name model-test`. A notice reads `Connected, model answered in 0.0s.`
 - **Reload.** Reopen the dialog after a reload. Step 4, or `control page settings/model "click:button:Settings for Language model" --name model-dialog`. `Base URL` has the new value and `API key` is empty.

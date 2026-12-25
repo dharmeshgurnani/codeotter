@@ -1,6 +1,6 @@
 ---
 title: Review features
-description: Review profiles, smart context, self-check, PR tools, comment commands, Fix with AI, learned rules, Review next and analytics for your pull requests.
+description: Review profiles, reviews in Indian languages, smart context, self-check, PR tools, comment commands, Fix with AI, learned rules, Review next and analytics for your pull requests.
 ---
 
 ## The review dashboard
@@ -30,6 +30,18 @@ While a review runs, the transcript shows what the [review agent](/docs/dual-eng
 The profile sets the default **Max findings** and **Self-check** and the model's instructions. A Max findings or Self-check value you moved off the profile's default is kept as set. A review keeps at most Max findings, whatever the model returns.
 
 **Minimum severity to post** (Nit, Low, Medium or High) filters what CodeOtter publishes: the posted review summary and the inline suggestions carry only findings at or above the minimum. The review page still shows all of them.
+
+## Review language
+
+**Repository settings → Review → Review language** sets the language of a repository's reviews: English (default), Hindi, Bengali, Tamil, Telugu, Kannada, Malayalam, Marathi, Gujarati, Punjabi or Odia. The language model reviews in English as before. [Sarvam](https://docs.sarvam.ai) then translates the summary, the walkthrough and each finding, and the review page, the posted comments and the check annotations show the translation. It needs a Sarvam key ([Translation](/docs/byok-config#translation)), and applies from the next review.
+
+| Translated | Stays as written |
+| --- | --- |
+| Summary, walkthrough, finding titles and explanations | Code blocks, inline code, file paths, identifiers, links and suggested changes |
+| | The "Prompt for AI agents" blocks, the [MCP server](/docs/mcp), learned rules and `/fix`, which use the English original |
+| | The agent transcript, labels, [PR tools](#pr-tools), comment replies and the CLI |
+
+The English original is stored with the translation. When Sarvam refuses or fails, the review fails with its message and nothing is posted: CodeOtter does not fall back to English.
 
 ## Self-check
 

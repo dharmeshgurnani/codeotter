@@ -124,7 +124,7 @@ export function RelatedRepos({ o }: { o: Review["outsideDiffImpact"] }) {
 }
 
 function FindingBody({ f }: { f: Finding }) {
-  const [text, ...hunk] = (f.detail || "").split("\n\n@@");
+  const [text, ...hunk] = (f.translation?.detail || f.detail || "").split("\n\n@@");
   return (
     <>
       {text.trim() && <MarkdownView content={text.trim()} className="text-[13px] text-muted-foreground" />}
@@ -276,7 +276,7 @@ export function ReviewPage({ forgeUrls = {}, org = "", pr, repo: repoHint, force
   const walkthroughList = v.walkthrough.length
     ? v.walkthrough
     : pending?.narrative
-      ? p.files.map((f) => ({ file: f.path, change: "" }))
+      ? p.files.map((f) => ({ file: f.path, change: "", translation: "" }))
       : [];
   const cohorts = new Map<string, typeof walkthroughList>();
   for (const w of walkthroughList) {
@@ -491,7 +491,7 @@ export function ReviewPage({ forgeUrls = {}, org = "", pr, repo: repoHint, force
                             )}
                           </span>
                           <span className="text-xs text-muted-foreground">
-                            {pending?.narrative && !v.walkthrough.length ? <InlineLoader text="Summarizing…" /> : w.change}
+                            {pending?.narrative && !v.walkthrough.length ? <InlineLoader text="Summarizing…" /> : w.translation || w.change}
                           </span>
                         </FileItem>
                       );
@@ -507,10 +507,10 @@ export function ReviewPage({ forgeUrls = {}, org = "", pr, repo: repoHint, force
       {(sanitizeSummary(v.summary) || pending?.narrative) && (
         <div>
           <H4>Summary</H4>
-          {sanitizeSummary(v.summary) ? <MarkdownView content={sanitizeSummary(v.summary)} /> : <InlineLoader text="Reviewing…" />}
+          {sanitizeSummary(v.summary) ? <MarkdownView content={sanitizeSummary(v.translation?.summary || v.summary)} /> : <InlineLoader text="Reviewing…" />}
           {r.incremental?.resolvedFindings?.length ? (
             <ul className="mt-2 space-y-1 text-sm text-muted-foreground">
-              {r.incremental.resolvedFindings.map((f, i) => <li key={i}><Badge tone="ok">Resolved</Badge> <InlineCode>{f.file}</InlineCode> {f.title}</li>)}
+              {r.incremental.resolvedFindings.map((f, i) => <li key={i}><Badge tone="ok">Resolved</Badge> <InlineCode>{f.file}</InlineCode> {f.translation?.title || f.title}</li>)}
             </ul>
           ) : null}
         </div>
@@ -586,7 +586,7 @@ export function ReviewPage({ forgeUrls = {}, org = "", pr, repo: repoHint, force
                         {typeof f.confidence === "number" ? (
                           <Badge mono title="Self-check score">{Math.round(f.confidence * 10)}/10</Badge>
                         ) : null}
-                        <span className="font-medium text-neutral-900">{f.title}</span>
+                        <span className="font-medium text-neutral-900">{f.translation?.title || f.title}</span>
                       </div>
                       <FindingBody f={f} />
                     </div>

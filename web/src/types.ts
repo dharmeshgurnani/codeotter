@@ -25,6 +25,7 @@ export type Finding = {
   dismissed?: boolean;
   confidence?: number;
   analyzer?: string;
+  translation?: { title: string; detail: string };
 };
 export type Review = {
   pr: Pr;
@@ -49,7 +50,8 @@ export type Review = {
     verdict?: "approve" | "comment" | "request_changes";
     scores: { quality: number; correctness_risk: number; test_coverage: number; readability: number; pr_hygiene: number };
     findings: Finding[];
-    walkthrough: { file: string; change: string }[];
+    walkthrough: { file: string; change: string; translation?: string }[];
+    translation?: { language: string; summary: string };
   };
   model: string;
   guide?: string | null;

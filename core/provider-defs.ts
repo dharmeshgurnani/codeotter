@@ -11,6 +11,12 @@ export interface CloudProviderDef {
   maxTokens?: boolean;
 }
 
+/** Sarvam's translation model; `chars` is what one request takes. */
+export const SARVAM_LANGUAGE: { label: string; baseUrl: string; keyEnv: string; keyUrl: string; model: string; chars: number } = {
+  label: "Sarvam", baseUrl: "https://api.sarvam.ai", keyEnv: "SARVAM_API_KEY", keyUrl: "https://indus.sarvam.ai/key-management",
+  model: "sarvam-translate:v1", chars: 2000,
+};
+
 export const PROVIDER_DEFS: Record<string, CloudProviderDef> = {
   anthropic: { label: "Anthropic", api: "anthropic", baseUrl: "https://api.anthropic.com", models: ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-4-5"], cliModel: "claude-sonnet-5-5", keyEnv: "ANTHROPIC_API_KEY", keyUrl: "https://console.anthropic.com/settings/keys" },
   openai: { label: "OpenAI (ChatGPT)", api: "openai", baseUrl: "https://api.openai.com/v1", models: ["gpt-6.2-sol", "gpt-6.2-astra", "gpt-6-luna"], keyEnv: "OPENAI_API_KEY", keyUrl: "https://platform.openai.com/api-keys" },
