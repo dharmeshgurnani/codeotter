@@ -1,6 +1,6 @@
 # Stage 1: build the React UI
 # Built on the runner's own platform; only the runtime stage is per-architecture.
-FROM --platform=$BUILDPLATFORM node:26-bookworm-slim@sha256:7aca44a7e957ff8170d0ea1fcfdc4c5828cd31927abd829007d4e5b668ad207e AS web
+FROM --platform=$BUILDPLATFORM node:26-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214 AS web
 WORKDIR /app/web
 COPY bin/deploy/pnpm/package.json bin/deploy/pnpm/package-lock.json /opt/pnpm/
 RUN npm ci --prefix /opt/pnpm --ignore-scripts --no-audit --no-fund
@@ -13,7 +13,7 @@ COPY package.json /app/package.json
 RUN pnpm build
 
 # Production dependencies are pure JavaScript: the terminal UI's, the backend's HTTP server (Hono) and the review agent (Pi).
-FROM --platform=$BUILDPLATFORM node:26-bookworm-slim@sha256:7aca44a7e957ff8170d0ea1fcfdc4c5828cd31927abd829007d4e5b668ad207e AS terminal-deps
+FROM --platform=$BUILDPLATFORM node:26-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214 AS terminal-deps
 WORKDIR /app
 COPY bin/deploy/pnpm/package.json bin/deploy/pnpm/package-lock.json /opt/pnpm/
 RUN npm ci --prefix /opt/pnpm --ignore-scripts --no-audit --no-fund
@@ -22,7 +22,7 @@ COPY package.json pnpm-lock.yaml ./
 RUN pnpm install --prod --frozen-lockfile
 
 # Runtime = node + python3 + venv + gh + pocketbase in one image
-FROM node:26-bookworm-slim@sha256:7aca44a7e957ff8170d0ea1fcfdc4c5828cd31927abd829007d4e5b668ad207e
+FROM node:26-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214
 ARG PB_VERSION=0.40.4
 ARG GH_VERSION=2.92.0
 ARG TARGETARCH=amd64
