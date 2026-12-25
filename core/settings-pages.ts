@@ -30,6 +30,7 @@ import { AT_RISK, queueSetting, SLA_MAX, slaHoursOf } from "./review-next.ts";
 import { dockerStatus, LIMITS, normalizeSandbox, SANDBOX_TIMEOUTS, sandboxConfig, sandboxReady } from "./sandbox.ts";
 import { analyzerAsset, analyzerBin, ANALYZER_IDS, ANALYZERS, canInstall, installAnalyzer, isAnalyzerId, removeAnalyzer } from "./analyzers.ts";
 import { guardedFetch } from "./outbound.net.ts";
+import { errorMessage, isLocalHost, isLocalUrl, isRecord } from "./values.ts";
 
 export type Option = { value: string | number; label: string; icon?: string };
 type FieldType = "text" | "password" | "select" | "multiselect" | "picker" | "number" | "range" | "checkbox" | "readonly" | "list" | "table" | "textarea" | "rows";
@@ -77,8 +78,7 @@ export interface SettingsPage {
 type LoginProvider = { label: string; pb: string };
 interface OAuthFlow { provider: string; state?: string; codeVerifier?: string; back: string; expires: number }
 export interface ForgeConnection { save(body: Body): Promise<void> }
-const isObj = (x: unknown): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x);
-const rec = (x: unknown): Record<string, unknown> => (isObj(x) ? x : {});
+const rec = (x: unknown): Record<string, unknown> => (isRecord(x) ? x : {});
 const arr = (x: unknown): unknown[] => (Array.isArray(x) ? x : []);
 const RULE_TONE: Record<RuleRow["status"], Tone> = { active: "ok", off: "muted", locked: "info", suggested: "warn" };
 function ruleTableRow(r: RuleRow): Row {
@@ -101,7 +101,7 @@ function ruleTableRow(r: RuleRow): Row {
     actions,
   };
 }
-const editedRow = (table: unknown, ok: (r: Record<string, unknown>) => boolean) => arr(rec(table).rows).find((r): r is Record<string, unknown> => isObj(r) && !!r.edited && ok(r));
+const editedRow = (table: unknown, ok: (r: Record<string, unknown>) => boolean) => arr(rec(table).rows).find((r): r is Record<string, unknown> => isRecord(r) && !!r.edited && ok(r));
 
 const mask = (secret: string | undefined) => (secret ? `\u2022\u2022\u2022\u2022${secret.slice(-4)}` : "");
 const byProvider = <T>(pick: (x: ProviderDef) => T) => Object.fromEntries(Object.entries(PROVIDERS).map(([k, x]) => [k, pick(x)]));
@@ -147,8 +147,7 @@ export function oauthProvider(id: string, current: Partial<OAuthProviderConfig> 
 const oidcUrl = (value: string, what: string): URL => {
   let u: URL;
   try { u = new URL(value); } catch { throw new Error(`${what} is not a URL`); }
-  const local = ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname);
-  if (u.username || u.password || u.hash || !(u.protocol === "https:" || (u.protocol === "http:" && local))) throw new Error(`${what} must be an https URL without credentials`);
+  if (u.username || u.password || u.hash || !(u.protocol === "https:" || (u.protocol === "http:" && isLocalHost(u.hostname)))) throw new Error(`${what} must be an https URL without credentials`);
   return u;
 };
 type OidcEndpoints = { issuer: string; authURL: string; tokenURL: string; userInfoURL: string; jwksURL: string };
@@ -157,10 +156,10 @@ async function discoverOidc(input: unknown): Promise<OidcEndpoints> {
   if (!issuer) throw new Error("Set the SSO issuer URL");
   if (oidcUrl(issuer, "Issuer URL").search) throw new Error("Issuer URL must not have a query");
   const where = `${issuer}/.well-known/openid-configuration`;
-  const res = await guardedFetch(`sso:${new URL(where).host}`, "OIDC discovery", where, { headers: { accept: "application/json" }, redirect: "error", signal: AbortSignal.timeout(10000) }).catch((e: Error) => { throw new Error(`OIDC discovery failed at ${where}: ${e.message}`); });
+  const res = await guardedFetch(`sso:${new URL(where).host}`, "OIDC discovery", where, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(10000) }).catch((e: Error) => { throw new Error(`OIDC discovery failed at ${where}: ${e.message}`); });
   if (!res.ok) throw new Error(`OIDC discovery failed at ${where}: ${res.status}`);
   const d: unknown = await res.json().catch(() => null);
-  if (!isObj(d)) throw new Error(`OIDC discovery failed at ${where}: not JSON`);
+  if (!isRecord(d)) throw new Error(`OIDC discovery failed at ${where}: not JSON`);
   if (typeof d.issuer !== "string" || d.issuer.replace(/\/+$/, "") !== issuer) throw new Error(`The discovery document names issuer ${String(d.issuer)}, not ${issuer}`);
   const ep = (k: string) => { const v = d[k]; if (typeof v !== "string" || !v) throw new Error(`The discovery document has no ${k}`); return oidcUrl(v, k).href; };
   return { issuer: d.issuer, authURL: ep("authorization_endpoint"), tokenURL: ep("token_endpoint"), userInfoURL: ep("userinfo_endpoint"), jwksURL: ep("jwks_uri") };
@@ -284,7 +283,7 @@ function ssoRow(id: string, current: Partial<OAuthProviderConfig>, on: boolean, 
 function listKind(engine: "llm" | "s1", c: { provider: string; baseUrl: string; apiKey: string }): string {
   if (engine === "s1") return c.provider === "jev" && c.apiKey ? "s1-typesafe" : S1_PROVIDERS[c.provider]?.listPrefix ? "s1-openrouter" : "";
   const p = PROVIDERS[c.provider] || PROVIDERS.custom;
-  return c.baseUrl && (c.apiKey || p.noKey || c.provider === "openrouter" || /localhost|127\.0\.0\.1/.test(c.baseUrl)) ? (p.api === "anthropic" ? "anthropic" : "openai") : "";
+  return c.baseUrl && (c.apiKey || p.noKey || c.provider === "openrouter" || isLocalUrl(c.baseUrl)) ? (p.api === "anthropic" ? "anthropic" : "openai") : "";
 }
 async function saveEngine(engine: "llm" | "s1", v: Body, localId: string | undefined, extra: ModelSetting = {}): Promise<void> {
   const provider = String(v.provider);
@@ -346,7 +345,7 @@ export const SETTINGS_PAGES: Record<string, SettingsPage> = {
           if (isForgeRepo(add)) await forgeOf(add).repoExists(add);
           else await ghAsync("repo", "view", add, "--json", "nameWithOwner");
         } catch (e) {
-          throw new Error(`Cannot access ${nativeRepo(add)}: check the name and ${isForgeRepo(add) ? FORGES[forgeId(add)].label : "GitHub"} credentials (${e instanceof Error ? e.message : String(e)})`);
+          throw new Error(`Cannot access ${nativeRepo(add)}: check the name and ${isForgeRepo(add) ? FORGES[forgeId(add)].label : "GitHub"} credentials (${errorMessage(e)})`);
         }
       }
       const before = await repos();
@@ -716,11 +715,11 @@ export const SETTINGS_PAGES: Record<string, SettingsPage> = {
         try {
           app = await forgeApi("user/applications/oauth2", { method: "POST", source: id, body: { name: "CodeOtter", redirect_uris: [`${APP_URL}/auth/callback`], confidential_client: true } });
         } catch (e) {
-          const status = isObj(e) ? e.status : undefined;
+          const status = isRecord(e) ? e.status : undefined;
           if (status === 401 || status === 403) throw new Error(`The ${f.label} access token cannot create OAuth apps: give it the write:user scope, or create one under ${f.url}/user/settings/applications`);
           throw e;
         }
-        if (!isObj(app) || !app.client_id || !app.client_secret) throw new Error(`${f.label} returned no OAuth client credentials`);
+        if (!isRecord(app) || !app.client_id || !app.client_secret) throw new Error(`${f.label} returned no OAuth client credentials`);
         await SETTINGS_PAGES.oauth.save({ [`${id}oauth`]: { enabled: true, clientId: app.client_id, clientSecret: app.client_secret } });
         return { message: `${f.label} OAuth app created. Sign-in with ${f.label} is on.` };
       }])),
@@ -1108,7 +1107,7 @@ SETTINGS_PAGES.mcp = {
   async load({ org = "" } = {}, user, view) {
     const me = user?.id || "";
     const owner = (await effectiveRole(user)) === "owner";
-    const fresh = view && isObj(view.create) ? freshMcpTokens.get(me) : undefined;
+    const fresh = view && isRecord(view.create) ? freshMcpTokens.get(me) : undefined;
     freshMcpTokens.delete(me);
     const url = mcpEndpoint(org);
     const names = owner && PB_URL ? new Map((await store.users()).map((u) => [u.id, userView(u).name])) : new Map<string, string>();
@@ -1176,7 +1175,7 @@ SETTINGS_PAGES.mcp = {
     return { sections, values };
   },
   async save(body, _scope, user) {
-    if (!isObj(body.create)) return;
+    if (!isRecord(body.create)) return;
     const { token } = await createMcpToken(user, body.create.name);
     freshMcpTokens.set(user?.id || "", token);
   },

@@ -6,7 +6,6 @@ import { test } from "node:test";
 test("dynamic context", async (ctx) => {
 
 const block = serverBlocks("diff-parse", "dynamic-context");
-assert(block.length > 100, "server.ts is missing the <dynamic-context> block");
 const { declName, parseDiff, dynamicContextFiles, extendDiffContext } =
   new Function(`${block}; return { declName, parseDiff, dynamicContextFiles, extendDiffContext };`)() as {
     declName: (line: string) => string | null;

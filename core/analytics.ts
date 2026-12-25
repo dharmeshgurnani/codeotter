@@ -10,6 +10,7 @@ import type { Severity } from "./engines.ts";
 import type { Usage } from "./models.ts";
 import type { ReviewRecord } from "./review.ts";
 import type { Cell, ReportSection, Tone } from "./views.ts";
+import { errorMessage } from "./values.ts";
 
 export const SEVERITIES: readonly Severity[] = ["high", "medium", "low", "nit"];
 export interface ReviewEvent {
@@ -83,7 +84,7 @@ export async function recordEvent(e: AnalyticsEvent): Promise<void> {
     await store.addEvent(e);
     if (appended++ % 200 === 0) await store.trimEvents(new Date(Date.now() - ANALYTICS_DAYS * DAY).toISOString());
   } catch (err) {
-    console.warn(`[analytics] ${err instanceof Error ? err.message : String(err)}`);
+    console.warn(`[analytics] ${errorMessage(err)}`);
   }
 }
 export const recordOutcome = (kind: OutcomeEvent["kind"], url: string, repo: string, count = 1) =>
@@ -173,7 +174,7 @@ export async function analyticsData(org = "", days = 30, g: Viewer = { role: "ow
       const x = reviewTimes(await recentlyMerged(repo, now), since.getTime());
       return [name, x.merged, x.firstReviewHours === null ? "" : { text: duration(x.firstReviewHours), mono: true, info: `Median of ${x.reviewed} with a dated first review` }, x.mergeHours === null ? "" : { text: duration(x.mergeHours), mono: true, info: `Median of ${x.merged}` }];
     } catch (e) {
-      return [name, { text: "unavailable", tone: "muted", info: e instanceof Error ? e.message : String(e) }, "", ""];
+      return [name, { text: "unavailable", tone: "muted", info: errorMessage(e) }, "", ""];
     }
   }));
 

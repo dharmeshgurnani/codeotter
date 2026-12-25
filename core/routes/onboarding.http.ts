@@ -3,7 +3,7 @@ import { Hono } from "hono";
 import type { Context } from "hono";
 import { makeForge } from "../forges.forge.ts";
 import { APP_URL, FORGE_IDS, forgeActive, forgeOrigin, FORGES } from "../config.ts";
-import { clearModelCache, contextNote, LOCAL_LLM, LOCAL_S1, modelReady, PROVIDERS } from "../providers.ts";
+import { clearModelCache, contextNote, LOCAL_LLM, LOCAL_S1, modelReady, PROVIDERS, S1_PROVIDERS } from "../providers.ts";
 import { downloadModel, downloadState, localStatus } from "../local-models.net.ts";
 import type { LocalModel } from "../local-models.net.ts";
 import { PB_URL, store } from "../store.net.ts";
@@ -12,7 +12,8 @@ import { llmConfig } from "../models.ts";
 import { AZURE_ORG_RE, entraTenant, FORGE_CONNECTIONS, LOGIN_PROVIDERS, oauthProvider, SETTINGS_PAGES } from "../settings-pages.ts";
 import { audit, settingsChanges } from "../audit.ts";
 import { guardedFetch } from "../outbound.net.ts";
-import { errorMessage, gate, isRecord, jsonBody, own } from "./middleware.http.ts";
+import { errorMessage } from "../values.ts";
+import { gate, isRecord, jsonBody, own } from "./middleware.http.ts";
 import type { Env } from "./middleware.http.ts";
 
 export const onboarding = new Hono<Env>();
@@ -32,6 +33,7 @@ async function status(c: Context<Env>) {
     repos: rs,
     llm: { provider: llm.provider, model: llm.model, baseUrl: llm.baseUrl, hasKey: !!llm.apiKey },
     llmProviders: Object.entries(PROVIDERS).filter(([, p]) => !p.local).map(([id, p]) => ({ id, label: p.label })),
+    s1Providers: Object.entries(S1_PROVIDERS).filter(([, p]) => !p.local).map(([id, p]) => ({ id, label: p.label })),
     localModels: {
       s1: LOCAL_S1.map((m) => ({ id: m.id, label: m.label, sizeMB: m.sizeMB, status: localStatus(m).state, info: contextNote(m) })),
       llm: LOCAL_LLM.map((m) => ({ id: m.id, label: m.label, sizeMB: m.sizeMB, status: localStatus(m).state })),

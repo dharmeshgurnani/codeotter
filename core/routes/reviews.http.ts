@@ -4,6 +4,7 @@ import type { Context } from "hono";
 import { streamSSE } from "hono/streaming";
 import { availableUpdate, FORGES } from "../config.ts";
 import { PB_URL, store } from "../store.net.ts";
+import { buildBlastMermaid } from "../comments.ts";
 import { openPrs, parsePrUrl } from "../git.ts";
 import { getRepoLearnings, setRepoLearnings } from "../context.ts";
 import type { InlineTarget } from "../review.ts";
@@ -176,9 +177,12 @@ export async function scoreResult(c: Context<Env>) {
   await assertRepo(c.get("viewer"), parsed(resolved.urlGuess).repo);
   if (c.req.path !== "/api/score") return c.redirect(`/review?pr=${encodeURIComponent(resolved.urlGuess)}`);
   const g = c.get("viewer");
-  const withPrompts = async (r: ReviewRecord) => ({ ...(await shownTo(g, r)), agentPrompts: reviewPrompts(r, parsed(resolved.urlGuess).repo) });
-  if (c.req.query("async") !== undefined) return c.json(await withPrompts(await startOrPollReview(ref, force, repo, c.req.query("part") || "")));
-  return c.json(await withPrompts(await score(ref, force, repo)));
+  const forPage = async (r: ReviewRecord) => {
+    const shown = await shownTo(g, r);
+    return { ...shown, agentPrompts: reviewPrompts(r, parsed(resolved.urlGuess).repo), blastGraph: shown.blast ? buildBlastMermaid(shown, { relatedUsages: true }) : "" };
+  };
+  if (c.req.query("async") !== undefined) return c.json(await forPage(await startOrPollReview(ref, force, repo, c.req.query("part") || "")));
+  return c.json(await forPage(await score(ref, force, repo)));
 }
 reviews.get("/score", review, scoreResult);
 

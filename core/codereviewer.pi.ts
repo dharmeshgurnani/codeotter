@@ -5,6 +5,7 @@ import { ensureSidecar } from "./local-models.net.ts";
 import { guardedFetch } from "./outbound.net.ts";
 import type { LocalModel } from "./local-models.net.ts";
 import type { LlmConfig } from "./models.ts";
+import { errorMessage } from "./values.ts";
 
 interface Hunk { file: string; diff: string; header?: string }
 const BATCH = 4;
@@ -12,7 +13,6 @@ export async function hunkComments(hunks: Hunk[], c: LlmConfig, signal?: AbortSi
   const timeout = AbortSignal.timeout(900000);
   const res = await guardedFetch(`llm:${c.provider}`, "CodeReviewer", `http://127.0.0.1:${await ensureSidecar(c.local as LocalModel)}/v1/review`, {
     method: "POST",
-    redirect: "error",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ hunks: hunks.map((h) => ({ file: h.file, diff: h.diff })) }),
     signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
@@ -67,7 +67,7 @@ export function codeReviewerStream(c: LlmConfig, { hunks }: CodeReviewerInput, s
       out.push({ type: "done", reason: "toolUse", message });
     } catch (e) {
       message.stopReason = signal?.aborted ? "aborted" : "error";
-      message.errorMessage = e instanceof Error ? e.message : String(e);
+      message.errorMessage = errorMessage(e);
       out.push({ type: "error", reason: message.stopReason, error: message });
     }
     out.end();

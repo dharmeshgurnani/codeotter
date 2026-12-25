@@ -96,154 +96,6 @@ function sanitizeSummary(s: string) {
     .trim();
 }
 
-const HOTSPOT_RULES: [string, RegExp][] = [
-  ["migrations", /(^|\/)migrations\//i],
-  ["auth / security", /auth|acl|permission|middleware|secret|token/i],
-  ["payments / money", /payment|invoice|billing|stripe|fee/i],
-  ["public API routes", /(^|\/)(api|routes)\//i],
-  ["core domain", /\bcore\//],
-  ["dependencies", /package\.json|pnpm-lock\.yaml|yarn\.lock|package-lock\.json|go\.sum|Cargo\.lock/],
-  ["CI / deploy", /\.github\/|railway\.json|Dockerfile|docker-compose|\.gitlab-ci/],
-];
-
-function cleanMermaidText(s: string, max = 42) {
-  const clean = String(s || "")
-    .replace(/["[\]`<>]/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
-  return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean;
-}
-
-export function buildBlastMermaid(r: Review) {
-  const { pr: p, blast: b, review: v } = r;
-  const files = p.files?.length
-    ? p.files
-    : (v.walkthrough || []).map((w) => ({ path: w.file, additions: 0, deletions: 0 }));
-  const walkMap = new Map<string, string>();
-  for (const w of v.walkthrough || []) {
-    if (w?.file && w?.change) walkMap.set(w.file, w.change);
-  }
-
-  const out: string[] = [
-    "flowchart LR",
-    "  classDef pr fill:#111c2d,stroke:#38bdf8,stroke-width:2px,color:#f8fafc",
-    "  classDef cohort fill:#131b26,stroke:#64748b,stroke-width:1.5px,color:#f1f5f9",
-    "  classDef file fill:#0b1017,stroke:#334155,stroke-width:1px,color:#e2e8f0",
-    "  classDef hotspot fill:#291507,stroke:#f59e0b,stroke-width:2px,color:#fef3c7",
-    "  classDef test fill:#072415,stroke:#22c55e,stroke-width:1.5px,color:#dcfce7",
-  ];
-
-  const prHead = cleanMermaidText(p.headRefName || "head", 20);
-  const prBase = cleanMermaidText(p.baseRefName || "main", 18);
-  out.push(
-    `  PR["PR #${p.number}: ${prHead} -> ${prBase}<br/>${p.changedFiles} file(s) (+${p.additions} / -${p.deletions}) · Blast ${b.score}/100"]:::pr`,
-  );
-
-  const cohortMap = new Map<string, typeof files>();
-  for (const f of files) {
-    const parts = f.path.split("/");
-    const key = parts.length > 1 ? parts.slice(0, Math.min(2, parts.length - 1)).join("/") : "(root)";
-    cohortMap.set(key, [...(cohortMap.get(key) || []), f]);
-  }
-
-  const cohortEntries = [...cohortMap.entries()].slice(0, 6);
-  const cohortNodeIds = new Map<string, string>();
-
-  cohortEntries.forEach(([cohortKey, cFiles], cIdx) => {
-    const cid = `C${cIdx}`;
-    cohortNodeIds.set(cohortKey, cid);
-    const add = cFiles.reduce((n, f) => n + (f.additions || 0), 0);
-    const del = cFiles.reduce((n, f) => n + (f.deletions || 0), 0);
-    out.push(`  ${cid}["${cleanMermaidText(cohortKey, 26)} (${cFiles.length})<br/>+${add} / -${del}"]:::cohort`);
-    out.push(`  PR --> ${cid}`);
-  });
-
-  let fileCounter = 0;
-  const maxFilesShown = 8;
-  const hotspotLinks = new Map<string, Set<string>>();
-  for (const h of b.hotspots || []) hotspotLinks.set(h, new Set());
-
-  cohortEntries.forEach(([cohortKey, cFiles]) => {
-    const cid = cohortNodeIds.get(cohortKey)!;
-    for (const f of cFiles) {
-      for (const [hName, re] of HOTSPOT_RULES) {
-        if (re.test(f.path)) {
-          if (!hotspotLinks.has(hName)) hotspotLinks.set(hName, new Set());
-          hotspotLinks.get(hName)!.add(cid);
-        }
-      }
-      if (fileCounter >= maxFilesShown) continue;
-      const fid = `F${fileCounter++}`;
-      const base = f.path.split("/").pop() || f.path;
-      const isTest = /test|spec|__tests__/i.test(f.path);
-      const wChange = walkMap.get(f.path);
-      const summaryBit = wChange ? ` · ${cleanMermaidText(wChange, 22)}` : "";
-      const role = isTest ? "test" : "file";
-      const prefix = isTest ? "🧪 " : "";
-      out.push(
-        `  ${fid}["${prefix}${cleanMermaidText(base, 24)}<br/>+${f.additions} / -${f.deletions}${summaryBit}"]:::${role}`,
-      );
-      out.push(`  ${cid} --> ${fid}`);
-    }
-  });
-
-  if (files.length > maxFilesShown) {
-    const rem = files.length - maxFilesShown;
-    out.push(`  FMORE["+${rem} more modified file(s)<br/>In ${cohortMap.size} cohort(s)"]:::file`);
-    out.push(`  ${cohortNodeIds.values().next().value || "PR"} --> FMORE`);
-  }
-
-  let hIdx = 0;
-  for (const [hName, fromIds] of hotspotLinks.entries()) {
-    const hid = `H${hIdx++}`;
-    out.push(`  ${hid}["⚠️ Hotspot: ${cleanMermaidText(hName, 24)}<br/>Blast radius impact"]:::hotspot`);
-    if (fromIds.size) {
-      for (const src of fromIds) out.push(`  ${src} -.-> ${hid}`);
-    } else {
-      out.push(`  PR -.-> ${hid}`);
-    }
-  }
-
-  const testCount = b.testFiles ?? files.filter((f) => /test|spec|__tests__/i.test(f.path)).length;
-  if (testCount > 0) {
-    out.push(`  TVERIFY["🧪 ${testCount} Test File(s)<br/>Verifying cohort changes"]:::test`);
-    const firstCohort = cohortNodeIds.values().next().value || "PR";
-    out.push(`  ${firstCohort} --> TVERIFY`);
-  } else {
-    out.push(`  TNONE["⚠️ 0 Test Files<br/>No test coverage in diff"]:::hotspot`);
-    out.push(`  PR -.-> TNONE`);
-  }
-
-  if (r.outsideDiffImpact?.callers?.length) {
-    out.push("  classDef outside fill:#261205,stroke:#ea580c,stroke-width:1.5px,color:#ffedd5");
-    const topCallers = r.outsideDiffImpact.callers.slice(0, 4);
-    topCallers.forEach((c, idx) => {
-      const ocid = `OC${idx}`;
-      const baseFile = c.file.split("/").pop() || c.file;
-      out.push(`  ${ocid}["🌐 Outside: ${cleanMermaidText(baseFile, 18)}:${c.line}<br/>calls ${cleanMermaidText(c.symbol, 16)}()"]:::outside`);
-      const firstCohort = cohortNodeIds.values().next().value || "PR";
-      out.push(`  ${firstCohort} -.->|calls ${cleanMermaidText(c.symbol, 14)}| ${ocid}`);
-    });
-  }
-
-  const related = r.outsideDiffImpact?.relatedCallers ?? [];
-  const hidden = r.outsideDiffImpact?.relatedHidden ?? 0;
-  if (related.length || hidden) {
-    out.push("  classDef related fill:#1e1033,stroke:#a855f7,stroke-width:1.5px,color:#f3e8ff");
-    related.slice(0, 6).forEach((c, idx) => {
-      const base = c.file.split("/").pop() || c.file;
-      out.push(`  RC${idx}["🔗 ${cleanMermaidText(repoLabel(c.repo || ""), 26)}<br/>${cleanMermaidText(base, 18)}${c.line ? `:${c.line}` : ""} uses ${cleanMermaidText(c.symbol, 16)}"]:::related`);
-      out.push(`  PR -.->|${cleanMermaidText(c.symbol, 14)}| RC${idx}`);
-    });
-    if (hidden) {
-      out.push(`  RCH["🔗 ${hidden} usage(s) in repositories not assigned to you"]:::related`);
-      out.push("  PR -.-> RCH");
-    }
-  }
-
-  return out.join("\n");
-}
-
 const RELATED_TONE = { ok: "ok", unsupported: "muted", failed: "bad", timeout: "warn", skipped: "muted" } as const;
 const RELATED_TEXT = { ok: "Searched", unsupported: "No code search", failed: "Failed", timeout: "Timed out", skipped: "Skipped" } as const;
 export function RelatedRepos({ o }: { o: Review["outsideDiffImpact"] }) {
@@ -369,6 +221,7 @@ export function ReviewPage({ forgeUrls = {}, org = "", pr, repo: repoHint, force
             return {
               ...d,
               blast: d.blast?.score ? d.blast : prev.blast,
+              blastGraph: d.blast?.score ? d.blastGraph : prev.blastGraph,
               gates: d.gates?.length ? d.gates : prev.gates,
               review: { ...d.review, scores: prev.review.scores },
             };
@@ -926,7 +779,7 @@ export function ReviewPage({ forgeUrls = {}, org = "", pr, repo: repoHint, force
         </AnimateCode>
       </div>
 
-      <MermaidDiagram code={buildBlastMermaid(r)} className="my-0 rounded-[10px] border-border" />
+      {r.blastGraph ? <MermaidDiagram code={r.blastGraph} className="my-0 rounded-[10px] border-border" /> : null}
 
       <PrTools org={org} prUrl={p.url} />
     </div>

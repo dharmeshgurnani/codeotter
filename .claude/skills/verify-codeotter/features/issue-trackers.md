@@ -25,7 +25,7 @@ An admin connects Jira, Linear or GitHub Projects. When a pull request's title, 
 - `core/context.ts`: `fetchLinkedIssues`, which merges git-server issues with tracker tickets.
 - `core/engines.ts`: the `issue_requirements` gate and the linked-issue block in the prompt.
 - `core/comments.ts`: the `Linked issue(s)` line in the scores comment.
-- `web/src/review-page.tsx`: the linked-issue badges and the `Issue requirements` check row.
+- `web/src/review-page.tsx`: the linked-issue badges and the `Issue requirements` check row, shown only when the decision model answered that gate.
 
 ## Driving it with control
 

@@ -4,7 +4,8 @@ import { readsFiles, runReviewAgent } from "./agent.pi.ts";
 import type { AgentLog } from "./agent.pi.ts";
 import type { RepoFiles } from "./repo-files.ts";
 import { blastRadius, compressDiff, splitHunks } from "./diff.ts";
-import { addedLines, hunksOf, parseDiff } from "./diff-parse.ts";
+import { addedLines, beforeHunk, hunksOf, parseDiff } from "./diff-parse.ts";
+import { parseJsonReply } from "./values.ts";
 import { extractHeadSha, issueLabel, REVIEW_DEFAULTS, ruleId } from "./context.ts";
 import { diffFiles, pathInstructionBlock } from "./repo-rules.ts";
 import { analyzerPrompt, isAnalyzerId } from "./analyzers.ts";
@@ -269,7 +270,7 @@ export async function verifyFindingsWithSystemOne(findings: Finding[], s1: S1Con
 const S1_FIXED_CHECK = "The code change fixes the problem the review comment describes.";
 const S1_FIXED_MIN = 0.5;
 const BLANK = "\n\n";
-const fixedCommentText = (f: Finding) => `[${f.severity}] ${f.file}${f.line ? `:${f.line}` : ""}: ${f.title}\n${String(f.detail || "").split(`${BLANK}@@`)[0].slice(0, 800)}`;
+const fixedCommentText = (f: Finding) => `[${f.severity}] ${f.file}${f.line ? `:${f.line}` : ""}: ${f.title}\n${beforeHunk(String(f.detail || "")).slice(0, 800)}`;
 export async function confirmFixedFindings(findings: Finding[], deltaDiff: string, s1: S1Config | null, llm: LlmConfig | null): Promise<Finding[]> {
   if (!findings.length || !deltaDiff.trim()) return [];
   if (s1?.enabled) {
@@ -293,9 +294,9 @@ ${list}
 
 Diff since the comments:
 ${compressDiff(deltaDiff, Math.max(0, Math.min(60000, llm.contextChars ? llm.contextChars - list.length - 1000 : Infinity))).diff}`, { ...llm, temperature: 0 });
-  let out: { fixed?: unknown };
+  let out: Record<string, unknown>;
   try {
-    out = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1));
+    out = parseJsonReply(text);
   } catch {
     throw new Error(`${llm.provider}/${llm.model} did not return valid JSON when checking fixed comments`);
   }
@@ -376,7 +377,7 @@ export function deriveSuggestionFromDetail(raw: unknown, diff = ""): Finding {
       suggestion = sugFence[1].replace(/\r?\n$/, "");
       detail = detail.replace(sugFence[0], "").trim();
     } else {
-      const explanationPart = detail.split("\n\n@@")[0] || detail;
+      const explanationPart = beforeHunk(detail) || detail;
       const codeFence = explanationPart.match(/```(?:[a-zA-Z0-9_-]*)\r?\n([\s\S]*?)```/);
       if (codeFence && codeFence[1].trim()) {
         const inner = codeFence[1].replace(/\r?\n$/, "");
@@ -468,9 +469,9 @@ ${list}
 
 Diff:
 ${compressDiff(diff, Math.max(0, Math.min(r.diffChars, c.contextChars ? c.contextChars - list.length - 1000 : Infinity))).diff}`, { ...c, temperature: 0 });
-  let out: { scores?: unknown };
+  let out: Record<string, unknown>;
   try {
-    out = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1));
+    out = parseJsonReply(text);
   } catch {
     throw new Error(`${c.provider}/${c.model} did not return valid JSON when checking its findings`);
   }

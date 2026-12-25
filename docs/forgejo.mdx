@@ -24,7 +24,7 @@ The token account must have access to the repositories. Environment defaults are
 
 ### Enable Forgejo sign-in (optional)
 
-Select **Create app** on the Forgejo row (the access token needs the `write:user` scope), or create an OAuth2 application under your Forgejo **Settings → Applications**. Register the callback shown in CodeOtter's **Settings → System → Auth providers**, typically `https://codeotter.example.com/auth/callback`. Save its client ID and secret in the **Forgejo** section and enable it.
+Select **Create app** on the Forgejo row (the access token needs the `write:user` scope), or create an OAuth2 application under your Forgejo **Settings → Applications**. Register the callback shown in CodeOtter's **Settings → System → Auth providers**, typically `https://codeotter.example.com/auth/callback`. Save its client ID and secret in the settings of the **Forgejo** row and switch the row on.
 
 Set `APP_URL` to CodeOtter's public address. GitHub OAuth can stay enabled or be disabled independently. PocketBase is required for sign-in.
 
@@ -33,7 +33,7 @@ Set `APP_URL` to CodeOtter's public address. GitHub OAuth can stay enabled or be
 
 ### Add repositories
 
-Add the full Forgejo repository URL in **Settings → Manage repositories**. Within a Forgejo organization, plain `owner/name` also selects Forgejo. Discovery uses the saved access token; OAuth login alone does not give the shared review service repository access. GitHub repository credentials still come from `gh` / `GH_TOKEN`.
+Add the full Forgejo repository URL in **Settings → Workspace → Manage repositories**. Within a Forgejo organization, plain `owner/name` also selects Forgejo. Discovery uses the saved access token; OAuth login alone does not give the shared review service repository access. GitHub repository credentials still come from `gh` / `GH_TOKEN`.
 
 </Step>
 <Step>

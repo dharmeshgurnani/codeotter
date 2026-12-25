@@ -80,7 +80,13 @@ test("http routes", async (ctx) => {
     for (const id of ["gemini", "groq", "deepseek", "ollama", "custom"]) assert.ok(list.some((p) => p.id === id), id);
     assert.equal(list.find((p) => p.id === "openai")?.label, "OpenAI (ChatGPT)");
   }
-  ctx.diagnostic("onboarding status lists the hosted language model providers");
+  {
+    const { S1_PROVIDERS } = await import("../core/providers.ts");
+    const [, body] = await json(await app.request("/api/onboarding"));
+    assert.deepEqual(body.s1Providers, Object.entries(S1_PROVIDERS).filter(([, p]) => !p.local).map(([id, p]) => ({ id, label: p.label })));
+    assert.deepEqual((body.s1Providers as { id: string }[]).map((p) => p.id), ["jev", "jev_openrouter", "clef", "sarvam", "custom"]);
+  }
+  ctx.diagnostic("onboarding status lists the hosted providers of both engines");
 
   {
     writeFileSync(join(home, "analytics.jsonl"), `${JSON.stringify({ kind: "dismissed", url: "https://github.com/acme/api/pull/1", repo: "acme/api", at: new Date(Date.now() - 400 * 864e5).toISOString(), count: 1 })}\n`);
@@ -153,4 +159,31 @@ test("http routes", async (ctx) => {
     assert.notEqual((await app.request(`/api/review-stream?pr=${encodeURIComponent(url)}&org=other`)).status, 200, "another organization");
   }
   ctx.diagnostic("the review stream replays, follows and ends");
+
+  {
+    const { store } = await import("../core/store.net.ts");
+    const { formatReviewComment } = await import("../core/comments.ts");
+    const url = "https://github.com/acme/api/pull/12";
+    const record = {
+      pr: { url, number: 12, title: "Totals", body: "", author: { login: "dev" }, baseRefName: "main", headRefName: "tax", changedFiles: 1, additions: 3, deletions: 1, files: [{ path: "src/auth/latest.ts", additions: 3, deletions: 1 }], commits: [] },
+      blast: { score: 42, files: 1, lines: 4, dirs: 1, hotspots: ["auth / security"], testFiles: 0, outsideCallers: 0, outsideFiles: 0 },
+      review: { summary: "Adds tax.", verdict: "comment", scores: { quality: 80 }, findings: [], walkthrough: [null, { file: "src/auth/latest.ts", change: "Adds tax" }] },
+      outsideDiffImpact: { symbols: ["total"], callers: [], outsideCallers: 0, uniqueFiles: 0, formatted: "", related: [{ repo: "acme/web", status: "ok", callers: 1, files: 1 }], relatedCallers: [{ repo: "acme/web", symbol: "total", file: "src/cart.ts", line: 7, snippet: "total()" }] },
+      gates: [], engines: { llm: "m", s1: null }, model: "m", guide: null, learnings: [], linkedIssues: [], gitHistory: { prCommits: [] }, at: new Date().toISOString(),
+    } as unknown as Parameters<typeof store.put>[0];
+    await store.put(record);
+    const [status, body] = await json(await app.request(`/api/score?pr=${encodeURIComponent(url)}&org=acme&async=1`));
+    assert.equal(status, 200, JSON.stringify(body));
+    const graph = String(body.blastGraph);
+    assert.match(graph, /^flowchart LR\n/);
+    assert.match(graph, /Blast 42\/100/);
+    assert.match(graph, /F0\["latest\.ts<br\/>\+3 \/ -1 · Adds tax"\]:::file/, "a name that only contains 'test' is not a test file");
+    assert.match(graph, /C0 -\.-> H0/);
+    assert.match(graph, /RC0\["🔗 acme\/web<br\/>cart\.ts:7 uses total"\]:::related/);
+    const comment = formatReviewComment(record);
+    assert.match(comment, /1 usage\(s\) in 1 repository/);
+    assert.ok(!comment.includes("acme/web") && !comment.includes("cart.ts"), "a posted comment names no related repository");
+    assert.ok(!("blastGraph" in ((await store.get(url)) ?? {})), "the graph is not stored");
+  }
+  ctx.diagnostic("a stored review is answered with its blast radius graph; posted comments keep related repositories to totals");
 });

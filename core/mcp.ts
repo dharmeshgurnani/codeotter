@@ -11,6 +11,7 @@ import { reviewerParam, reviewNext } from "./review-next.ts";
 import { assertRepo, checkRepoScope, requestOrg, seesAll, visibleRepos } from "./access.ts";
 import { forViewer } from "./related.ts";
 import { repoOf } from "./views.ts";
+import { errorMessage, isRecord } from "./values.ts";
 import type { Viewer } from "./access.ts";
 import type { ReviewRecord } from "./review.ts";
 
@@ -45,7 +46,6 @@ interface LocalMcpOps {
 interface ServerMcpContext { mode: "server"; viewer: Viewer; org: string; reviewDiff: ReviewDiff }
 type McpContext = { mode: "local"; ops: LocalMcpOps } | ServerMcpContext;
 
-const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const optString = (v: unknown, name: string, maxLen = 500_000): string | undefined => {
   if (v === undefined || v === null) return undefined;
   if (typeof v !== "string") throw invalidParams(`Invalid params: '${name}' must be a string`);
@@ -336,12 +336,12 @@ async function callTool(name: string, rawArgs: unknown, ctx: McpContext): Promis
     return await runTool(name, rawArgs, ctx);
   } catch (err) {
     if (isRpcParamError(err)) throw err;
-    return toolError(err instanceof Error ? err.message : String(err));
+    return toolError(errorMessage(err));
   }
 }
 
 async function runTool(name: string, rawArgs: unknown, ctx: McpContext): Promise<unknown> {
-  if (!isObj(rawArgs)) throw invalidParams("Invalid params: 'arguments' must be an object");
+  if (!isRecord(rawArgs)) throw invalidParams("Invalid params: 'arguments' must be an object");
 
   if (name === "codeotter_review_diff") {
     const diff = rawArgs.diff;
@@ -439,12 +439,12 @@ async function runTool(name: string, rawArgs: unknown, ctx: McpContext): Promise
 const rpcResult = (id: JsonRpcResponse["id"], result: unknown): JsonRpcResponse => ({ jsonrpc: "2.0", id, result });
 const rpcError = (id: JsonRpcResponse["id"], code: number, message: string): JsonRpcResponse => ({ jsonrpc: "2.0", id, error: { code, message } });
 const namedParams = (params: unknown): { name: string; args: unknown } => {
-  if (!isObj(params) || typeof params.name !== "string" || !params.name) throw invalidParams("Invalid params: 'name' must be a non-empty string");
+  if (!isRecord(params) || typeof params.name !== "string" || !params.name) throw invalidParams("Invalid params: 'name' must be a non-empty string");
   return { name: params.name, args: params.arguments };
 };
 
 export async function handleMcpMessage(raw: unknown, ctx: McpContext): Promise<JsonRpcResponse | null> {
-  if (!isObj(raw)) return rpcError(null, -32600, "Invalid Request: expected a JSON-RPC request object");
+  if (!isRecord(raw)) return rpcError(null, -32600, "Invalid Request: expected a JSON-RPC request object");
   const hasId = Object.hasOwn(raw, "id") && raw.id !== undefined;
   const rawId = hasId ? raw.id : undefined;
   if (hasId && rawId !== null && typeof rawId !== "string" && typeof rawId !== "number") return rpcError(null, -32600, "Invalid Request: 'id' must be a string, number or null");
@@ -457,7 +457,7 @@ export async function handleMcpMessage(raw: unknown, ctx: McpContext): Promise<J
 
   try {
     if (method === "initialize") {
-      const requestedVersion = isObj(params) ? params.protocolVersion : undefined;
+      const requestedVersion = isRecord(params) ? params.protocolVersion : undefined;
       return rpcResult(id, {
         protocolVersion: negotiateVersion(requestedVersion),
         capabilities: { tools: {}, prompts: {} },
@@ -479,7 +479,7 @@ export async function handleMcpMessage(raw: unknown, ctx: McpContext): Promise<J
 
     if (method === "prompts/get") {
       const { name, args: rawPromptArgs = {} } = namedParams(params);
-      if (!isObj(rawPromptArgs)) throw invalidParams("Invalid params: 'arguments' must be an object");
+      if (!isRecord(rawPromptArgs)) throw invalidParams("Invalid params: 'arguments' must be an object");
       const args: Record<string, string> = {};
       for (const [k, v] of Object.entries(rawPromptArgs)) {
         if (v !== undefined && v !== null) args[k] = String(v);
@@ -490,6 +490,6 @@ export async function handleMcpMessage(raw: unknown, ctx: McpContext): Promise<J
     return rpcError(id, -32601, `Method not found: ${method}`);
   } catch (err) {
     if (isRpcParamError(err)) return rpcError(id, err.rpcCode, err.message);
-    return rpcError(id, -32603, err instanceof Error ? err.message : String(err));
+    return rpcError(id, -32603, errorMessage(err));
   }
 }

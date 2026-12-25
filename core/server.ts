@@ -4,12 +4,11 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { CODEOTTER_HOME, forgeOrigin, FORGES, IS_SERVER, PORT, REPO, ROOT, setForgeConfig } from "./config.ts";
 import type { ForgeSettings } from "./config.ts";
-import { PROVIDERS } from "./providers.ts";
 import { stopSidecars } from "./local-models.net.ts";
 import { PB_URL, store } from "./store.net.ts";
 import { requestOrg } from "./access.ts";
 import { applyGithubToken, forgeId, openPrs, parsePrUrl, readPr, repos } from "./git.ts";
-import { llmConfig, s1Config } from "./models.ts";
+import { isLlmReady, llmConfig, s1Config } from "./models.ts";
 import type { LlmConfig, S1Config } from "./models.ts";
 import type { Guide } from "./context.ts";
 import { blastRadius } from "./diff.ts";
@@ -111,7 +110,7 @@ export async function reviewDiff({ title = "Local changes", body = "", diff, fil
     ? { provider: llm.provider || "custom", api: llm.provider === "anthropic" ? "anthropic" : "openai", baseUrl: llm.baseUrl || "", model: llm.model, apiKey: llm.apiKey || "", source: "settings" as const }
     : saved), signal: signal ?? undefined };
   const s1: S1Config = { ...s1Saved, signal: signal ?? undefined };
-  const llmReady = c.local ? c.enabled : !!c.model && (!!c.apiKey || !!PROVIDERS[c.provider]?.noKey || /localhost|127\.0\.0\.1/.test(c.baseUrl));
+  const llmReady = isLlmReady(c);
   if (!llmReady && !s1.enabled) throw new Error(noModelMessage(llm, c.provider, saved));
   if (llmReady && c.api === "codereviewer" && !s1.enabled) throw new Error(`${c.local?.label} writes review comments only. Configure a System One model for scores.`);
   const sum = (k: "additions" | "deletions") => files.reduce((n, f) => n + (Number(f[k]) || 0), 0);

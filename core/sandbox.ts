@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { IS_SERVER } from "./config.ts";
 import { escapeRegExp } from "./regexp.ts";
+import { errorMessage, isRecord } from "./values.ts";
 import { store } from "./store.net.ts";
 import { askModel, askSystemOne } from "./models.ts";
 import type { LlmConfig, S1Config, S1Questions } from "./models.ts";
@@ -139,7 +140,7 @@ export function parseTargetChoice(text: string, allowed: string[]): { targets: s
   if (!m) throw new Error("The model's test target choice was not JSON");
   let o: unknown;
   try { o = JSON.parse(m[0]); } catch { throw new Error("The model's test target choice was not JSON"); }
-  const targets = o && typeof o === "object" && !Array.isArray(o) ? (o as Record<string, unknown>).targets : undefined;
+  const targets = isRecord(o) ? o.targets : undefined;
   if (!Array.isArray(targets)) throw new Error("The model's test target choice had no targets list");
   return validateTargets(targets, allowed);
 }
@@ -460,7 +461,7 @@ export async function runSandbox({ settings: s, sha, source, files, llm = null, 
     }
     return done("error", "No test step ran");
   } catch (e) {
-    return done("error", e instanceof Error ? e.message : String(e));
+    return done("error", errorMessage(e));
   } finally {
     await Promise.all(removals);
     trees.delete(base);

@@ -2,13 +2,13 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { isRecord } from "../core/values.ts";
 
 type McpConnection = { url: string; token: string; org: string };
 type ProbeResult = { server: string; version: string; tools: number };
 
 export const connectionFile = () => process.env.CODEOTTER_CONNECTION_FILE || join(homedir(), ".codeotter", "connection.json");
 const ORG_RE = /^[\w.~-]+$/;
-const isObj = (x: unknown): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x);
 
 export function mcpEndpoint(rawUrl: string, org: string | null = null): string {
   let u: URL;
@@ -37,7 +37,7 @@ export function readConnection(): McpConnection | null {
   if (!existsSync(file)) return null;
   let raw: unknown;
   try { raw = JSON.parse(readFileSync(file, "utf8")); } catch { return null; }
-  if (!isObj(raw) || typeof raw.url !== "string" || !raw.url) return null;
+  if (!isRecord(raw) || typeof raw.url !== "string" || !raw.url) return null;
   return { url: raw.url, token: typeof raw.token === "string" ? raw.token : "", org: typeof raw.org === "string" ? raw.org : "" };
 }
 
@@ -80,20 +80,20 @@ async function rpc(endpoint: string, token: string, id: number, method: string, 
   let data: unknown = null;
   try { data = body ? JSON.parse(body) : null; } catch {}
   if (!res.ok) {
-    const msg = isObj(data) && typeof data.error === "string" ? data.error : body.slice(0, 200) || res.statusText;
+    const msg = isRecord(data) && typeof data.error === "string" ? data.error : body.slice(0, 200) || res.statusText;
     throw new Error(res.status === 401 || res.status === 403 ? `Refused (${res.status}): ${msg}` : `Server answered ${res.status}: ${msg}`);
   }
-  if (!isObj(data)) throw new Error("Not an MCP server: unexpected reply");
-  if (isObj(data.error)) throw new Error(`MCP error: ${String(data.error.message || "unknown")}`);
+  if (!isRecord(data)) throw new Error("Not an MCP server: unexpected reply");
+  if (isRecord(data.error)) throw new Error(`MCP error: ${String(data.error.message || "unknown")}`);
   return data.result;
 }
 
 export async function probeConnection(conn: McpConnection): Promise<ProbeResult> {
   const endpoint = mcpEndpoint(conn.url, conn.org || null);
   const init = await rpc(endpoint, conn.token, 1, "initialize", { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "codeotter-cli", version: "1" } });
-  const info = isObj(init) && isObj(init.serverInfo) ? init.serverInfo : {};
+  const info = isRecord(init) && isRecord(init.serverInfo) ? init.serverInfo : {};
   const tools = await rpc(endpoint, conn.token, 2, "tools/list");
-  return { server: String(info.name || "unknown"), version: String(info.version || ""), tools: isObj(tools) && Array.isArray(tools.tools) ? tools.tools.length : 0 };
+  return { server: String(info.name || "unknown"), version: String(info.version || ""), tools: isRecord(tools) && Array.isArray(tools.tools) ? tools.tools.length : 0 };
 }
 
 export const maskToken = (token: string) => (token ? `${token.slice(0, 4)}…${token.slice(-4)}` : "none");

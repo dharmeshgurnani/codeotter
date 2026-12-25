@@ -98,7 +98,7 @@ export async function listModels(kind: string, c: ModelListConfig): Promise<Mode
   const base = (c.baseUrl || "").replace(/\/+$/, "");
   const limitKey: OutboundKey = `${kind.startsWith("s1") ? "s1" : "llm"}:${c.provider || "custom"}`;
   const get = async (url: string, headers: Record<string, string>) => {
-    const r = await guardedFetch(limitKey, PROVIDERS[String(c.provider)]?.label || S1_PROVIDERS[String(c.provider)]?.label || "Model provider", url, { headers, redirect: "error", signal: AbortSignal.timeout(10000) });
+    const r = await guardedFetch(limitKey, PROVIDERS[String(c.provider)]?.label || S1_PROVIDERS[String(c.provider)]?.label || "Model provider", url, { headers, signal: AbortSignal.timeout(10000) });
     if (!r.ok) throw new Error(`Model list failed: HTTP ${r.status}`);
     return r;
   };

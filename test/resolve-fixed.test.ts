@@ -5,6 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { serverBlock } from "./helpers/server-blocks.ts";
+import { beforeHunk } from "../core/diff-parse.ts";
+import { parseJsonReply } from "../core/values.ts";
 
 process.env.CODEOTTER_HOME = mkdtempSync(join(tmpdir(), "codeotter-resolve-"));
 const { makeForge } = await import("../core/forges.forge.ts");
@@ -21,10 +23,11 @@ test("resolve fixed comments", async (ctx) => {
   {
     const prompts: string[] = [];
     let s1Answer = 0.9;
-    const confirm = new Function("askModel", "askSystemOne", "compressDiff", `${serverBlock("fixed-check")}; return confirmFixedFindings;`)(
+    const confirm = new Function("askModel", "askSystemOne", "compressDiff", "beforeHunk", "parseJsonReply", `${serverBlock("fixed-check")}; return confirmFixedFindings;`)(
       async (p: string) => { prompts.push(p); return 'Sure: {"fixed":[{"index":0,"fixed":true},{"index":1,"fixed":false}]}'; },
       async (_state: unknown, q: Record<string, unknown>) => ({ [Object.keys(q)[0]]: { noul: s1Answer } }),
       (d: string) => ({ diff: d }),
+      beforeHunk, parseJsonReply,
     ) as (f: F[], d: string, s1: object | null, llm: object | null) => Promise<F[]>;
     const llm = { provider: "test", model: "stub", api: "openai" };
     assert.deepEqual(await confirm([fixedFinding, otherFinding], delta, null, llm), [fixedFinding]);

@@ -9,6 +9,7 @@ import type { CodeReviewerInput } from "./codereviewer.pi.ts";
 import { addUsage } from "./models.ts";
 import type { LlmConfig } from "./models.ts";
 import type { RepoFiles } from "./repo-files.ts";
+import { errorMessage } from "./values.ts";
 
 export type AgentEntry =
   | { type: "start"; model: string; tools: string[]; note?: string }
@@ -170,7 +171,7 @@ export async function runReviewAgent<T>({ prompt, c, submit, accept, files = nul
       try {
         result = { value: accept((args || {}) as Record<string, unknown>) };
       } catch (e) {
-        refused = e instanceof Error ? e.message : String(e);
+        refused = errorMessage(e);
         refusals++;
         throw e;
       }
@@ -229,7 +230,7 @@ export async function runReviewAgent<T>({ prompt, c, submit, accept, files = nul
     throw new Error(`${c.provider}/${c.model} did not submit a review in ${steps} step(s)${said ? `: ${said.slice(0, 200)}` : ""}`);
   } catch (e) {
     settle();
-    events.add({ type: "end", steps, error: e instanceof Error ? e.message : String(e) });
+    events.add({ type: "end", steps, error: errorMessage(e) });
     throw e;
   } finally {
     stop.removeEventListener("abort", abort);

@@ -7,6 +7,7 @@ import { delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "no
 import { parseDiff } from "./diff-parse.ts";
 import type { DiffHunk } from "./diff-parse.ts";
 import { runtimeDir } from "./providers.ts";
+import { errorMessage, isRecord } from "./values.ts";
 import { clearDownload, downloadFile, downloadState, findPython, setDownload, TAR } from "./local-models.net.ts";
 
 export const ANALYZER_IDS = ["gitleaks", "semgrep", "trivy"] as const;
@@ -105,7 +106,6 @@ const ENV_KEEP = /^(PATH|Path|PATHEXT|HOME|USERPROFILE|APPDATA|LOCALAPPDATA|TMPD
 /** The environment analyzers and their installs get: system paths, proxy and CA settings, never CodeOtter's credentials. */
 export const toolEnv = (extra: Record<string, string> = {}, src: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv => ({ ...Object.fromEntries(Object.entries(src).filter(([k, v]) => ENV_KEEP.test(k) && v !== undefined)), ...extra });
 const CONTROL_FILE = /^(\.gitleaks\.toml|\.gitleaksignore|\.semgrepignore|\.semgrep\.ya?ml|trivy\.ya?ml|\.trivyignore(\.yaml)?|trivy-secret\.yaml)$/i;
-const errMessage = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 export async function installAnalyzer(id: AnalyzerId): Promise<void> {
   const a = ANALYZERS[id];
@@ -126,7 +126,7 @@ export async function installAnalyzer(id: AnalyzerId): Promise<void> {
       await exec(py, ["-m", "pip", "install", "--quiet", a.install.pkg], { timeoutMs: 1800000, env: toolEnv() }).then(must);
       if (!existsSync(installedBin(id))) throw new Error(`${a.install.pkg} installed no ${a.bin} executable`);
     } catch (e) {
-      error = errMessage(e);
+      error = errorMessage(e);
     }
     setDownload(key, { ...st, active: false, error });
     return;
@@ -145,7 +145,7 @@ export async function installAnalyzer(id: AnalyzerId): Promise<void> {
     if (!existsSync(installedBin(id))) for (const d of readdirSync(dir)) { const inner = join(dir, d, `${a.bin}${EXE}`); if (existsSync(inner)) renameSync(inner, installedBin(id)); }
     if (!existsSync(installedBin(id))) throw new Error(`${asset.file} did not contain ${a.bin}`);
   } catch (e) {
-    error = errMessage(e);
+    error = errorMessage(e);
   } finally {
     rmSync(archive, { force: true });
   }
@@ -230,7 +230,7 @@ const rel = (p: unknown, root: string): string => {
 };
 const txt = (x: unknown, max: number): string => String(x ?? "").replace(/<!--[\s\S]*?(-->|$)/g, "").replace(/\s+/g, " ").trim().slice(0, max);
 const num = (x: unknown): number => (Number.isFinite(Number(x)) && Number(x) > 0 ? Math.round(Number(x)) : 0);
-const obj = (x: unknown): Record<string, unknown> => (x && typeof x === "object" && !Array.isArray(x) ? (x as Record<string, unknown>) : {});
+const obj = (x: unknown): Record<string, unknown> => (isRecord(x) ? x : {});
 const list = (x: unknown): unknown[] => (Array.isArray(x) ? x : []);
 
 export function parseGitleaks(json: string, root = ""): { results: AnalyzerResult[]; secrets: string[] } {
@@ -325,7 +325,7 @@ export async function runAnalyzers(files: Map<string, string>, diff: string, ids
         const kept = onChangedLines(all, changed);
         return { run: run("ok", all.length, kept.length), results: kept };
       } catch (e) {
-        return { run: run("failed", 0, 0, errMessage(e)), results: [] };
+        return { run: run("failed", 0, 0, errorMessage(e)), results: [] };
       }
     }));
     const results = runs.flatMap((r) => r.results).slice(0, 40).map((r, i) => ({ ...r, ref: `A${i + 1}`, rule: redact(r.rule, secrets), message: redact(r.message, secrets) }));

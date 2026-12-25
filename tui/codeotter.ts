@@ -11,6 +11,7 @@ import { refusesTemperature } from "../core/sampling.ts";
 import { text } from "./review-output.ts";
 import { clearConnection, clientCommands, connectionFile, maskToken, probeConnection, readConnection, remoteTarget, saveConnection } from "./mcp-connection.ts";
 import { isTestFile } from "../core/test-files.ts";
+import { isRecord } from "../core/values.ts";
 import { starLineOnce } from "./star-line.ts";
 import type { ScoreKey, Severity } from "../core/engines.ts";
 
@@ -666,7 +667,7 @@ function startMcpServer(options: { url?: string | null; org?: string | null; loc
     if (res.status === 202) return null;
     const textBody = await res.text();
     if (!res.ok) {
-      const id = raw && typeof raw === "object" && !Array.isArray(raw) && "id" in raw ? (raw as { id?: unknown }).id ?? null : null;
+      const id = isRecord(raw) ? raw.id ?? null : null;
       return { jsonrpc: "2.0", id, error: { code: -32603, message: `Remote MCP server error (${res.status}): ${textBody.slice(0, 300)}` } };
     }
     return textBody ? JSON.parse(textBody) : null;
@@ -684,9 +685,7 @@ function startMcpServer(options: { url?: string | null; org?: string | null; loc
         } catch {
           return send({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } });
         }
-        if (req && typeof req === "object" && !Array.isArray(req) && "id" in req) {
-          id = (req as { id?: unknown }).id;
-        }
+        if (isRecord(req)) id = req.id;
         const reply = remoteEndpoint
           ? await forwardRemote(req)
           : await (await loadMcp()).handleMcpMessage(req, { mode: "local", ops: localOps });

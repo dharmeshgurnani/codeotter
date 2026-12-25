@@ -4,6 +4,7 @@ import { ENV_DEFAULTS, LOCAL, modelReady, PROVIDERS, S1_PROVIDERS } from "./prov
 import { store } from "./store.net.ts";
 import { assertModel, classify, complete, withoutThinking } from "./pi-models.pi.ts";
 import { hunkComments } from "./codereviewer.pi.ts";
+import { isLocalUrl } from "./values.ts";
 import type { Usage as PiUsage } from "@earendil-works/pi-ai";
 import type { LocalModel } from "./local-models.net.ts";
 import type { ModelSetting } from "./store.net.ts";
@@ -83,6 +84,7 @@ export async function llmConfig(): Promise<LlmConfig> {
     source: saved.provider ? "settings" : "env",
   };
 }
+export const isLlmReady = (c: LlmConfig): boolean => (c.local ? !!c.enabled : !!c.model && (!!c.apiKey || !!PROVIDERS[c.provider]?.noKey || isLocalUrl(c.baseUrl)));
 
 export interface Usage { calls: number; input: number; output: number; cost: number | null }
 const meter = new AsyncLocalStorage<Usage>();

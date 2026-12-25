@@ -7,6 +7,7 @@ import { appendFileSync, readFileSync, writeFileSync, existsSync, readdirSync, m
 import { join } from "node:path";
 import { CODEOTTER_HOME, IS_SERVER } from "./config.ts";
 import { repoOf } from "./views.ts";
+import { errorMessage, isLocalHost } from "./values.ts";
 import type { Role } from "./access.ts";
 import type { ReviewRecord } from "./review.ts";
 import type { ReviewSettings } from "./context.ts";
@@ -241,7 +242,7 @@ async function startPocketBase() {
   const reachable = await pbHealthy(1000);
   if (!pbBin) return;
   const url = new URL(PB_URL);
-  if (!["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) return;
+  if (!isLocalHost(url.hostname)) return;
   if (reachable && process.env.PB_ADMIN_PASSWORD) return;
 
   const dir = join(CODEOTTER_HOME, "pb_data");
@@ -303,13 +304,13 @@ async function pb(path: string, init: RequestInit = {}, retry = true): Promise<u
   } catch (error) {
     const cause = error instanceof Error && isObj(error.cause) ? error.cause : undefined;
     const refused = cause?.code === "ECONNREFUSED" || (Array.isArray(cause?.errors) && cause.errors.some(e => isObj(e) && e.code === "ECONNREFUSED"));
-    const local = ["localhost", "127.0.0.1", "[::1]"].includes(new URL(PB_URL).hostname);
+    const local = isLocalHost(new URL(PB_URL).hostname);
     if (retry && refused && local && pbBinAvailable && (init.method || "GET").toUpperCase() === "GET") {
       await ensurePocketBase();
       await pbAuth();
       return pb(path, init, false);
     }
-    throw new Error(`Cannot reach PocketBase at ${PB_URL}: ${cause?.code || (error instanceof Error ? error.message : String(error))}`, { cause: error });
+    throw new Error(`Cannot reach PocketBase at ${PB_URL}: ${cause?.code || errorMessage(error)}`, { cause: error });
   }
   if ((res.status === 401 || res.status === 403) && retry) return pbAuth().then(() => pb(path, init, false));
   if (!res.ok) throw new Error(`Storage ${res.status}: ${pbError(await res.text())}`);
@@ -348,7 +349,7 @@ const pbStore: PbStore = {
         await pbAuth();
         break;
       } catch (e) {
-        if (i >= 30) throw new Error(`Cannot reach PocketBase at ${PB_URL} (check PB_URL, PB_ADMIN_EMAIL, PB_ADMIN_PASSWORD): ${e instanceof Error ? e.message : String(e)}`);
+        if (i >= 30) throw new Error(`Cannot reach PocketBase at ${PB_URL} (check PB_URL, PB_ADMIN_EMAIL, PB_ADMIN_PASSWORD): ${errorMessage(e)}`);
         await new Promise((r) => setTimeout(r, 1000));
       }
     }

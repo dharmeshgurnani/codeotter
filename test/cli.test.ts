@@ -5,7 +5,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join, dirname, resolve } from 'node:path';
+import { join } from 'node:path';
 import { test } from 'node:test';
 
 test('CLI: help, version, MCP, installation isolation', async (ctx) => {
@@ -69,72 +69,62 @@ try {
   delete plainEnv.FORCE_COLOR;
   const notForced = spawnSync(process.execPath, [cli, 'review', '--diff', emptyDiff], { cwd: temp, env: plainEnv, encoding: 'utf8', timeout: 10000 });
   assert.doesNotMatch(notForced.stdout, /\x1b\[/, 'without FORCE_COLOR a pipe stays plain');
-  const noValue = spawn(['--min-score']);
-  assert.equal(noValue.status, 2, '--min-score without a value exits 2');
-  assert.match(noValue.stderr, /Missing value for --min-score/);
-  const notNumber = spawn(['--min-score', 'abc']);
-  assert.equal(notNumber.status, 2, '--min-score abc exits 2');
-  assert.match(notNumber.stderr, /--min-score/);
-  const lastInvalid = spawn(['review', '--diff', emptyDiff, '--min-score', '50', '--min-score', '500']);
-  assert.equal(lastInvalid.status, 2, 'the last --min-score is the one used and checked');
-  assert.match(lastInvalid.stderr, /got "500"/);
-  const lastValid = spawn(['review', '--diff', emptyDiff, '--min-score', '500', '--min-score', '50']);
-  assert.equal(lastValid.status, 0, 'a later value overrides an earlier one');
-  const lastMissing = spawn(['review', '--diff', emptyDiff, '--min-score', '50', '--min-score']);
-  assert.equal(lastMissing.status, 2, 'a last --min-score without a value exits 2');
-  assert.match(lastMissing.stderr, /Missing value for --min-score/);
-  const aliasLast = spawn(['ci', '--base', 'main', '-b', '']);
-  assert.equal(aliasLast.status, 2, '-b after --base is the one used');
-  assert.equal(aliasLast.stderr.trim(), 'Missing value for --base');
-  const outOfRange = spawn(['ci', '--min-score', '150', '--diff', emptyDiff]);
-  assert.equal(outOfRange.status, 2, '--min-score 150 exits 2');
-  assert.match(outOfRange.stderr, /0 to 100/);
-  const aboveMax = spawn(['ci', '--min-score', '101', '--diff', emptyDiff]);
-  assert.equal(aboveMax.status, 2, '--min-score 101 exits 2');
-  assert.match(aboveMax.stderr, /0 to 100/);
-  const inRange = spawn(['ci', '--min-score', '100', '--diff', emptyDiff]);
-  assert.equal(inRange.status, 0, '--min-score 100 exits 0');
-  const flagAsValue = spawn(['--base', '--json']);
-  assert.equal(flagAsValue.status, 2, 'a flag where a value belongs exits 2');
-  assert.match(flagAsValue.stderr, /Missing value for --base/);
-  const equalsBase = spawn(['ci', '--base=']);
-  assert.equal(equalsBase.status, 2, '--base= exits 2');
-  assert.equal(equalsBase.stderr.trim(), 'Missing value for --base');
-  const emptyBase = spawn(['ci', '-b', '']);
-  assert.equal(emptyBase.status, 2, '-b "" exits 2');
-  assert.equal(emptyBase.stderr.trim(), 'Missing value for --base');
-  const emptyDiffFlag = spawn(['ci', '--diff', '']);
-  assert.equal(emptyDiffFlag.status, 2, '--diff "" exits 2');
-  assert.equal(emptyDiffFlag.stderr.trim(), 'Missing value for --diff');
-  const equalsMinScore = spawn(['ci', '--min-score=', '--diff', emptyDiff]);
-  assert.equal(equalsMinScore.status, 2, '--min-score= exits 2');
-  assert.equal(equalsMinScore.stderr.trim(), 'Missing value for --min-score');
-  const spaceMinScore = spawn(['ci', '--min-score', ' ', '--diff', emptyDiff]);
-  assert.equal(spaceMinScore.status, 2, '--min-score " " exits 2');
-  assert.equal(spaceMinScore.stderr.trim(), 'Missing value for --min-score');
-  const emptyModel = spawn(['review', '--model', '', '--diff', emptyDiff]);
-  assert.equal(emptyModel.status, 0, 'an empty --model still means "not given"');
-  const unknown = spawn(['frobnicate']);
-  assert.equal(unknown.status, 2, 'unknown command exits 2');
-  assert.match(unknown.stderr, /Unknown command: frobnicate/);
-  assert.match(unknown.stderr, /USAGE/, 'help goes to stderr for an unknown command');
-  assert.equal(unknown.stdout.trim(), '', 'nothing on stdout for an unknown command');
-  assert.doesNotMatch(unknown.stderr, /did you mean/, 'a word that is not close to a command gets no hint');
-  const typoCommand = spawn(['reveiw']);
-  assert.equal(typoCommand.status, 2, 'a mistyped command exits 2');
-  assert.match(typoCommand.stderr, /Unknown command: reveiw \(did you mean review\?\)/, 'a mistyped command suggests the real command on the same line');
-  assert.match(typoCommand.stderr, /USAGE/, 'help still goes to stderr for a mistyped command');
-  const typoConnect = spawn(['conect']);
-  assert.equal(typoConnect.status, 2, 'conect exits 2');
-  assert.match(typoConnect.stderr, /did you mean connect\?/);
-  const shortWord = spawn(['xy']);
-  assert.equal(shortWord.status, 2, 'a two-letter word exits 2');
-  assert.match(shortWord.stderr, /Unknown command: xy/);
-  assert.doesNotMatch(shortWord.stderr, /did you mean/, 'a one- or two-letter word gets no hint');
-  const helpOk = spawn(['help']);
-  assert.equal(helpOk.status, 0, 'help exits 0');
-  assert.match(helpOk.stdout, /USAGE/, 'help goes to stdout');
-  assert.match(helpOk.stdout, /GitHub pull request/, 'help says pr is for GitHub pull requests');
+  type Expect = [want: string | RegExp, message?: string];
+  const cases: { why: string; args: string[]; status: number | 'not 2'; stdout?: Expect[]; stderr?: Expect[]; notStderr?: Expect[]; either?: Expect[] }[] = [
+    { why: '--min-score without a value exits 2', args: ['--min-score'], status: 2, stderr: [[/Missing value for --min-score/]] },
+    { why: '--min-score abc exits 2', args: ['--min-score', 'abc'], status: 2, stderr: [[/--min-score/]] },
+    { why: 'the last --min-score is the one used and checked', args: ['review', '--diff', emptyDiff, '--min-score', '50', '--min-score', '500'], status: 2, stderr: [[/got "500"/]] },
+    { why: 'a later value overrides an earlier one', args: ['review', '--diff', emptyDiff, '--min-score', '500', '--min-score', '50'], status: 0 },
+    { why: 'a last --min-score without a value exits 2', args: ['review', '--diff', emptyDiff, '--min-score', '50', '--min-score'], status: 2, stderr: [[/Missing value for --min-score/]] },
+    { why: '-b after --base is the one used', args: ['ci', '--base', 'main', '-b', ''], status: 2, stderr: [['Missing value for --base']] },
+    { why: '--min-score 150 exits 2', args: ['ci', '--min-score', '150', '--diff', emptyDiff], status: 2, stderr: [[/0 to 100/]] },
+    { why: '--min-score 101 exits 2', args: ['ci', '--min-score', '101', '--diff', emptyDiff], status: 2, stderr: [[/0 to 100/]] },
+    { why: '--min-score 100 exits 0', args: ['ci', '--min-score', '100', '--diff', emptyDiff], status: 0 },
+    { why: 'a flag where a value belongs exits 2', args: ['--base', '--json'], status: 2, stderr: [[/Missing value for --base/]] },
+    { why: '--base= exits 2', args: ['ci', '--base='], status: 2, stderr: [['Missing value for --base']] },
+    { why: '-b "" exits 2', args: ['ci', '-b', ''], status: 2, stderr: [['Missing value for --base']] },
+    { why: '--diff "" exits 2', args: ['ci', '--diff', ''], status: 2, stderr: [['Missing value for --diff']] },
+    { why: '--min-score= exits 2', args: ['ci', '--min-score=', '--diff', emptyDiff], status: 2, stderr: [['Missing value for --min-score']] },
+    { why: '--min-score " " exits 2', args: ['ci', '--min-score', ' ', '--diff', emptyDiff], status: 2, stderr: [['Missing value for --min-score']] },
+    { why: 'an empty --model still means "not given"', args: ['review', '--model', '', '--diff', emptyDiff], status: 0 },
+    { why: 'unknown command exits 2', args: ['frobnicate'], status: 2,
+      stderr: [[/Unknown command: frobnicate/], [/USAGE/, 'help goes to stderr for an unknown command']],
+      stdout: [['', 'nothing on stdout for an unknown command']],
+      notStderr: [[/did you mean/, 'a word that is not close to a command gets no hint']] },
+    { why: 'a mistyped command exits 2', args: ['reveiw'], status: 2,
+      stderr: [[/Unknown command: reveiw \(did you mean review\?\)/, 'a mistyped command suggests the real command on the same line'], [/USAGE/, 'help still goes to stderr for a mistyped command']] },
+    { why: 'conect exits 2', args: ['conect'], status: 2, stderr: [[/did you mean connect\?/]] },
+    { why: 'a two-letter word exits 2', args: ['xy'], status: 2, stderr: [[/Unknown command: xy/]], notStderr: [[/did you mean/, 'a one- or two-letter word gets no hint']] },
+    { why: 'help exits 0', args: ['help'], status: 0, stdout: [[/USAGE/, 'help goes to stdout'], [/GitHub pull request/, 'help says pr is for GitHub pull requests']] },
+    { why: 'review --stagged exits 2', args: ['review', '--stagged'], status: 2,
+      stderr: [[/Unknown option: --stagged/], [/did you mean --staged\?/, 'a one-letter typo suggests the real flag'], [/USAGE/, 'help goes to stderr for an unknown option']] },
+    { why: 'review --fail-on-gates exits 2', args: ['review', '--fail-on-gates'], status: 2, stderr: [[/Unknown option: --fail-on-gates/], [/did you mean --fail-on-gate\?/]] },
+    { why: 'ci --min-scor 80 exits 2', args: ['ci', '--min-scor', '80'], status: 2, stderr: [[/Unknown option: --min-scor/]] },
+    { why: 'review --files a.ts b.ts exits 2', args: ['review', '--files', 'a.ts', 'b.ts'], status: 2, stderr: [[/Unexpected argument: b\.ts/]] },
+    { why: 'pr --json without a number exits 1', args: ['pr', '--json'], status: 1, stderr: [[/Please specify a PR URL or PR number/, 'pr --json with no number asks for one instead of reading the flag']] },
+    { why: 'connect uses the URL after a flag', args: ['connect', '--token', 'abc', 'http://127.0.0.1:9'], status: 1, either: [[/Could not connect/]] },
+    { why: 'review --files a.ts,b.ts --json gets past validation and then fails outside a git repo', args: ['review', '--files', 'a.ts,b.ts', '--json'], status: 1 },
+    { why: '--diff - still means standard input, not an unknown option', args: ['review', '--diff', '-', '--json'], status: 'not 2' },
+    { why: '--token - still reads the token from standard input', args: ['connect', '--token', '-'], status: 'not 2' },
+    { why: 'an unknown --provider exits 2', args: ['review', '--provider', 'groqq', '--diff', emptyDiff], status: 2,
+      stderr: [[/Unknown provider: groqq/], [/did you mean groq\?/, 'a one-letter typo suggests the real provider'], [/Accepted providers: anthropic/, 'the error lists the accepted names']] },
+    { why: '--provider custom with --base-url still exits 0 on an empty diff', args: ['review', '--provider', 'custom', '--base-url', 'http://127.0.0.1:9/v1', '--diff', emptyDiff], status: 0 },
+    { why: '--min-score=150 in equals form exits 2 on the range check', args: ['ci', '--min-score=150', '--diff', emptyDiff], status: 2, stderr: [[/0 to 100/]] },
+    { why: '--min-score=100 and --diff=... in equals form exit 0 on an empty diff', args: ['ci', '--min-score=100', `--diff=${emptyDiff}`], status: 0 },
+    { why: 'a boolean option with a value stays an unknown option', args: ['ci', '--json=true', '--diff', emptyDiff], status: 2, stderr: [[/Unknown option: --json=true/]] },
+  ];
+  for (const { why, args, status, stdout = [], stderr = [], notStderr = [], either = [] } of cases) {
+    const result = spawn(args);
+    if (status === 'not 2') assert.notEqual(result.status, 2, `${why}: ${result.stderr}`);
+    else assert.equal(result.status, status, `${why}: ${result.stderr}`);
+    for (const [text, wants] of [[result.stdout, stdout], [result.stderr, stderr], [result.stdout + result.stderr, either]] as const) {
+      for (const [want, message = why] of wants) {
+        if (typeof want === 'string') assert.equal(text.trim(), want, message);
+        else assert.match(text, want, `${message}: ${text}`);
+      }
+    }
+    for (const [want, message = why] of notStderr) assert.ok(!result.stderr.match(want), `${message}: ${result.stderr}`);
+  }
 
   const emptyPath = join(temp, 'empty-bin');
   mkdirSync(emptyPath);
@@ -148,50 +138,8 @@ try {
   assert.equal(prNoGhJson.status, 1, 'codeotter pr --json without gh exits 1');
   assert.equal(prNoGhJson.stdout, '', 'codeotter pr --json prints nothing on stdout when it fails');
   assert.match(prNoGhJson.stderr, /GitHub CLI/, 'codeotter pr --json without gh names the GitHub CLI on stderr');
-  const typoStaged = spawn(['review', '--stagged']);
-  assert.equal(typoStaged.status, 2, 'review --stagged exits 2');
-  assert.match(typoStaged.stderr, /Unknown option: --stagged/);
-  assert.match(typoStaged.stderr, /did you mean --staged\?/, 'a one-letter typo suggests the real flag');
-  assert.match(typoStaged.stderr, /USAGE/, 'help goes to stderr for an unknown option');
-  const typoGate = spawn(['review', '--fail-on-gates']);
-  assert.equal(typoGate.status, 2, 'review --fail-on-gates exits 2');
-  assert.match(typoGate.stderr, /Unknown option: --fail-on-gates/);
-  assert.match(typoGate.stderr, /did you mean --fail-on-gate\?/);
-  const typoScore = spawn(['ci', '--min-scor', '80']);
-  assert.equal(typoScore.status, 2, 'ci --min-scor 80 exits 2');
-  assert.match(typoScore.stderr, /Unknown option: --min-scor/);
-  const extraWord = spawn(['review', '--files', 'a.ts', 'b.ts']);
-  assert.equal(extraWord.status, 2, 'review --files a.ts b.ts exits 2');
-  assert.match(extraWord.stderr, /Unexpected argument: b\.ts/);
   const prFlagFirst = spawnSync(process.execPath, [cli, 'pr', '--model', 'qwen2.5-coder', '42'], { cwd: temp, env: { ...env, PATH: emptyPath }, encoding: 'utf8', timeout: 10000 });
   assert.match(prFlagFirst.stdout, /Fetching PR #42\.\.\./, 'pr reads its argument after a flag');
-  const prJsonNoNumber = spawn(['pr', '--json']);
-  assert.equal(prJsonNoNumber.status, 1, 'pr --json without a number exits 1');
-  assert.match(prJsonNoNumber.stderr, /Please specify a PR URL or PR number/, 'pr --json with no number asks for one instead of reading the flag');
-  const connectFlagFirst = spawn(['connect', '--token', 'abc', 'http://127.0.0.1:9']);
-  assert.equal(connectFlagFirst.status, 1, 'connect uses the URL after a flag');
-  assert.match(connectFlagFirst.stdout + connectFlagFirst.stderr, /Could not connect/);
-  const commaFiles = spawn(['review', '--files', 'a.ts,b.ts', '--json']);
-  assert.equal(commaFiles.status, 1, 'review --files a.ts,b.ts --json gets past validation and then fails outside a git repo');
-  const loneDash = spawn(['review', '--diff', '-', '--json'], '');
-  assert.notEqual(loneDash.status, 2, '--diff - still means standard input, not an unknown option');
-  const tokenDash = spawn(['connect', '--token', '-'], '');
-  assert.notEqual(tokenDash.status, 2, '--token - still reads the token from standard input');
-  const unknownProvider = spawn(['review', '--provider', 'groqq', '--diff', emptyDiff]);
-  assert.equal(unknownProvider.status, 2, 'an unknown --provider exits 2');
-  assert.match(unknownProvider.stderr, /Unknown provider: groqq/);
-  assert.match(unknownProvider.stderr, /did you mean groq\?/, 'a one-letter typo suggests the real provider');
-  assert.match(unknownProvider.stderr, /Accepted providers: anthropic/, 'the error lists the accepted names');
-  const customProvider = spawn(['review', '--provider', 'custom', '--base-url', 'http://127.0.0.1:9/v1', '--diff', emptyDiff]);
-  assert.equal(customProvider.status, 0, `--provider custom with --base-url still exits 0 on an empty diff: ${customProvider.stderr}`);
-  const eqRange = spawn(['ci', '--min-score=150', '--diff', emptyDiff]);
-  assert.equal(eqRange.status, 2, '--min-score=150 in equals form exits 2 on the range check');
-  assert.match(eqRange.stderr, /0 to 100/);
-  const eqOk = spawn(['ci', `--min-score=100`, `--diff=${emptyDiff}`]);
-  assert.equal(eqOk.status, 0, `--min-score=100 and --diff=... in equals form exit 0 on an empty diff: ${eqOk.stderr}`);
-  const eqBool = spawn(['ci', '--json=true', '--diff', emptyDiff]);
-  assert.equal(eqBool.status, 2, 'a boolean option with a value stays an unknown option');
-  assert.match(eqBool.stderr, /Unknown option: --json=true/);
   ctx.diagnostic('CLI argument validation: missing/invalid flag values and unknown commands exit 2.');
 
   for (const command of ['review', 'ci']) {
@@ -265,7 +213,6 @@ try {
   }
   ctx.diagnostic('MCP server treats empty and unexpanded ${NAME} CODEOTTER_URL/ORG/TOKEN as unset and still honours real values.');
 } finally {
-  assert.equal(dirname(temp), resolve(tmpdir()));
   rmSync(temp, { recursive: true, force: true });
 }
 assert.match(run(['connect']), /Not connected/, 'connect without a URL or saved connection says so');

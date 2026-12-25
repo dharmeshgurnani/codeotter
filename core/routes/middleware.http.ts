@@ -33,7 +33,6 @@ export const tooLarge = (c: Context) => c.json({ error: "Request body too large"
 export const own = <T extends object>(table: T, key: string): T[keyof T] | false => Object.hasOwn(table, key) && table[key as keyof T];
 
 export const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
-export const errorMessage = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export const jsonBody = async (c: Context): Promise<Record<string, unknown>> => {
   const text = await c.req.text();

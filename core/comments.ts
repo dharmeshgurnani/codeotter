@@ -1,9 +1,11 @@
 // Pull request comment bodies.
 import { attribution } from "./config.ts";
 import { HOTSPOTS } from "./diff.ts";
+import { beforeHunk } from "./diff-parse.ts";
 import { issueLabel } from "./context.ts";
 import { deriveSuggestionFromDetail, S1_SCORES } from "./engines.ts";
 import { allFindingsPrompt, fence, promptDetails } from "./fix.ts";
+import { repoLabel } from "./git.ts";
 import { cell, detailsUrl, gateRow, SCORE_ROWS } from "./merge-checks.ts";
 import { relatedCount } from "./related.ts";
 import { effort, gateStatus, repoOf, VERDICT } from "./views.ts";
@@ -53,14 +55,16 @@ function cleanMermaidText(s: string | undefined, max = 42): string {
   return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean;
 }
 
-function buildBlastMermaid(r: MermaidInput): string {
+/** `relatedUsages` names related repositories and their files: only for a record already passed through `forViewer()`, never for a posted comment. */
+export function buildBlastMermaid(r: MermaidInput, { relatedUsages = false }: { relatedUsages?: boolean } = {}): string {
   const { pr: p, blast: b = {}, review: v = {} } = r;
+  const walkthrough = (Array.isArray(v.walkthrough) ? v.walkthrough : []).filter((w) => typeof w?.file === "string");
   const files: ChangedFile[] = p.files?.length
     ? p.files
-    : (v.walkthrough || []).map((w) => ({ path: w.file, additions: 0, deletions: 0 }));
+    : walkthrough.map((w) => ({ path: w.file, additions: 0, deletions: 0 }));
   const walkMap = new Map<string, string>();
-  for (const w of v.walkthrough || []) {
-    if (w?.file && w?.change) walkMap.set(w.file, w.change);
+  for (const w of walkthrough) {
+    if (w.file && w.change) walkMap.set(w.file, w.change);
   }
 
   const out = [
@@ -161,9 +165,23 @@ function buildBlastMermaid(r: MermaidInput): string {
       out.push(`  ${firstCohort} -.->|calls ${cleanMermaidText(c.symbol, 14)}| ${ocid}`);
     });
   }
+  const relatedClass = "  classDef related fill:#1e1033,stroke:#a855f7,stroke-width:1.5px,color:#f3e8ff";
   const rel = relatedCount(r.outsideDiffImpact);
-  if (rel.usages) {
-    out.push("  classDef related fill:#1e1033,stroke:#a855f7,stroke-width:1.5px,color:#f3e8ff");
+  const usages = r.outsideDiffImpact?.relatedCallers ?? [];
+  const hidden = r.outsideDiffImpact?.relatedHidden ?? 0;
+  if (relatedUsages && (usages.length || hidden)) {
+    out.push(relatedClass);
+    usages.slice(0, 6).forEach((c, idx) => {
+      const base = c.file.split("/").pop() || c.file;
+      out.push(`  RC${idx}["🔗 ${cleanMermaidText(repoLabel(c.repo || ""), 26)}<br/>${cleanMermaidText(base, 18)}${c.line ? `:${c.line}` : ""} uses ${cleanMermaidText(c.symbol, 16)}"]:::related`);
+      out.push(`  PR -.->|${cleanMermaidText(c.symbol, 14)}| RC${idx}`);
+    });
+    if (hidden) {
+      out.push(`  RCH["🔗 ${hidden} usage(s) in repositories not assigned to you"]:::related`);
+      out.push("  PR -.-> RCH");
+    }
+  } else if (!relatedUsages && rel.usages) {
+    out.push(relatedClass);
     out.push(`  RR0["🔗 Related repositories<br/>${rel.usages} usage(s) in ${rel.repos} repositor${rel.repos === 1 ? "y" : "ies"}"]:::related`);
     out.push("  PR -.->|used by| RR0");
   }
@@ -215,7 +233,7 @@ export function formatReviewComment(r: ReviewCommentInput, { agentPrompts = fals
           "",
           `#### Actionable Findings (${actionable.length})`,
           ...actionable.flatMap((f, idx) => {
-            const explanation = f.detail.split("\n\n@@")[0].trim();
+            const explanation = beforeHunk(f.detail).trim();
             return [
               "",
               `${idx + 1}. **[${String(f.severity || "low").toUpperCase()}] \`${f.file}${f.line ? `:L${f.line}` : ""}\`** — **${f.title}**`,

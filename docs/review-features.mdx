@@ -5,7 +5,7 @@ description: Review profiles, smart context, self-check, PR tools, comment comma
 
 ## The review dashboard
 
-The review page is a side-by-side 30/70 layout: calibrated **0–100 gauges** on the left; on the right, the **review agent's transcript**, streamed live, the review itself, an **architecture and blast-radius Mermaid diagram** (rendered offline, with a raw-source toggle), cohort file walkthroughs and severity-ranked findings. Re-run scores or the written review independently with one click.
+From top to bottom, the review page shows the changed files, the summary, the findings, the **0–100 gauges** and merge gates next to the **review agent's transcript**, an **architecture and blast-radius Mermaid diagram** (rendered offline, with a raw-source toggle) and the [PR tools](#pr-tools). The scores and the written review can be re-run separately.
 
 While a review runs, the transcript shows what the [review agent](/docs/dual-engine#the-review-agent) is doing as it happens: its text, its reasoning when the provider sends it, each tool call and what came back. It is saved with the review. When a review fails, the transcript stays on the page under the error. Secret values that gitleaks reports are masked in it ([what is and is not masked](/docs/review-context#static-analysis)), and output that quotes a related repository is hidden from anyone who cannot open that repository.
 
@@ -61,7 +61,7 @@ Replies work on GitHub, GitLab (diff discussions), Forgejo, Gitea, Bitbucket Clo
 
 ## Suggested fixes
 
-Findings carry line-level `:L<line>` anchors and exact `suggestion` replacements, shown as **Suggested Fix** cards with **Copy fix** and **Post inline suggestion to GitHub** (`POST /api/review-suggestions`). Authors can then click **Commit suggestion** on GitHub. Forgejo and Gitea review comments cover one line, so they show the replacement as a code block.
+A finding can carry an exact replacement for its lines. **Copy fix** copies it, and **Post inline suggestion** (`POST /api/review-suggestions`) posts the finding on the pull request as the review produced it. Authors can then click **Commit suggestion** on GitHub. Forgejo and Gitea review comments cover one line, so they show a replacement for several lines as a code block.
 
 ## Fix with AI
 
@@ -79,10 +79,9 @@ The same prompts are available to coding agents through the [MCP server](/docs/m
 ## Team learnings and accepted fixes
 
 - **Dismiss & remember rule**: dismissing a finding stores a repository learning that is added to future language model and decision model prompts, and is recorded in the audit log. Developers add learnings only by dismissing a finding of a stored review; owners and admins can word the rule. A reply with `@codeotter remember <rule>` saves one too.
-- **Post suggestion** on the review page posts the stored finding as an inline suggestion, as the review produced it.
 - **Accepted fixes**: when a re-review finds that the author applied an earlier CodeOtter suggestion, the fix is remembered, and later reviews look for the same kinds of problems. The 10 most recent are included in reviews; the list (up to 30) is editable.
 
-Both are managed in **Repository settings** (**Settings → Manage repositories → ⚙️**): the accepted fixes under Review, and the **Learnings** table below.
+Both are managed in **Repository settings**, under the repository in the sidebar: the accepted fixes under Review, and the **Learnings** table below.
 
 ### Learned rules
 

@@ -24,7 +24,7 @@ A runtime (also called a sidecar) is a small program that runs a model next to C
 
 ## Model catalog
 
-Every model in **Settings → System → Local models** is a Hugging Face repository. One click downloads the model file, its metadata and a verified-ready stamp into `PR_SCORER_DATA`.
+Every model in **Settings → System → Local models** is a Hugging Face repository. One click downloads its files into `PR_SCORER_DATA`.
 
 | Model | Engine role | Ideal for | Hugging Face |
 | :--- | :--- | :--- | :--- |
@@ -62,10 +62,10 @@ Once a model and its runtime archive are on disk, a review with the default sett
 Download the model file (`.gguf`) and the runtime archive on a build host with internet access.
 </Step>
 <Step>
-Copy them into `PR_SCORER_DATA/models/<id>/` using the exact filenames declared in `models.json` (one per `files[]` entry).
+Copy the model file to `PR_SCORER_DATA/models/` and the archive to `PR_SCORER_DATA/runtime/laya/` (decision models) or `PR_SCORER_DATA/runtime/llama/` (language models), with the file names from `models.json`. `PR_SCORER_DATA` defaults to `.local` in the CodeOtter folder.
 </Step>
 <Step>
-CodeOtter's `modelReady(m)` reports the model ready once every shard is present and matches the catalog checksum.
+The model counts as ready when its file is there. CodeOtter does not check the SHA-256 of a model file you copied, so compare it with `models.json` yourself. It checks the archive before it unpacks it.
 </Step>
 <Step>
 Set `CODEOTTER_UPDATE_CHECK=0` and either leave `autoupdate.yml` out of `COMPOSE_FILE` or pull images through an internal registry mirror.

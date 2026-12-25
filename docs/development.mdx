@@ -79,6 +79,8 @@ Every call to a git server, model provider or issue tracker goes through `core/o
 | `llm:<provider>` | The language model provider |
 | `s1:<provider>` | The decision model (System One) provider |
 | `tracker:<host>` | Jira and Linear |
+| `sso:<host>` | The identity provider's OpenID Connect discovery document |
+| `hf` | Hugging Face, for the avatars of model owners |
 
 Per key:
 
@@ -99,4 +101,4 @@ New outbound code uses `guardedFetch(key, label, url, init)`, or `guarded(key, l
 
 ## Contributing to these docs
 
-These pages live in [`dharmeshgurnani/codeotter-docs`](https://github.com/dharmeshgurnani/codeotter-docs) under `content/docs`. Every page has an **Edit on GitHub** link, and pull requests are welcome.
+These pages live in [`docs/`](https://github.com/dharmeshgurnani/CodeOtter/tree/main/docs) of the CodeOtter repository and are published when a change lands on `main`. The rules are in [`docs/README.md`](https://github.com/dharmeshgurnani/CodeOtter/blob/main/docs/README.md). Every page has an **Edit on GitHub** link, and pull requests are welcome.

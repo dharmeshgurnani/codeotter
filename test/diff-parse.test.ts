@@ -31,6 +31,23 @@ test("no diff reader mistakes a hunk line for a file header", async (ctx) => {
   assert.equal(deriveSuggestionFromDetail({ file: "q.sql", title: "t", detail: `d\n\n${["@@ -7,2 +7,2 @@", " x", "--- y", "+z"].join("\n")}` }).line, 8);
   ctx.diagnostic("stats, hunks, prompts, analyzers, symbols and finding lines agree");
 
+  const statCases: [string, string[], ReturnType<typeof diffStats>][] = [
+    ["a new file", ["diff --git a/added.sql b/added.sql", "new file mode 100644", "index 0000000..1111111", "--- /dev/null", "+++ b/added.sql", "@@ -0,0 +1,2 @@", "+-- new file comment", "+SELECT 1;", ""], [{ path: "added.sql", additions: 2, deletions: 0 }]],
+    ["a deleted file", ["diff --git a/removed.sql b/removed.sql", "deleted file mode 100644", "index 1111111..0000000", "--- a/removed.sql", "+++ /dev/null", "@@ -1,2 +0,0 @@", "--- old file comment", "-SELECT 1;", ""], [{ path: "removed.sql", additions: 0, deletions: 2 }]],
+    ["git's octal escapes in a quoted path", ["diff --git a/app.ts b/app.ts", "index 1111111..2222222 100644", "--- a/app.ts", "+++ b/app.ts", "@@ -1 +1,2 @@", " a", "+b", 'diff --git "a/caf\\303\\251.md" "b/caf\\303\\251.md"', "new file mode 100644", "index 0000000..3333333", "--- /dev/null", '+++ "b/caf\\303\\251.md"', "@@ -0,0 +1,2 @@", "+y", "+z", ""], [{ path: "app.ts", additions: 1, deletions: 0 }, { path: "café.md", additions: 2, deletions: 0 }]],
+    ["a tab in a quoted path", ['diff --git "a/tab\\there.md" "b/tab\\there.md"', '--- "a/tab\\there.md"', '+++ "b/tab\\there.md"', "@@ -1 +1,2 @@", " a", "+b", ""], [{ path: "tab\there.md", additions: 1, deletions: 0 }]],
+  ];
+  for (const [name, lines, want] of statCases) assert.deepEqual(cli.parseDiff(lines.join("\n")), want, name);
+  ctx.diagnostic(`file names and counts: ${statCases.map(([name]) => name).join(", ")}`);
+
+  const twoHunks = ["diff --git a/schema.sql b/schema.sql", "--- a/schema.sql", "+++ b/schema.sql", "@@ -1,2 +1,2 @@", "--- old note", "+-- new note", " SELECT 1;", "diff --git a/counter.c b/counter.c", "--- a/counter.c", "+++ b/counter.c", "@@ -1,2 +1,3 @@", " void step(void) {", "+++ count;", " }", "@@ -10,1 +11,2 @@", " int x = 1;", "+int y = 2;", ""].join("\n");
+  assert.deepEqual(cli.parseDiff(twoHunks), [{ path: "schema.sql", additions: 1, deletions: 1 }, { path: "counter.c", additions: 2, deletions: 0 }]);
+  const hunks = splitHunks(twoHunks);
+  assert.deepEqual(hunks.map((h) => h.file), ["schema.sql", "counter.c", "counter.c"], "no phantom file from '+++ count;'");
+  assert.match(hunks[0].diff, /^--- old note\n\+-- new note$/m);
+  assert.ok(hunks[1].diff.includes("+++ count;\n"));
+  ctx.diagnostic("two hunks of one file stay two hunks of that file");
+
   const plain = git.replace(/^(diff --git|index) .*\n/gm, "");
   assert.deepEqual(diffStats(plain), stats);
   assert.deepEqual(parseDiff(plain).map((f) => f.file), ["q.sql", "z.sql"]);

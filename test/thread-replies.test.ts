@@ -3,6 +3,7 @@ import assert from "node:assert";
 import { createHmac, timingSafeEqual, randomBytes } from "node:crypto";
 import { test } from "node:test";
 import { serverBlocks } from "./helpers/server-blocks.ts";
+import { isRecord } from "../core/values.ts";
 import { countReactions, makeForge, secretMatches, type ForgeConfig } from "../core/forges.forge.ts";
 
 type Headers = Record<string, string | undefined>;
@@ -61,7 +62,7 @@ function load({ ghComments = [] as Row[], giteaReviews = {} as Record<number, Ro
     hunkAt: () => "",
     nativeRepo: (r: string) => r.replace(/^[a-z]+~/, ""),
     oneLine: (x: unknown, max: number) => String(x ?? "").replace(/\s+/g, " ").trim().slice(0, max),
-    isObj: (x: unknown) => !!x && typeof x === "object" && !Array.isArray(x),
+    isRecord,
     proseOf: (x: unknown, max: number) => String(x ?? "").replace(/<!--[\s\S]*?(-->|$)/g, "").replace(/(^|[^\w`])@(?=[\w-])/g, "$1@​").trim().slice(0, max),
     triagePr: async () => {},
     score: async () => { throw new Error("no reviews here"); },

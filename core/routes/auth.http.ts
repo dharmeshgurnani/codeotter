@@ -13,6 +13,7 @@ import { guardedFetch } from "../outbound.net.ts";
 import { ENTRA_TENANT_RE, entraTenant, LOGIN_PROVIDERS, rememberOAuthFlow, takeOAuthFlow } from "../settings-pages.ts";
 import { admit, currentUser, NOT_INVITED, SSO_PB, ssoEmail, ssoRequired, userView } from "../access.ts";
 import { actorOf, audit } from "../audit.ts";
+import { errorMessage } from "../values.ts";
 import { cookie, own, session } from "./middleware.http.ts";
 
 export const auth = new Hono();
@@ -106,7 +107,7 @@ auth.get("/auth/callback", async (c) => {
       return fail(NOT_INVITED);
     }
   } catch (e) {
-    const reason = e instanceof Error ? e.message : String(e);
+    const reason = errorMessage(e);
     await refuse(reason);
     return fail(reason);
   }

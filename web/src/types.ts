@@ -70,6 +70,7 @@ export type Review = {
   };
   commentError?: string;
   agentPrompts?: { all: string; findings: string[] };
+  blastGraph?: string;
   analyzers?: { id: string; label: string; status: "ok" | "failed" | "timeout" | "unavailable"; found: number; kept: number; ms: number; error?: string }[];
   sandbox?: {
     status: "running" | "passed" | "failed" | "timeout" | "error" | "skipped";

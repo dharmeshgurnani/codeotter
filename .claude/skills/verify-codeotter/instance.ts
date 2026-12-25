@@ -93,7 +93,7 @@ export async function launch({ pocketbase = false } = {}): Promise<Run> {
   if (pocketbase && !pbBin) throw new Error("PocketBase binary not found in .pb/ of this checkout, .pb/ of the main checkout or PATH");
   if (distStale()) {
     console.log("web/dist is older than web/src: building");
-    execSync("npm --prefix web run build", { cwd: ROOT, stdio: "inherit" });
+    execSync("pnpm -C web build", { cwd: ROOT, stdio: "inherit" });
   }
   const id = `${new Date().toISOString().replace(/\D/g, "").slice(0, 14)}-${process.pid}`;
   const evidence = join(RUNS, id, "evidence");

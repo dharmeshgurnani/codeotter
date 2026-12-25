@@ -7,6 +7,7 @@ import { llmConfig } from "./models.ts";
 import { askJson, reviewThreads } from "./pr-tools.ts";
 import { audit, AUTO, orgOfRepo } from "./audit.ts";
 import { repoOf } from "./views.ts";
+import { beforeHunk } from "./diff-parse.ts";
 import type { Reactions, ThreadComment } from "./forges.forge.ts";
 import type { ReviewSettings } from "./context.ts";
 import type { Finding } from "./engines.ts";
@@ -109,7 +110,7 @@ export async function collectFeedback(repo: string, prUrl: string, final = false
       if (thread) s.replies = thread.t.slice(1).filter((c) => !c.bot && !c.body.includes("<!-- codeotter:")).map((c) => clip(c.body, 240)).filter(Boolean).slice(-2);
       if (s.outcome === "open") s.outcome = o === "open" ? (final ? "ignored" : "open") : o;
       if (s.outcome !== "open" && !s.counted && rule) { rule[s.outcome]++; s.counted = true; }
-      s.detail = isNegative(s) ? clip(String(f.detail || "").split("\n\n@@")[0], 240) : "";
+      s.detail = isNegative(s) ? clip(beforeHunk(String(f.detail || "")), 240) : "";
       seen++;
     }
     await evolve(repo, st, rc, learnings);

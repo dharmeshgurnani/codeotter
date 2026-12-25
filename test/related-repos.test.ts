@@ -67,7 +67,9 @@ test("related repositories", async (ctx) => {
     const diff = "diff --git a/src/cart.ts b/src/cart.ts\n--- a/src/cart.ts\n+++ b/src/cart.ts\n@@ -1,3 +1,3 @@\n-export function totalPrice(items) {\n+export function totalPrice(items, tax) {\n+  const helperInternal = (x) => x;\n+export const formatCart = (c) => c;";
     assert.deepEqual(extractChangedSymbols(diff, true), ["totalPrice", "formatCart"]);
     assert.ok(extractChangedSymbols(diff).includes("helperInternal"));
-    ctx.diagnostic("symbols: exported declarations on changed lines");
+    const pyDiff = "diff --git a/pricing.py b/pricing.py\n--- a/pricing.py\n+++ b/pricing.py\n@@ -10,1 +10,2 @@\n-def calculate_discount(cart):\n+def calculate_discount(cart, tenant_id):\n+    check(tenant_id)\n";
+    assert.deepEqual(extractChangedSymbols(pyDiff), ["calculate_discount"]);
+    ctx.diagnostic("symbols: exported declarations on changed lines, Python defs");
 
     const blob = (path: string, startline: number, data: string) => ({ path, startline, data });
     blobs = {
@@ -142,7 +144,10 @@ test("related repositories", async (ctx) => {
     assert.ok(wide.score > base.score);
     assert.equal(wide.relatedCallers, 4);
     assert.equal(base.relatedCallers, undefined);
-    ctx.diagnostic("blast radius counts related-repository usages");
+    const called = blastRadius(files, 5, 1);
+    assert.ok(called.score > base.score, "callers outside the diff raise the score");
+    assert.deepEqual([called.outsideCallers, called.outsideFiles], [5, 1]);
+    ctx.diagnostic("blast radius counts callers outside the diff and related-repository usages");
   } finally {
     globalThis.fetch = realFetch;
   }

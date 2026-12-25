@@ -26,6 +26,7 @@ type OnboardingStatus = {
   forges: Record<string, { url: string }>;
   repos: string[];
   llmProviders: { id: string; label: string }[];
+  s1Providers: { id: string; label: string }[];
   localModels: {
     s1: { id: string; label: string; sizeMB: number; info?: string }[];
     llm: { id: string; label: string; sizeMB: number }[];
@@ -653,11 +654,9 @@ export function OnboardingPage({
                           onChange={(e) => setCloudS1Provider(e.target.value)}
                           className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900"
                         >
-                          <option value="jev">TypeSafe Jev (Cloud)</option>
-                          <option value="jev_openrouter">OpenRouter (TypeSafe Jev)</option>
-                          <option value="clef">OpenRouter (Cloudflare Clef)</option>
-                          <option value="sarvam">Sarvam Prism / Clef</option>
-                          <option value="custom">Custom System 1 Endpoint</option>
+                          {status?.s1Providers.map((p) => (
+                            <option key={p.id} value={p.id}>{p.label}</option>
+                          ))}
                         </select>
                       </div>
                       <div>

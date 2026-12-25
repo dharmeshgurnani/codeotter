@@ -46,7 +46,6 @@ test("learned rules", async (ctx) => {
       if (/\/reviews\/11\/comments$/.test(path)) return Response.json(threads);
       const r = /issues\/comments\/(\d+)\/reactions$/.exec(path);
       if (r) return Response.json(reactions[Number(r[1])] || []);
-      if (path.startsWith("api/v4/")) return new Response("not found", { status: 404 });
     }
     if (u.origin === "https://gitlab.example") {
       if (u.pathname === "/api/v4/projects/grp%2Fapp/merge_requests/7/notes/55/award_emoji") return Response.json([{ name: "thumbsdown" }, { name: "thumbsup" }, { name: "thumbsdown" }, { name: "eyes" }]);

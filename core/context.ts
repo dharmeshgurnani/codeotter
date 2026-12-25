@@ -393,7 +393,7 @@ async function fetchForgeIssues(baseRepo: string, pr: Partial<Pick<PullRequest, 
 }
 interface RawIssue { number?: number | string; title?: string; body?: string | null; state?: string; url?: string; labels?: unknown; }
 
-export async function headFileTexts(pr: PullRequest, paths: string[], max = 25, maxChars = 400000, ref = pr.headRefOid || pr.headRefName): Promise<Map<string, string>> {
+export async function headFileTexts(pr: PullRequest, paths: string[], { max = 25, ref = pr.headRefOid || pr.headRefName }: { max?: number; ref?: string } = {}): Promise<Map<string, string>> {
   const repo = pr.headRepo || repoOf(pr);
   const texts = new Map<string, string>();
   if (!ref || !REPO_RE.test(repo)) return texts;
@@ -408,7 +408,7 @@ export async function headFileTexts(pr: PullRequest, paths: string[], max = 25, 
       } else {
         text = await ghAsync("api", `repos/${repoOf(pr)}/contents/${enc(p)}?ref=${encodeURIComponent(ref)}`, "-H", "Accept: application/vnd.github.raw");
       }
-      if (text.length <= maxChars) texts.set(p, text);
+      if (text.length <= 400000) texts.set(p, text);
     } catch {}
   }));
   return texts;

@@ -9,11 +9,11 @@ import { ensureSidecar } from "./local-models.net.ts";
 import { refusesTemperature } from "./sampling.ts";
 import { guardedFetch } from "./outbound.net.ts";
 import type { OutboundKey } from "./outbound.net.ts";
+import { isLocalUrl, isRecord } from "./values.ts";
 import type { LlmConfig, S1Answers, S1Config, S1Questions, S1State } from "./models.ts";
 
 const headersFor = (apiKey: string): Record<string, string | null> => ({ "user-agent": "codeotter", ...(apiKey ? {} : { authorization: null }) });
 const NO_COST = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
-const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 function unreachable(e: unknown, label: string, base: string, provider: string): unknown {
   if (!(e instanceof Error) || e.message !== "fetch failed") return e;
@@ -22,7 +22,7 @@ function unreachable(e: unknown, label: string, base: string, provider: string):
   const code = typeof cause.code === "string" && cause.code ? cause.code : typeof nested?.code === "string" ? nested.code : "";
   if (code.startsWith("UND_ERR_") && code !== "UND_ERR_CONNECT_TIMEOUT") return e;
   const why = code === "ECONNREFUSED" ? "connection refused" : code === "ENOTFOUND" || code === "EAI_AGAIN" ? "host not found" : code || (typeof cause.message === "string" && cause.message) || "no response";
-  const next = provider === "ollama" ? `Is Ollama running? Start it with "ollama serve", or check the address.` : /localhost|127\.0\.0\.1/.test(base) ? "Start the model server, or check the base URL." : "Check the base URL and the network connection.";
+  const next = provider === "ollama" ? `Is Ollama running? Start it with "ollama serve", or check the address.` : isLocalUrl(base) ? "Start the model server, or check the base URL." : "Check the base URL and the network connection.";
   return new Error(`Cannot connect to ${label} at ${base}: ${why}. ${next}`);
 }
 
@@ -115,9 +115,9 @@ const asError = (e: unknown, fallback: string): Error => (e instanceof Error ? e
 export function assertModel(c: LlmConfig): void {
   if (!c.model) throw new Error("No model configured: open Settings");
   if (c.local && !c.enabled) throw new Error(`${c.local.label} is not downloaded: open Settings / Local models`);
-  if (!c.local && !c.apiKey && !PROVIDERS[c.provider]?.noKey && !/localhost|127\.0\.0\.1/.test(c.baseUrl)) throw new Error(`No API key for ${PROVIDERS[c.provider]?.label || c.provider}: open Settings`);
+  if (!c.local && !c.apiKey && !PROVIDERS[c.provider]?.noKey && !isLocalUrl(c.baseUrl)) throw new Error(`No API key for ${PROVIDERS[c.provider]?.label || c.provider}: open Settings`);
 }
-const isLocalServer = (c: LlmConfig) => !!c.local || /localhost|127\.0\.0\.1/.test(c.baseUrl);
+const isLocalServer = (c: LlmConfig) => !!c.local || isLocalUrl(c.baseUrl);
 const CLAUDE_4_PLUS = /(^|\/)claude-(opus|sonnet|haiku|fable)-\d/;
 const OUTPUT_TOKENS = 16000;
 const LOCAL_OUTPUT_TOKENS = 3000;

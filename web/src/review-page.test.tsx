@@ -76,6 +76,23 @@ it("sends one forced request per re-run and shows its reply", async () => {
   expect(scoreCalls.slice(1).map((u) => [new URLSearchParams(u.split("?")[1]).get("force"), new URLSearchParams(u.split("?")[1]).get("part")])).toEqual([["1", "llm"]]);
 });
 
+it("draws the server's blast radius graph, and nothing without one", async () => {
+  const url = "https://github.com/acme/api/pull/9";
+  const pr = { number: 9, title: "Add arithmetic", url, body: "", author: { login: "dev" }, baseRefName: "main", headRefName: "fix", additions: 1, deletions: 0, changedFiles: 1, files: [{ path: "math.js", additions: 1, deletions: 0 }], commits: [] };
+  const reply = { pr, blast: { score: 10, hotspots: [], areas: [] }, gates: [], review: { summary: "Adds add().", verdict: "approve", scores: {}, findings: [], walkthrough: [] } };
+  const blastGraph = 'flowchart LR\n  classDef pr fill:#111c2d\n  PR["PR #9: fix -> main<br/>1 file(s)"]:::pr\n  RC0["🔗 acme/web<br/>cart.ts:7 uses add"]:::related\n  PR -.->|add| RC0';
+  let body: object = { ...reply, blastGraph };
+  vi.stubGlobal("EventSource", class { addEventListener() {} close() {} });
+  vi.stubGlobal("fetch", vi.fn(async (input: string) => Response.json(String(input).startsWith("/api/score") ? body : [])));
+  const { unmount } = render(<ReviewPage pr={url} repo="" force="" org="acme" forgeUrls={{}} onDone={() => {}} />);
+  expect(await screen.findByText("(2 nodes · 1 edges)")).toBeInTheDocument();
+  unmount();
+  body = reply;
+  render(<ReviewPage pr={url} repo="" force="" org="acme" forgeUrls={{}} onDone={() => {}} />);
+  expect(await screen.findByText("Adds add().")).toBeInTheDocument();
+  expect(screen.queryByText(/BLAST RADIUS GRAPH/)).toBeNull();
+});
+
 it("shows why posting to the pull request failed", async () => {
   const url = "https://github.com/acme/api/pull/9";
   const pr = { number: 9, title: "Add arithmetic", url, body: "", author: { login: "dev" }, baseRefName: "main", headRefName: "fix", additions: 1, deletions: 0, changedFiles: 1, files: [{ path: "math.js", additions: 1, deletions: 0 }], commits: [] };

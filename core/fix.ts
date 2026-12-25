@@ -2,7 +2,7 @@
 import { store } from "./store.net.ts";
 import { createPrComment, forgeOf, githubStacked, isForgeRepo, readPr } from "./git.ts";
 import { audit, orgOfRepo } from "./audit.ts";
-import { fileHeaderAt, hunksOf, parseDiff } from "./diff-parse.ts";
+import { beforeHunk, fileHeaderAt, hunksOf, parseDiff } from "./diff-parse.ts";
 import { askModel, llmConfig } from "./models.ts";
 import { headFileTexts, prGuide } from "./context.ts";
 import { deriveSuggestionFromDetail } from "./engines.ts";
@@ -47,7 +47,7 @@ export function hunkAt(diff: string, file: string, line = 0): string {
 function findingSection(raw: Finding, heading: string): string {
   const f = deriveSuggestionFromDetail(raw, "");
   const where = `${f.file}${f.line ? `:L${f.startLine ? `${f.startLine}-` : ""}${f.line}` : ""}`;
-  const explanation = f.detail.split("\n\n@@")[0].trim();
+  const explanation = beforeHunk(f.detail).trim();
   const hunk = typeof raw.hunk === "string" ? raw.hunk.slice(0, 6000) : "";
   return [
     `${heading} [${String(f.severity).toUpperCase()}] ${where}: ${oneLine(f.title, 300) || "Finding"}`,
@@ -204,7 +204,7 @@ ${guide ? `\nRepository guidelines from ${guide.file}:\n${guide.text.slice(0, 80
 ${usable.map(({ n: i, f }) => {
   const d = deriveSuggestionFromDetail(f, "");
   return `### Finding ${i} [${d.severity.toUpperCase()}] ${d.file}${d.line ? `:L${d.line}` : ""}: ${oneLine(d.title, 300)}
-${d.detail.split("\n\n@@")[0].trim().slice(0, 2000)}
+${beforeHunk(d.detail).trim().slice(0, 2000)}
 ${d.suggestion ? `Reviewer's suggested replacement:\n${fence(d.suggestion)}\n` : ""}
 ${d.file} at the head:
 ${numberedLines(files.get(d.file)!, d.line || 0)}`;
@@ -300,8 +300,8 @@ export async function fixStacked(prUrl: string, repo: string): Promise<StackedRe
   const reviewSha = String(saved?.headSha || saved?.pr?.headRefOid || "");
   if (!/^[0-9a-f]{7,40}$/i.test(reviewSha)) throw new Error("The stored review names no commit: run /review first");
   const paths = [...new Set(targets.map((t) => t.f.file))];
-  const head = await headFileTexts(pr, paths, 25, 400000, headSha);
-  const reviewed = headSha.startsWith(reviewSha) || reviewSha.startsWith(headSha) ? head : await headFileTexts(pr, paths, 25, 400000, reviewSha);
+  const head = await headFileTexts(pr, paths, { ref: headSha });
+  const reviewed = headSha.startsWith(reviewSha) || reviewSha.startsWith(headSha) ? head : await headFileTexts(pr, paths, { ref: reviewSha });
   const plan = planStackedFix(targets, reviewed, head);
   const sha = headSha.slice(0, 7);
   const skippedList = plan.skipped.map((t) => `- ${stackItem(t)} (${t.why})`);

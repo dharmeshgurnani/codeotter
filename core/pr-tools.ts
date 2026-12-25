@@ -16,6 +16,7 @@ import { countReactions } from "./forges.forge.ts";
 import type { ForgeComment, ThreadComment } from "./forges.forge.ts";
 import { noteReply } from "./learned.ts";
 import { audit, orgOfRepo, withActor } from "./audit.ts";
+import { isRecord, parseJsonReply } from "./values.ts";
 import type { Guide, PullRequest, ReviewSettings } from "./context.ts";
 import type { Finding } from "./engines.ts";
 import type { LlmConfig } from "./models.ts";
@@ -38,12 +39,10 @@ export interface PrTool {
 // <pr-tools>
 const mdCell = (x: unknown, max: number) => oneLine(x, max).replace(/[|`]/g, (ch) => (ch === "|" ? "\\|" : "'"));
 const listOf = (x: unknown): unknown[] => (Array.isArray(x) ? x : x == null ? [] : [x]);
-const isObj = (x: unknown): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x);
 export async function askJson(c: LlmConfig, text: string, what: string): Promise<Record<string, unknown>> {
   const out = await askModel(text, { ...c, temperature: 0.2 });
   try {
-    const j: unknown = JSON.parse(out.slice(out.indexOf("{"), out.lastIndexOf("}") + 1));
-    return isObj(j) ? j : {};
+    return parseJsonReply(out);
   } catch {
     throw new Error(`${c.provider}/${c.model} did not return valid JSON for ${what}`);
   }
@@ -88,7 +87,7 @@ export const PR_TOOLS: Record<string, PrTool> = {
       const title = oneLine(out.title, 120) || pr.title;
       const types = listOf(out.type).filter((t): t is string => typeof t === "string" && DESCRIBE_TYPES.includes(t));
       const summary = listOf(out.summary).map((s) => oneLine(s, 400)).filter(Boolean).slice(0, 8);
-      const files = listOf(out.files).filter((f): f is Record<string, unknown> => isObj(f) && typeof f.file === "string").slice(0, 80).map((f) => ({ file: mdCell(f.file, 300), change: mdCell(f.change, 300) }));
+      const files = listOf(out.files).filter((f): f is Record<string, unknown> => isRecord(f) && typeof f.file === "string").slice(0, 80).map((f) => ({ file: mdCell(f.file, 300), change: mdCell(f.change, 300) }));
       if (!summary.length) throw new Error(`${c.provider}/${c.model} returned no summary for Describe`);
       const markdown = [
         `**Title:** ${title}`,
@@ -163,7 +162,7 @@ const IMPROVE_LABELS = ["possible issue", "security", "performance", "error hand
 const CHANGELOG_FILES = ["CHANGELOG.md", "CHANGES.md", "HISTORY.md"];
 type RawSuggestion = { file: string; improved: string; [field: string]: unknown };
 const suggestionItems = (out: Record<string, unknown>, diff: string, labels: string[], fallback: string): Suggestion[] => listOf(out.suggestions)
-  .filter((s): s is RawSuggestion => isObj(s) && typeof s.file === "string" && Number(s.end_line) > 0 && typeof s.improved === "string" && !!s.improved.trim())
+  .filter((s): s is RawSuggestion => isRecord(s) && typeof s.file === "string" && Number(s.end_line) > 0 && typeof s.improved === "string" && !!s.improved.trim())
   .slice(0, 20)
   .map((s) => {
     const label = typeof s.label === "string" && labels.includes(s.label) ? s.label : fallback;
@@ -279,8 +278,8 @@ const plain = (s: string, max: number) => String(s || "").replace(/<!--[\s\S]*?(
 function githubThreads(raw: unknown): ThreadComment[][] {
   const threads = new Map<string, ThreadComment[]>();
   for (const c of (Array.isArray(raw) ? raw.flat() : []) as unknown[]) {
-    if (!isObj(c) || !Number.isSafeInteger(Number(c.id)) || typeof c.path !== "string") continue;
-    const user = isObj(c.user) ? c.user : {};
+    if (!isRecord(c) || !Number.isSafeInteger(Number(c.id)) || typeof c.path !== "string") continue;
+    const user = isRecord(c.user) ? c.user : {};
     const login = String(user.login || "");
     const t: ThreadComment = {
       id: Number(c.id), body: String(c.body || ""), created_at: String(c.created_at || ""), user: { id: Number(user.id) || 0, login },

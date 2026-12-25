@@ -11,6 +11,7 @@ import { guarded, guardedFetch } from "./outbound.net.ts";
 import type { OutboundKey } from "./outbound.net.ts";
 import { FIX_BRANCH_RE, MERGED_MAX, ownReview } from "./forges.forge.ts";
 import type { ApiOptions, GitFetch, PullRequest, StackedOps } from "./forges.forge.ts";
+import { errorMessage } from "./values.ts";
 
 interface ParsedPr { repo: string; number: number; selfHosted: boolean }
 
@@ -26,7 +27,7 @@ export const ghAsApp = async (repo: string, ...rawArgs: string[] | [string[]]): 
   return runGh(args, token ? withToken(token) : await ghEnvFor(args));
 };
 const ghOutcome = (e: unknown) => {
-  const m = e instanceof Error ? e.message : String(e);
+  const m = errorMessage(e);
   return /not found on PATH/.test(m) ? "none" : /HTTP (5\d\d|429)\b|rate limit|timed out|connection|EOF|TLS handshake/i.test(m) ? "fail" : "ok";
 };
 function runGh(args: string[], env: NodeJS.ProcessEnv): Promise<string> {

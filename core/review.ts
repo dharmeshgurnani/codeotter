@@ -1,14 +1,14 @@
 // Running a review and posting its results.
 import { APP_URL, attribution, REPO_RE } from "./config.ts";
-import { PROVIDERS } from "./providers.ts";
 import { store } from "./store.net.ts";
 import { createPrComment, forgeOf, ghAsApp, ghAsync, githubCommenter, isForgeRepo, parsePrUrl, prFetchSource, prUrlFor, readPr, readPrDiffAtHead, repos, validPrUrl } from "./git.ts";
 import { CHECKS_CONTEXT, checksFailed, checksFinished, checksStarted, keptOverrides, postCommitStatus, SHA_RE } from "./merge-checks.ts";
 import type { CheckOverride, StatusState } from "./merge-checks.ts";
-import { llmConfig, metered, newUsage, s1Config } from "./models.ts";
+import { isLlmReady, llmConfig, metered, newUsage, s1Config } from "./models.ts";
 import { estimateCost, recordEvent, reviewEvent } from "./analytics.ts";
 import { acceptedSuggestions, blastRadius, dynamicContextFiles, extendDiffContext, extractChangedSymbols, sliceOutsideDiffImpact } from "./diff.ts";
-import { parseDiff } from "./diff-parse.ts";
+import { beforeHunk, parseDiff } from "./diff-parse.ts";
+import { errorMessage } from "./values.ts";
 import { relatedImpact, usableRelated } from "./related.ts";
 import { addRepoAccepted, extractHeadSha, fetchGitHistory, fetchLinkedIssues, getRepoAccepted, getRepoLearnings, effectiveRules, headFileTexts, headRulesRef, prGuide, postable, reviewConfig, shaMatch } from "./context.ts";
 import { confirmFixedFindings, deriveSuggestionFromDetail, judge, REVIEW_SCORE_KEYS, S1_SCORES, scoreTriage, scoreWithSystemOne, verifyFindingsWithSystemOne } from "./engines.ts";
@@ -200,7 +200,7 @@ export async function startOrPollReview(ref: string, force: boolean, repo?: stri
   if (!force && cached) part = written(cached.review) ? "scores" : "";
 
   const [c, s1, rc] = await Promise.all([llmConfig(), s1Config(), reviewConfig(repoOf({ url: urlGuess }))]);
-  const llmReady = c.local ? c.enabled : !!c.model && (!!c.apiKey || !!PROVIDERS[c.provider]?.noKey || /localhost|127\.0\.0\.1/.test(c.baseUrl));
+  const llmReady = isLlmReady(c);
   if (!llmReady && !s1.enabled) throw new Error("No model configured: open Settings / Model provider");
   if (llmReady && c.api === "codereviewer" && !s1.enabled) throw new Error(`${c.local!.label} writes review comments only. Configure a System One model for scores (Settings / Model provider; Laya runs on CPU next to it).`);
 
@@ -287,7 +287,7 @@ export async function startOrPollReview(ref: string, force: boolean, repo?: stri
       }
       const analyzerIds = runLlm && llmReady && c.api !== "codereviewer" ? ANALYZER_IDS.filter((id) => rc[id]) : [];
       const analysisTask: Promise<Analysis | null> = analyzerIds.length
-        ? headFileTexts(live.pr, [...changedLines(filtered).keys()], 100).then((files) => runAnalyzers(files, filtered, analyzerIds)).catch((e: Error) => analysisFailed(analyzerIds, e.message))
+        ? headFileTexts(live.pr, [...changedLines(filtered).keys()], { max: 100 }).then((files) => runAnalyzers(files, filtered, analyzerIds)).catch((e: Error) => analysisFailed(analyzerIds, e.message))
         : Promise.resolve(null);
       const sbx = runLlm || runScores ? await sandboxConfig(prRepo) : null;
       const sandboxTask: Promise<SandboxRun | null> = sbx?.enabled
@@ -393,7 +393,7 @@ export async function startOrPollReview(ref: string, force: boolean, repo?: stri
         if (hasNewSha && withFix.length) {
           try {
             const paths = [...new Set(withFix.map((f) => f.file))];
-            const [before, after] = await Promise.all([headFileTexts(live.pr, paths, 25, 400000, prevSha), headFileTexts(live.pr, paths)]);
+            const [before, after] = await Promise.all([headFileTexts(live.pr, paths, { ref: prevSha }), headFileTexts(live.pr, paths)]);
             const accepted = acceptedSuggestions(withFix, before, after);
             if (accepted.length) {
               await addRepoAccepted(prRepo, accepted);
@@ -637,7 +637,7 @@ export async function postInlineSuggestionsOnPr(r: InlineTarget, repo = repoOf(r
       const f = deriveSuggestionFromDetail(rawF, "");
       if (!f.file) return null;
       const { line: targetLine, marker, heading } = inlineAnchor(f);
-      const explanation = f.detail.split("\n\n@@")[0].trim();
+      const explanation = beforeHunk(f.detail).trim();
       const bodyLines = [
         marker,
         `🦦 **CodeOtter [${f.severity.toUpperCase()}]**${f.analyzer ? ` · ${f.analyzer}` : ""} — ${heading} (\`${f.file}:L${targetLine}\`)`,
@@ -700,7 +700,7 @@ export async function postInlineSuggestionsOnPr(r: InlineTarget, repo = repoOf(r
       return e ?? new Error("failed");
     }
   };
-  const unplaceable = (e: unknown) => /HTTP 422\b/.test(e instanceof Error ? e.message : String(e));
+  const unplaceable = (e: unknown) => /HTTP 422\b/.test(errorMessage(e));
   const pin = rawHeadSha.length >= 7;
 
   let failed: InlineComment[] = [];
@@ -725,7 +725,7 @@ export async function postInlineSuggestionsOnPr(r: InlineTarget, repo = repoOf(r
       "",
       inlineAnchor(c.finding).marker,
       `#### \`${c.path}:L${c.line}\` — **${c.finding.title || "Suggested fix"}** (\`${c.finding.severity.toUpperCase()}\`)`,
-      ...(c.finding.detail ? [c.finding.detail.split("\n\n@@")[0].trim()] : []),
+      ...(c.finding.detail ? [beforeHunk(c.finding.detail).trim()] : []),
       ...(c.finding.suggestion ? [fence(c.finding.suggestion, "suggestion")] : []),
     ]).join("\n").replace(/^\n/, "");
     await postFallback(r, repo, own, [FALLBACK_MARK, `### 🦦 CodeOtter — Inline Suggestion${failed.length === 1 ? "" : "s"}`, "", sections].join("\n"), sections);

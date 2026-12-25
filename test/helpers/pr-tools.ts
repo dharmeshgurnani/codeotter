@@ -1,7 +1,8 @@
 // Loads the pull request tools with stubs.
+import { isRecord, parseJsonReply } from "../../core/values.ts";
 import { serverBlocks } from "./server-blocks.ts";
 
-export interface PrTool { label: unknown; applyLabel?: unknown; apply?: unknown; input?: unknown }
+export interface PrTool { applyLabel?: unknown; apply?: unknown }
 export interface Suggestion { title: string; startLine?: number; line: number; label: string; severity: string; confidence: number }
 export interface PrToolResult { markdown: string; message?: string; data: { suggestions: Suggestion[] } }
 export interface PrTools {
@@ -17,6 +18,8 @@ export function loadTools({ answer, body = "Author text.", reflectMin = 0, files
   const pr = { url: "https://github.com/acme/shop/pull/7", number: 7, title: "fix totals", body, author: { login: "dev" }, baseRefName: "main", headRefName: "fix", headRefOid: "abc1234", changedFiles: 1, additions: 2, deletions: 1 };
   const diff = "diff --git a/src/cart.js b/src/cart.js\n--- a/src/cart.js\n+++ b/src/cart.js\n@@ -1,2 +1,3 @@\n export function total(items) {\n-  return sum(items);\n+  const t = sum(items);\n+  return t * 1.15;";
   const stubs: Record<string, unknown> = {
+    isRecord,
+    parseJsonReply,
     detailsUrl: (url: string) => `http://localhost:4747/review?pr=${encodeURIComponent(url)}`,
     attribution,
     askModel: async (text: string) => { calls.prompts.push(text); return typeof answer === "function" ? answer(text) : answer; },

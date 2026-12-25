@@ -266,15 +266,18 @@ const spawn=cp.spawn; cp.spawn=(bin,args,opts)=>{if(bin!=='gh')return spawn(bin,
   await api(`/api/settings/git`, { [provider]: { url: forge, token: "invalid-test-token" } });
   await assert.rejects(api(`/api/reviews?org=${scope}`), /401/);
   await api(`/api/settings/git`, { [provider]: { url: forge, token: token.sha1 } });
+  const headMovedFrom = async (sha: string) => {
+    for (let attempt = 0; attempt < 40; attempt++) {
+      const latest = await fj<ForgePr>(`repos/reviewer/sample/pulls/${pr.number}`);
+      const commits = await fj<Sha[]>(`repos/reviewer/sample/pulls/${pr.number}/commits`);
+      if (latest.head.sha !== sha && commits.some((c) => c.sha === latest.head.sha)) return;
+      assert(attempt < 39, "Forgejo did not refresh the pull request after push");
+      await delay(250);
+    }
+  };
   const before = review.headSha;
   await file("fourth.js", "export const fourth = true;\n", { branch: "fix-arithmetic" });
-  for (let attempt = 0; attempt < 40; attempt++) {
-    const latest = await fj<ForgePr>(`repos/reviewer/sample/pulls/${pr.number}`);
-    const commits = await fj<Sha[]>(`repos/reviewer/sample/pulls/${pr.number}/commits`);
-    if (latest.head.sha !== before && commits.some((c) => c.sha === latest.head.sha)) break;
-    assert(attempt < 39, "Forgejo did not refresh the pull request after push");
-    await delay(250);
-  }
+  await headMovedFrom(before);
   const incremental = await api<Score>(`/api/score?pr=${encodeURIComponent(prUrl)}&org=${scope}&force=1`);
   assert.notEqual(incremental.headSha, before);
   assert.equal(incremental.incremental.prevSha, before.slice(0, 7));
@@ -287,13 +290,7 @@ const spawn=cp.spawn; cp.spawn=(bin,args,opts)=>{if(bin!=='gh')return spawn(bin,
   const mathFile = await fj<Sha>("repos/reviewer/sample/contents/math.js?ref=fix-arithmetic");
   const beforeFix = (await fj<ForgePr>(`repos/reviewer/sample/pulls/${pr.number}`)).head.sha;
   await fj("repos/reviewer/sample/contents/math.js", { method: "PUT", body: { content: Buffer.from("export function add(a, b) {\n  return a + b;\n}\n").toString("base64"), sha: mathFile.sha, branch: "fix-arithmetic" } });
-  for (let attempt = 0; attempt < 40; attempt++) {
-    const latest = await fj<ForgePr>(`repos/reviewer/sample/pulls/${pr.number}`);
-    const commits = await fj<Sha[]>(`repos/reviewer/sample/pulls/${pr.number}/commits`);
-    if (latest.head.sha !== beforeFix && commits.some((c) => c.sha === latest.head.sha)) break;
-    assert(attempt < 39, "Forgejo did not refresh the pull request after push");
-    await delay(250);
-  }
+  await headMovedFrom(beforeFix);
   const fixed = await api<Score>(`/api/score?pr=${encodeURIComponent(prUrl)}&org=${scope}&force=1`);
   assert.deepEqual(fixed.acceptedFixes, ["[math.js] Addition subtracts"]);
   const repoAfterFix = await api<{ values: { repo: { accepted: string[] } } }>(`/api/settings/repo?org=${scope}&repo=${encodeURIComponent(`${provider}~reviewer/sample`)}`);
@@ -342,10 +339,13 @@ const spawn=cp.spawn; cp.spawn=(bin,args,opts)=>{if(bin!=='gh')return spawn(bin,
   await forkApi("repos/forker/forked/contents/AGENTS.md", { method: "PUT", body: { sha: guide.sha, content: Buffer.from("FORK_HEAD_GUIDE: require bounds checks.\n").toString("base64"), branch: "main", new_branch: "fork-change" } });
   const forkPr = await fj<Numbered>("repos/reviewer/sample/pulls", { method: "POST", body: { title: "Fork guidelines", body: "Review fork head context", head: "forker:fork-change", base: "main" } });
   const forkUrl = `${forge}/reviewer/sample/pulls/${forkPr.number}`;
+  const promptsBeforeFork = prompts.length;
   const forkReview = await api<Score>(`/api/score?pr=${encodeURIComponent(forkUrl)}&org=${scope}`);
   assert.equal(forkReview.pr.headRepo, `${provider}~forker/forked`);
-  assert(prompts.at(-1)?.includes("FORK_HEAD_GUIDE"));
-  log("fork PR guidelines read from the fork at its head SHA");
+  const forkPrompts = prompts.slice(promptsBeforeFork);
+  assert(forkPrompts.some((p) => p.includes("--- AGENTS.md ---\nRequire tests for arithmetic changes.")), "a fork PR is reviewed with the base repository's guide");
+  assert(forkPrompts.every((p) => !p.includes("--- AGENTS.md ---\nFORK_HEAD_GUIDE")), "a fork's guide is never used as review guidelines");
+  log("fork PR reviewed with the base repository's guidelines, not the fork's");
   const typedSetting = await json<{ id: string }>(`${pb}/api/collections/settings/records`, { method: "POST", headers: { authorization: adminAuth.token }, body: { key: "s1", value: { provider: "custom", model: "fixture-s1", baseUrl: `http://127.0.0.1:${mp}`, apiKey: "fixture" } } });
   const dual = await api<Score>(`/api/score?pr=${encodeURIComponent(prUrl)}&org=${scope}&force=1`);
   assert.equal(dual.review.scores.quality, 75); assert.equal(dual.blast.score, 75);
