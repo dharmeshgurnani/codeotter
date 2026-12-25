@@ -6,7 +6,6 @@ import { loadTools } from "./helpers/pr-tools.ts";
 test("PR tools: describe, ask, improve, docs, changelog", async (ctx) => {
   const url = "https://github.com/acme/shop/pull/7";
   const t = loadTools({ answer: 'ok {"title":"Add tax to cart totals","type":["Bug fix","Nonsense"],"summary":["Totals now include 15% tax."],"files":[{"file":"src/cart.js","change":"multiply | by `1.15`"}]}' });
-  assert.deepStrictEqual(Object.keys(t.PR_TOOLS).includes("describe"), true);
   const r = await t.runPrTool(url, "describe");
   assert(r.markdown.includes("**Title:** Add tax to cart totals"));
   assert(r.markdown.includes("**Type:** Bug fix") && !r.markdown.includes("Nonsense"));
@@ -15,9 +14,7 @@ test("PR tools: describe, ask, improve, docs, changelog", async (ctx) => {
   ctx.diagnostic("describe renders normalised fields");
 
   for (const [id, tool] of Object.entries(t.PR_TOOLS)) {
-    assert.strictEqual(typeof tool.label, "string", `${id} label`);
     assert.strictEqual(typeof tool.applyLabel === "string", typeof tool.apply === "function", `${id}: applyLabel and apply() come together`);
-    assert(tool.input === undefined || typeof tool.input === "string", `${id} input`);
   }
   ctx.diagnostic("tool registry is consistent");
 

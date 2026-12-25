@@ -7,6 +7,7 @@ import { appendFileSync, readFileSync, writeFileSync, existsSync, readdirSync, m
 import { join } from "node:path";
 import { CODEOTTER_HOME, IS_SERVER } from "./config.ts";
 import { repoOf } from "./views.ts";
+import { errorMessage, isLocalHost } from "./values.ts";
 import type { Role } from "./access.ts";
 import type { ReviewRecord } from "./review.ts";
 import type { ReviewSettings } from "./context.ts";
@@ -21,13 +22,13 @@ export interface GithubAppSetting { id?: number | string; slug?: string; owner?:
 export interface ModelSetting { provider?: string; model?: string; apiKey?: string; baseUrl?: string; contextChars?: number }
 export interface TriageSetting { auto: boolean; stopAt: number }
 export interface TriageResult { url: string; repo: string; headSha: string; at: string; risk?: number; blast?: number; error?: string }
-export interface ReviewFailure { sha: string; at: number; tries: number; error: string }
-export interface WebhookDelivery { at: number; event: string; delivery: string }
+interface ReviewFailure { sha: string; at: number; tries: number; error: string }
+export interface WebhookDelivery { at: number; event: string }
 export interface GuideSetting { use?: boolean; learnings?: string[] }
 export interface QueueSetting { slaHours?: number; reviewers?: string[] }
 export interface RepoSetting { review?: Partial<ReviewSettings>; learnings?: string[]; accepted?: string[]; sandbox?: Partial<SandboxSettings>; queue?: QueueSetting }
 export interface SsoSetting { issuer?: string; domains?: string[]; autoAdmit?: boolean; require?: boolean }
-export interface SettingsMap {
+interface SettingsMap {
   access: Record<string, string[]>;
   invites: Invite[];
   repos: string[];
@@ -60,16 +61,16 @@ export interface SettingsMap {
   [origin: `${string}Origin`]: string;
   [learned: `learned:${string}`]: LearnedState;
 }
-export type SettingKey = keyof SettingsMap;
-export type SettingValue<K extends string> = K extends SettingKey ? SettingsMap[K] : unknown;
+type SettingKey = keyof SettingsMap;
+type SettingValue<K extends string> = K extends SettingKey ? SettingsMap[K] : unknown;
 export interface UserRecord { id: string; name?: string; username?: string; email?: string; role?: Role | ""; avatar?: string; verified?: boolean; created?: string }
 export interface OAuthProviderConfig { name: string; clientId?: string; clientSecret?: string; displayName?: string; authURL?: string; tokenURL?: string; userInfoURL?: string; pkce?: boolean; extra?: Record<string, unknown> }
-export interface OAuthConfig { enabled?: boolean; providers: OAuthProviderConfig[] }
-export interface AuthMethodProvider { name: string; displayName?: string; state?: string; codeVerifier?: string; authURL?: string }
-export interface AuthMethods { oauth2?: { enabled?: boolean; providers: AuthMethodProvider[] } }
+interface OAuthConfig { enabled?: boolean; providers: OAuthProviderConfig[] }
+interface AuthMethodProvider { name: string; displayName?: string; state?: string; codeVerifier?: string; authURL?: string }
+interface AuthMethods { oauth2?: { enabled?: boolean; providers: AuthMethodProvider[] } }
 export interface AuthResult { token: string; record: UserRecord; meta?: { email?: string; username?: string; rawUser?: Record<string, unknown> } }
-export interface OAuth2Body { provider: string; code: string; codeVerifier?: string; redirectURL: string }
-export interface BaseStore {
+interface OAuth2Body { provider: string; code: string; codeVerifier?: string; redirectURL: string }
+interface BaseStore {
   init(): Promise<unknown>;
   get(url: string): Promise<ReviewRecord | null>;
   put(r: ReviewRecord): Promise<void>;
@@ -78,13 +79,12 @@ export interface BaseStore {
   /** Reads, changes and writes one setting under the settings lock; writes only when `fn` returns a different value. */
   updateSetting<K extends string>(key: K, fn: (value: SettingValue<K> | null) => SettingValue<K> | null): Promise<SettingValue<K> | null>;
   all(): Promise<ReviewRecord[]>;
-  reviews(): Promise<ReviewRecord[]>;
   hasReviewUnder(field: "url" | "repo", prefix: string): Promise<boolean>;
   addEvent(e: AnalyticsEvent): Promise<void>;
   events(since: string): Promise<AnalyticsEvent[]>;
   trimEvents(before: string): Promise<number>;
 }
-export interface PbStore extends BaseStore {
+interface PbStore extends BaseStore {
   getOAuth(): Promise<OAuthConfig>;
   hasForgeIdentities(provider: string): Promise<boolean>;
   authMethods(): Promise<AuthMethods>;
@@ -97,16 +97,16 @@ export interface PbStore extends BaseStore {
   deleteUser(id: string): Promise<unknown>;
   setOAuth(oauth2: OAuthConfig): Promise<unknown>;
 }
-export type Store = PbStore;
+type Store = PbStore;
 export interface AuditEntry { at: string; actor: string; actorName: string; action: string; target: string; org: string; detail: Record<string, unknown> }
 export interface AuditQuery { action?: string; actor?: string; org?: string; page: number; perPage: number }
-export interface AuditStore {
+interface AuditStore {
   add(e: AuditEntry): Promise<void>;
   list(q: AuditQuery): Promise<{ items: AuditEntry[]; total: number }>;
   trim(max: number, before: string): Promise<number>;
 }
-export interface SeenDelivery { at: string; key: string }
-export interface DeliveryStore {
+interface SeenDelivery { at: string; key: string }
+interface DeliveryStore {
   add(d: SeenDelivery): Promise<void>;
   /** Oldest first. */
   since(at: string): Promise<SeenDelivery[]>;
@@ -163,6 +163,15 @@ const LEGACY_REVIEW_RE = /^[\w.-]+-pull-\d+\.json$/;
 const isReviewOf = (r: unknown, url: string): r is ReviewRecord => isObj(r) && isObj(r.pr) && r.pr.url === url;
 const reviewAt = (file: string, url: string): ReviewRecord | null => { const r = file && existsSync(file) ? readJsonFileOrNull(file) : null; return isReviewOf(r, url) ? r : null; };
 const adoptLegacy = (url: string) => { const old = legacyReviewFile(url); if (reviewAt(old, url) && !existsSync(reviewFile(url))) replaceFile(old, reviewFile(url)); };
+const readJsonl = <T>(file: string, is: (x: unknown) => x is T): T[] => (existsSync(file) ? readFileSync(file, "utf8").split("\n") : []).flatMap((line) => { try { const e: unknown = line ? JSON.parse(line) : null; return is(e) ? [e] : []; } catch { return []; } });
+function trimJsonl(file: string, all: { at: string }[], max: number, before: string): number {
+  const keep = all.filter((e) => e.at >= before).slice(-max);
+  if (keep.length === all.length) return 0;
+  const tmp = `${file}.${process.pid}.tmp`;
+  writeFileSync(tmp, keep.map((e) => `${JSON.stringify(e)}\n`).join(""));
+  replaceFile(tmp, file);
+  return all.length - keep.length;
+}
 const fileStore: BaseStore = {
   init: async () => {
     mkdirSync(SCORES, { recursive: true });
@@ -174,7 +183,7 @@ const fileStore: BaseStore = {
   get: async (url) => reviewAt(reviewFile(url), url) || reviewAt(legacyReviewFile(url), url),
   put: async (r) => { adoptLegacy(r.pr.url); writeJsonAtomic(reviewFile(r.pr.url), r); },
   getSetting: async <K extends string>(key: K) => (readConfig()[key] ?? null) as SettingValue<K> | null,
-  setSetting: (key, value) => withSettingsLock(async () => writeJsonAtomic(CONFIG, { ...readConfig(), [key]: value })),
+  async setSetting(key, value) { await this.updateSetting(key, () => value); },
   updateSetting: <K extends string>(key: K, fn: (value: SettingValue<K> | null) => SettingValue<K> | null) => withSettingsLock(async () => {
     const config = readConfig();
     const prev = (config[key] ?? null) as SettingValue<K> | null;
@@ -188,32 +197,12 @@ const fileStore: BaseStore = {
       .map((f) => readJsonFileOrNull(join(SCORES, f)))
       .filter((r): r is ReviewRecord => isObj(r) && !!r.pr && typeof r.at === "string")
       .sort((a, b) => b.at.localeCompare(a.at)),
-  reviews() {
-    return this.all();
-  },
   async hasReviewUnder(field, prefix) {
     return (await this.all()).some((r) => (field === "url" ? r.pr.url : repoOf(r.pr)).startsWith(prefix));
   },
   addEvent: async (e) => { mkdirSync(CODEOTTER_HOME, { recursive: true }); appendFileSync(ANALYTICS, `${JSON.stringify(e)}\n`); },
-  events: async (since) => {
-    isoSince(since);
-    if (!existsSync(ANALYTICS)) return [];
-    return readFileSync(ANALYTICS, "utf8").split("\n").flatMap((line) => {
-      if (!line.trim()) return [];
-      try { const e: unknown = JSON.parse(line); return isEvent(e) && e.at >= since ? [e] : []; } catch { return []; }
-    }).sort((a, b) => b.at.localeCompare(a.at));
-  },
-  trimEvents: async (before) => {
-    isoSince(before);
-    if (!existsSync(ANALYTICS)) return 0;
-    const lines = readFileSync(ANALYTICS, "utf8").split("\n").filter((line) => line.trim());
-    const keep = lines.filter((line) => { try { const e: unknown = JSON.parse(line); return isEvent(e) && e.at >= before; } catch { return false; } });
-    if (keep.length === lines.length) return 0;
-    const tmp = `${ANALYTICS}.${process.pid}.tmp`;
-    writeFileSync(tmp, keep.map((line) => `${line}\n`).join(""));
-    replaceFile(tmp, ANALYTICS);
-    return lines.length - keep.length;
-  },
+  events: async (since) => { isoSince(since); return readJsonl(ANALYTICS, isEvent).filter((e) => e.at >= since).sort((a, b) => b.at.localeCompare(a.at)); },
+  trimEvents: async (before) => trimJsonl(ANALYTICS, readJsonl(ANALYTICS, isEvent), Infinity, isoSince(before)),
 };
 // </file-store>
 const pbItems = (x: unknown): Record<string, unknown>[] => (isObj(x) && Array.isArray(x.items) ? x.items.filter(isObj) : []);
@@ -253,7 +242,7 @@ async function startPocketBase() {
   const reachable = await pbHealthy(1000);
   if (!pbBin) return;
   const url = new URL(PB_URL);
-  if (!["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) return;
+  if (!isLocalHost(url.hostname)) return;
   if (reachable && process.env.PB_ADMIN_PASSWORD) return;
 
   const dir = join(CODEOTTER_HOME, "pb_data");
@@ -315,13 +304,13 @@ async function pb(path: string, init: RequestInit = {}, retry = true): Promise<u
   } catch (error) {
     const cause = error instanceof Error && isObj(error.cause) ? error.cause : undefined;
     const refused = cause?.code === "ECONNREFUSED" || (Array.isArray(cause?.errors) && cause.errors.some(e => isObj(e) && e.code === "ECONNREFUSED"));
-    const local = ["localhost", "127.0.0.1", "[::1]"].includes(new URL(PB_URL).hostname);
+    const local = isLocalHost(new URL(PB_URL).hostname);
     if (retry && refused && local && pbBinAvailable && (init.method || "GET").toUpperCase() === "GET") {
       await ensurePocketBase();
       await pbAuth();
       return pb(path, init, false);
     }
-    throw new Error(`Cannot reach PocketBase at ${PB_URL}: ${cause?.code || (error instanceof Error ? error.message : String(error))}`, { cause: error });
+    throw new Error(`Cannot reach PocketBase at ${PB_URL}: ${cause?.code || errorMessage(error)}`, { cause: error });
   }
   if ((res.status === 401 || res.status === 403) && retry) return pbAuth().then(() => pb(path, init, false));
   if (!res.ok) throw new Error(`Storage ${res.status}: ${pbError(await res.text())}`);
@@ -349,8 +338,9 @@ function pbError(text: string): string {
 }
 // <pb-filter>
 const pbFilterEq = (field: string, value: string) => { if (/["\\]/.test(value)) throw new Error(`Invalid ${field}`); return encodeURIComponent(`${field}="${value}"`); };
-const pbFind = async (url: string) => pbItems(await pb(`collections/reviews/records?perPage=1&filter=${pbFilterEq("url", String(url))}`))[0];
+const pbFind = async (url: string) => pbItems(await pb(`collections/reviews/records?perPage=1&filter=${pbFilterEq("url", url)}`))[0];
 // </pb-filter>
+const pbSetting = async (key: string) => pbItems(await pb(`collections/settings/records?perPage=1&filter=${pbFilterEq("key", key)}`))[0];
 const pbStore: PbStore = {
   async init() {
     await ensurePocketBase();
@@ -359,7 +349,7 @@ const pbStore: PbStore = {
         await pbAuth();
         break;
       } catch (e) {
-        if (i >= 30) throw new Error(`Cannot reach PocketBase at ${PB_URL} (check PB_URL, PB_ADMIN_EMAIL, PB_ADMIN_PASSWORD): ${e instanceof Error ? e.message : String(e)}`);
+        if (i >= 30) throw new Error(`Cannot reach PocketBase at ${PB_URL} (check PB_URL, PB_ADMIN_EMAIL, PB_ADMIN_PASSWORD): ${errorMessage(e)}`);
         await new Promise((r) => setTimeout(r, 1000));
       }
     }
@@ -375,9 +365,6 @@ const pbStore: PbStore = {
     await pb(hit ? `collections/reviews/records/${hit.id}` : "collections/reviews/records", { method: hit ? "PATCH" : "POST", body });
   },
   all: () => pbAll("reviews/records?sort=-at&fields=data", (x) => (isReviewRecord(x.data) ? [x.data] : [])),
-  reviews() {
-    return this.all();
-  },
   async hasReviewUnder(field, prefix) {
     if (/["\\%]/.test(prefix)) throw new Error(`Invalid ${field}`);
     return pbItems(await pb(`collections/reviews/records?perPage=1&fields=id&skipTotal=1&filter=${encodeURIComponent(`${field}~"${prefix}%"`)}`)).length > 0;
@@ -387,22 +374,13 @@ const pbStore: PbStore = {
     const filter = encodeURIComponent(`at>="${isoSince(since).replace("T", " ")}"`);
     return pbAll(`analytics/records?sort=-at&fields=data&filter=${filter}`, (x) => (isEvent(x.data) ? [x.data] : []));
   },
-  async trimEvents(before) {
-    const filter = encodeURIComponent(`at<"${isoSince(before).replace("T", " ")}"`);
-    let dropped = 0;
-    for (let i = 0; i < 50; i++) {
-      const old = pbItems(await pb(`collections/analytics/records?perPage=200&fields=id&skipTotal=1&filter=${filter}`));
-      if (!old.length) break;
-      for (const x of old) { await pb(`collections/analytics/records/${encodeURIComponent(String(x.id))}`, { method: "DELETE" }); dropped++; }
-    }
-    return dropped;
-  },
+  trimEvents: async (before) => pbTrim("analytics", Infinity, isoSince(before).replace("T", " ")),
   getOAuth: async () => {
     const c = await pb("collections/users");
     if (!isObj(c) || !isOAuthConfig(c.oauth2)) throw new Error("Storage: the users collection has no OAuth2 settings");
     return c.oauth2;
   },
-  hasForgeIdentities: async (provider) => pbItems(await pb(`collections/_externalAuths/records?perPage=1&filter=${pbFilterEq("provider", String(provider))}`)).length > 0,
+  hasForgeIdentities: async (provider) => pbItems(await pb(`collections/_externalAuths/records?perPage=1&filter=${pbFilterEq("provider", provider)}`)).length > 0,
   async authMethods() {
     const res = await fetch(`${PB_URL}/api/collections/users/auth-methods`, { redirect: "error", signal: AbortSignal.timeout(10000) });
     if (!res.ok) throw new Error(`Storage ${res.status}: ${pbError(await res.text())}`);
@@ -425,16 +403,13 @@ const pbStore: PbStore = {
   userFile: (id, file) => fetch(`${PB_URL}/api/files/users/${id}/${file}`, { redirect: "error", signal: AbortSignal.timeout(10000) }),
   users: () => pbAll("users/records?sort=created", (x) => (isUserRecord(x) ? [x] : [])),
   setRole: (id, role) => pb(`collections/users/records/${id}`, { method: "PATCH", body: JSON.stringify({ role }) }),
-  identities: async (id) => pbItems(await pb(`collections/_externalAuths/records?perPage=50&filter=${pbFilterEq("recordRef", String(id))}`)).map((i) => String(i.provider)),
+  identities: async (id) => pbItems(await pb(`collections/_externalAuths/records?perPage=50&filter=${pbFilterEq("recordRef", id)}`)).map((i) => String(i.provider)),
   deleteUser: (id) => pb(`collections/users/records/${encodeURIComponent(id)}`, { method: "DELETE" }),
   setOAuth: async (oauth2) => pb("collections/users", { method: "PATCH", body: JSON.stringify({ oauth2 }) }),
-  getSetting: async <K extends string>(key: K) => (pbItems(await pb(`collections/settings/records?perPage=1&filter=${pbFilterEq("key", String(key))}`))[0]?.value ?? null) as SettingValue<K> | null,
-  setSetting: (key, value) => withSettingsLock(async () => {
-    const hit = pbItems(await pb(`collections/settings/records?perPage=1&filter=${pbFilterEq("key", String(key))}`))[0];
-    await pb(hit ? `collections/settings/records/${hit.id}` : "collections/settings/records", { method: hit ? "PATCH" : "POST", body: JSON.stringify({ key, value }) });
-  }),
+  getSetting: async <K extends string>(key: K) => ((await pbSetting(key))?.value ?? null) as SettingValue<K> | null,
+  async setSetting(key, value) { await this.updateSetting(key, () => value); },
   updateSetting: <K extends string>(key: K, fn: (value: SettingValue<K> | null) => SettingValue<K> | null) => withSettingsLock(async () => {
-    const hit = pbItems(await pb(`collections/settings/records?perPage=1&filter=${pbFilterEq("key", String(key))}`))[0];
+    const hit = await pbSetting(key);
     const prev = (hit?.value ?? null) as SettingValue<K> | null;
     const next = fn(prev);
     if (next !== prev) await pb(hit ? `collections/settings/records/${hit.id}` : "collections/settings/records", { method: hit ? "PATCH" : "POST", body: JSON.stringify({ key, value: next }) });
@@ -445,15 +420,6 @@ const isAuditEntry = (x: unknown): x is AuditEntry => isObj(x) && ["at", "actor"
 const AUDIT = join(CODEOTTER_HOME, "audit.jsonl");
 let auditChain: Promise<unknown> = Promise.resolve();
 const withAuditLock = <T>(fn: () => Promise<T>): Promise<T> => { const run = auditChain.then(fn, fn); auditChain = run.catch(() => {}); return run; };
-const readJsonl = <T>(file: string, is: (x: unknown) => x is T): T[] => (existsSync(file) ? readFileSync(file, "utf8").split("\n") : []).flatMap((line) => { try { const e: unknown = line ? JSON.parse(line) : null; return is(e) ? [e] : []; } catch { return []; } });
-function trimJsonl(file: string, all: { at: string }[], max: number, before: string): number {
-  const keep = all.filter((e) => e.at >= before).slice(-max);
-  if (keep.length === all.length) return 0;
-  const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, keep.map((e) => `${JSON.stringify(e)}\n`).join(""));
-  replaceFile(tmp, file);
-  return all.length - keep.length;
-}
 const readAudit = () => readJsonl(AUDIT, isAuditEntry);
 const auditMatch = (q: AuditQuery) => (e: AuditEntry) => (!q.action || e.action === q.action) && (!q.actor || e.actor === q.actor) && (!q.org || !e.org || e.org === q.org);
 const fileAudit: AuditStore = {

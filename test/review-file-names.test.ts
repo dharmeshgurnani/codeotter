@@ -1,11 +1,11 @@
-// JSON-file store: review files never collide across repositories, and reviews saved under the old names stay readable.
+// JSON-file store: review files never collide across repositories, reviews saved under the old names stay readable, and setting updates run under a lock.
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 
-test("review file names", async (ctx) => {
+test("JSON-file store: review file names and setting updates",async (ctx) => {
   const home = mkdtempSync(join(tmpdir(), "codeotter-review-files-"));
   Object.assign(process.env, { CODEOTTER_HOME: home, PATH: dirname(process.execPath) });
   delete process.env.PB_URL;
@@ -39,4 +39,15 @@ test("review file names", async (ctx) => {
   assert.ok(!existsSync(join(SCORES, "acme-web-pull-2.json")));
   assert.deepEqual((await store.all()).filter((r) => r.pr.url === "https://github.com/acme/web/pull/2").map((r) => r.pr.title), ["new"]);
   ctx.diagnostic("saving a review replaces its old-name file instead of duplicating it");
+
+  const urls = Array.from({ length: 20 }, (_, i) => `https://github.com/acme/app/pull/${i + 1}`);
+  await Promise.all(urls.map((u) => store.updateSetting("autoReviewed", (r) => ({ ...(r || {}), [u]: "a".repeat(40) }))));
+  assert.deepEqual(Object.keys((await store.getSetting("autoReviewed")) || {}).sort(), [...urls].sort());
+  ctx.diagnostic("concurrent updates of one setting all land");
+
+  const before = await store.getSetting("autoReviewed");
+  assert.deepEqual(await store.updateSetting("autoReviewed", (r) => r), before);
+  assert.equal(await store.updateSetting("commandsSeen", (r) => r), null);
+  assert.equal(await store.getSetting("commandsSeen"), null);
+  ctx.diagnostic("an unchanged value is returned and not written");
 });

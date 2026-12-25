@@ -3,19 +3,18 @@ import { appendFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { IncomingMessage } from "node:http";
 import { openAiStream } from "../../../test/helpers/llm-stream.ts";
-import { ACCESS_TOKEN, FINDING, PR, SUMMARY } from "./fixture.ts";
+import { ACCESS_TOKEN, DIFF, FINDING, PR, SUMMARY } from "./fixture.ts";
 
 const [port, log] = [Number(process.argv[2]), process.argv[3]];
 const origin = `http://127.0.0.1:${port}`;
 const base = "export function total(prices: number[], discount: number): number {\n  const sum = prices.reduce((a, b) => a + b, 0);\n  return sum;\n}\n";
 const head = base.replace("return sum;", "return sum - sum * discount / 10;");
-const diff = `diff --git a/${PR.file} b/${PR.file}\n--- a/${PR.file}\n+++ b/${PR.file}\n@@ -1,4 +1,4 @@\n export function total(prices: number[], discount: number): number {\n   const sum = prices.reduce((a, b) => a + b, 0);\n-  return sum;\n+  return sum - sum * discount / 10;\n }\n`;
 const user = (login: string) => ({ id: [...login].reduce((n, c) => n * 31 + c.charCodeAt(0), 7) % 1e6, login, username: login, full_name: login, email: `${login}@example.test`, avatar_url: "", active: true });
 const at = "2026-01-05T10:00:00Z";
 const pull = { number: PR.number, title: PR.title, body: "Applies the discount to the order total.", state: "open", user: user("mira"), created_at: at, updated_at: at, additions: 1, deletions: 1, changed_files: 1, base: { ref: "main" }, head: { ref: "discount", sha: PR.sha, repo: { full_name: PR.repo } }, labels: [] };
 const files: Record<string, string> = { "AGENTS.md": "Percentages are whole numbers from 0 to 100.\n", [PR.file]: head };
 const comments: Record<string, unknown>[] = [];
-const reviews: Record<string, unknown>[] = [];
+let nextId = 100;
 let signInAs = "olive";
 
 type Reply = { status?: number; body?: unknown; text?: string; type?: string; location?: string };
@@ -44,9 +43,8 @@ function gitea(method: string, path: string, u: URL, body: Record<string, unknow
   if (!repo) return { status: 404, body: { message: "Not found" } };
   const shop = repo === PR.repo;
   if (method !== "GET") {
-    const made = { id: 100 + comments.length + reviews.length, user: user("codeotter-bot"), created_at: at, html_url: `${origin}/${repo}/pulls/${PR.number}`, ...body };
+    const made = { id: nextId++, user: user("codeotter-bot"), created_at: at, html_url: `${origin}/${repo}/pulls/${PR.number}`, ...body };
     if (/^issues\/\d+\/comments$/.test(rest)) comments.push(made);
-    if (/^pulls\/\d+\/reviews$/.test(rest)) reviews.push(made);
     return { status: method === "POST" ? 201 : 200, body: made };
   }
   if (!rest) return { body: { full_name: repo, default_branch: "main" } };
@@ -54,7 +52,7 @@ function gitea(method: string, path: string, u: URL, body: Record<string, unknow
   if (rest === "hooks" || /^issues\/comments/.test(rest)) return { body: [] };
   if (rest === "commits") return list(u, [{ sha: "b".repeat(40), commit: { message: "Add totals", author: { name: "mira", date: at } } }]);
   if (shop && rest === `pulls/${PR.number}`) return { body: pull };
-  if (shop && rest === `pulls/${PR.number}.diff`) return { text: diff, type: "text/plain" };
+  if (shop && rest === `pulls/${PR.number}.diff`) return { text: DIFF, type: "text/plain" };
   if (shop && rest === `pulls/${PR.number}/files`) return list(u, [{ filename: PR.file, additions: 1, deletions: 1 }]);
   if (shop && rest === `pulls/${PR.number}/commits`) return list(u, [{ sha: PR.sha, commit: { message: PR.title, author: { name: "mira", date: at } } }]);
   if (shop && rest === `issues/${PR.number}/comments`) return { body: comments };

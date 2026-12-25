@@ -95,16 +95,17 @@ export function FormSkeleton({ sections = [4, 3] }: { sections?: number[] }) {
   );
 }
 
-export function ReviewSkeleton() {
-  const Card = ({ dark = false, children }: { dark?: boolean; children: React.ReactNode }) => (
-    <div className={`h-auto lg:h-[540px] flex flex-col overflow-hidden rounded-[10px] border border-border ${dark ? "bg-[#0d1117]" : "bg-white"}`}>
-      <div className="flex items-center gap-2 border-b border-border bg-[#efefef] px-4 py-2.5">
-        <Skeleton className="size-4 rounded-full bg-neutral-300/60" />
-        <Line w="w-40" h="h-3.5" className="bg-neutral-300/60" />
-      </div>
-      <div className="flex-1 p-4 sm:p-5">{children}</div>
+const Card = ({ dark = false, children }: { dark?: boolean; children: React.ReactNode }) => (
+  <div className={`h-auto lg:h-[540px] flex flex-col overflow-hidden rounded-[10px] border border-border ${dark ? "bg-[#0d1117]" : "bg-white"}`}>
+    <div className="flex items-center gap-2 border-b border-border bg-[#efefef] px-4 py-2.5">
+      <Skeleton className="size-4 rounded-full bg-neutral-300/60" />
+      <Line w="w-40" h="h-3.5" className="bg-neutral-300/60" />
     </div>
-  );
+    <div className="flex-1 p-4 sm:p-5">{children}</div>
+  </div>
+);
+
+export function ReviewSkeleton() {
   return (
     <div className="space-y-5" aria-busy="true" aria-label="Loading">
       <div>

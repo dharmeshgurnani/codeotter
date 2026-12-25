@@ -6,10 +6,10 @@ import type { SessionUser } from "./access.ts";
 
 export interface McpToken { id: string; user: string; name: string; hash: string; hint: string; created: string; lastUsed?: string }
 
-export const MCP_TOKEN_PREFIX = "cot_";
+const MCP_TOKEN_PREFIX = "cot_";
 const TOKEN_RE = /^cot_[A-Za-z0-9_-]{43}$/;
-export const NAME_MAX = 60;
-export const TOKENS_PER_USER = 20;
+const NAME_MAX = 60;
+const TOKENS_PER_USER = 20;
 const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
 export const isMcpToken = (s: string | undefined): s is string => !!s && s.startsWith(MCP_TOKEN_PREFIX);
 

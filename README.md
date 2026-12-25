@@ -80,19 +80,7 @@ CodeOtter's MCP server is also listed on [Glama](https://glama.ai/mcp/servers/dh
 
 ## 🔍 GitHub Action
 
-There are two actions. A repository needs at most one:
-
-| Your situation | Use |
-|---|---|
-| A model key (or Ollama) and no CodeOtter server | The **standalone action**, `dharmeshgurnani/CodeOtter`, below |
-| A CodeOtter server without a GitHub webhook, reachable from the runner, where reviews should start at once | The **server action**, [`dharmeshgurnani/codeotter-action`](https://github.com/dharmeshgurnani/codeotter-action) |
-| A CodeOtter server with a GitHub App webhook, or where its 2-minute poll is soon enough | Neither: the server already reviews each pull request |
-
-Full comparison: [GitHub Actions](https://docs.codeotter.io/docs/github-action?utm_source=github&utm_medium=readme).
-
-### Standalone action
-
-Review each pull request with your own model key. The action runs `npx codeotter pr <number> --post-comment` on the runner and keeps one scorecard comment on the pull request, updated on every push. Add `.github/workflows/codeotter-review.yml`:
+Review each pull request with your own model key and no CodeOtter server. The action keeps one scorecard comment on the pull request, updated on every push. Add `.github/workflows/codeotter-review.yml`:
 
 ```yaml
 name: CodeOtter review
@@ -120,23 +108,7 @@ jobs:
 
 Then add the key as a repository secret named `ANTHROPIC_API_KEY` (Settings → Secrets and variables → Actions).
 
-| Input | Default | What it does |
-|---|---|---|
-| `provider` | required | `anthropic`, `openai`, `gemini`, `openrouter`, `groq`, `deepseek`, `minimax` or `ollama` |
-| `api-key` | empty | The provider's key, from a secret. It reaches the CLI only as the provider's environment variable. Not used with `ollama`. |
-| `model` | the provider's default | Model id |
-| `base-url` | the provider's default | An OpenAI-compatible endpoint or an Ollama server |
-| `fail-on-gate` | `false` | `true` fails the step when the Quality score is below `min-score`. The comment is posted first. |
-| `min-score` | `60` | Lowest passing Quality score, 0 to 100 |
-| `version` | this action's version | The `codeotter` npm version to run |
-| `github-token` | `github.token` | Reads the pull request and writes the comment. Needs `pull-requests: write`. |
-
-- Pull requests from forks and Dependabot get no secrets. Then the action writes a notice, skips the review and the check stays green.
-- It runs on `pull_request` events only. Other events fail the step with one line.
-- With `provider: ollama` there is no key: start an Ollama server in an earlier step or set `base-url`. The [self-test workflow](.github/workflows/action-self-test.yml) shows one way. Each model call must answer within 5 minutes. On the runner's CPU that fits only a small diff, so for bigger pull requests use a hosted provider or an Ollama server with a GPU.
-- It needs Node 22.18 or later. When the runner has an older Node, the action installs Node 22.
-
-**What leaves the runner.** The pull request's diff, title and description, and the repository's `AGENTS.md` / `CLAUDE.md`, go to the provider you choose. With an Ollama server on the runner, they stay on the runner. No telemetry. The action's network calls are the npm registry (to install `codeotter`), the GitHub API (to read the pull request and its diff, and to read and write the scorecard comment), your model provider and, only when the runner's Node is older than 22.18, the Node download by `actions/setup-node`.
+Providers, inputs, what leaves the runner, and the action for a CodeOtter server: [GitHub Actions](https://docs.codeotter.io/docs/github-action?utm_source=github&utm_medium=readme).
 
 ---
 
@@ -178,7 +150,7 @@ Full guides: **[Quickstart](https://docs.codeotter.io/docs/quickstart?utm_source
 | Air-gapped / offline | No | **Yes, once the runtimes and models are on disk: llama.cpp, ggmlc and CodeT5 sidecars** |
 | Models | Vendor's choice | **Claude, OpenAI, MiniMax, OpenRouter or any local GGUF** |
 | Scores | Prose opinions | **6 scores from 0 to 100 + 9 merge gates from a System 1 model** |
-| Git providers | Usually GitHub first | **GitHub, Forgejo, Gitea; Bitbucket Cloud & Data Center and Azure DevOps stub-tested, not yet run against live servers** |
+| Git providers | Usually GitHub first | **GitHub, Forgejo, Gitea; GitLab, Bitbucket Cloud & Data Center and Azure DevOps stub-tested, not yet run against live servers** |
 | Team conventions | Config files per vendor | **Your existing `AGENTS.md` / `CLAUDE.md`** |
 | Source | Closed | **Open source, AGPL-3.0** |
 
@@ -236,7 +208,7 @@ No telemetry. CodeOtter makes one optional request to GitHub Releases every 6 ho
 
 ### Every Git Provider
 
-Reviews follow your `AGENTS.md` / `CLAUDE.md` and post committable fixes inline. Works with GitHub, Forgejo and Gitea. Bitbucket Cloud, Bitbucket Data Center and Azure DevOps are stub-tested, not yet run against live servers.
+Reviews follow your `AGENTS.md` / `CLAUDE.md` and post committable fixes inline. Works with GitHub, Forgejo and Gitea. GitLab, Bitbucket Cloud, Bitbucket Data Center and Azure DevOps are stub-tested, not yet run against live servers.
 
 [Review features →](https://docs.codeotter.io/docs/review-features?utm_source=github&utm_medium=readme)
 
@@ -291,7 +263,7 @@ All documentation lives at **[docs.codeotter.io](https://docs.codeotter.io/docs?
 | Run locally | [Quickstart](https://docs.codeotter.io/docs/quickstart?utm_source=github&utm_medium=readme) |
 | Deploy | [Docker quickstart](https://docs.codeotter.io/docs/docker-quickstart?utm_source=github&utm_medium=readme) · [Accounts and roles](https://docs.codeotter.io/docs/accounts-and-roles?utm_source=github&utm_medium=readme) |
 | Models | [BYOK provider config](https://docs.codeotter.io/docs/byok-config?utm_source=github&utm_medium=readme) · [Local GGUF & sidecars (offline)](https://docs.codeotter.io/docs/local-gguf-sidecar?utm_source=github&utm_medium=readme) |
-| Git providers | [Bitbucket](https://docs.codeotter.io/docs/bitbucket?utm_source=github&utm_medium=readme) · [Azure DevOps](https://docs.codeotter.io/docs/azure-devops?utm_source=github&utm_medium=readme) · [Forgejo](https://docs.codeotter.io/docs/forgejo?utm_source=github&utm_medium=readme) · [Gitea](https://docs.codeotter.io/docs/gitea?utm_source=github&utm_medium=readme) |
+| Git providers | [GitLab](https://docs.codeotter.io/docs/gitlab?utm_source=github&utm_medium=readme) · [Bitbucket](https://docs.codeotter.io/docs/bitbucket?utm_source=github&utm_medium=readme) · [Azure DevOps](https://docs.codeotter.io/docs/azure-devops?utm_source=github&utm_medium=readme) · [Forgejo](https://docs.codeotter.io/docs/forgejo?utm_source=github&utm_medium=readme) · [Gitea](https://docs.codeotter.io/docs/gitea?utm_source=github&utm_medium=readme) |
 | Reviews | [Dual engine](https://docs.codeotter.io/docs/dual-engine?utm_source=github&utm_medium=readme) · [Review features](https://docs.codeotter.io/docs/review-features?utm_source=github&utm_medium=readme) · [`AGENTS.md` / `CLAUDE.md`](https://docs.codeotter.io/docs/repository-guidelines?utm_source=github&utm_medium=readme) · [Fast triage in CI](https://docs.codeotter.io/docs/ci-triage?utm_source=github&utm_medium=readme) |
 | Terminal | [CLI, TUI & MCP server](https://docs.codeotter.io/docs/cli?utm_source=github&utm_medium=readme) |
 | Reference | [Security & privacy](https://docs.codeotter.io/docs/security?utm_source=github&utm_medium=readme) · [Development & integration tests](https://docs.codeotter.io/docs/development?utm_source=github&utm_medium=readme) |

@@ -8,20 +8,22 @@ import { pathToFileURL } from "node:url";
 import { countLines, parseDiff as readDiff } from "../core/diff-parse.ts";
 import { PROVIDER_DEFS } from "../core/provider-defs.ts";
 import { refusesTemperature } from "../core/sampling.ts";
-import { text, isSeverity } from "./review-output.ts";
+import { text } from "./review-output.ts";
 import { clearConnection, clientCommands, connectionFile, maskToken, probeConnection, readConnection, remoteTarget, saveConnection } from "./mcp-connection.ts";
 import { isTestFile } from "../core/test-files.ts";
+import { isRecord } from "../core/values.ts";
 import { starLineOnce } from "./star-line.ts";
+import type { ScoreKey, Severity } from "../core/engines.ts";
 
 export type DiffFile = { path: string; additions: number; deletions: number };
-export type DiffOptions = { staged?: boolean; base?: string | null; files?: readonly string[] | null };
+export type DiffOptions = { staged?: boolean; base?: string | null; paths?: readonly string[] | null };
 export type ModelFlags = { provider?: string | null; model?: string | null; baseUrl?: string | null; key?: string | null };
-export type ModelConfig = { provider: string; baseUrl: string; apiKey: string; model: string; keyEnv?: string };
-export type ReviewOptions = ModelFlags & { files?: DiffFile[]; title?: string; body?: string; guide?: string | null; signal?: AbortSignal | null };
-export type OutsideCaller = { file: string; line: string; symbol: string; code: string };
-export type OutsideImpact = { outsideCallers: number; uniqueFiles: number; callers: OutsideCaller[] };
-export type ReviewGateResult = { id: string; label: string; pass: boolean; explanation: string };
-export type ReviewFindingResult = { file: string; line: number | null; severity: string; title: string; detail: string; suggestion: string };
+type ModelConfig = { provider: string; baseUrl: string; apiKey: string; model: string; keyEnv?: string };
+type ReviewOptions = ModelFlags & { files?: DiffFile[]; title?: string; body?: string; guide?: string | null; signal?: AbortSignal | null };
+type OutsideCaller = { file: string; line: string; symbol: string; code: string };
+type OutsideImpact = { outsideCallers: number; uniqueFiles: number; callers: OutsideCaller[] };
+type ReviewGateResult = { id: string; label: string; pass: boolean; explanation: string };
+type ReviewFindingResult = { file: string; line: number | null; severity: string; title: string; detail: string; suggestion: string };
 export type LocalReview = {
   title: string;
   summary: string;
@@ -39,7 +41,7 @@ const envFiles = process.env.CODEOTTER_HOME
   ? [join(process.env.CODEOTTER_HOME, ".env")]
   : [join(process.cwd(), ".env"), join(import.meta.dirname, "..", ".env")];
 for (const envFile of envFiles) {
-  if (existsSync(envFile) && typeof process.loadEnvFile === "function") {
+  if (existsSync(envFile)) {
     try { process.loadEnvFile(envFile); } catch {}
   }
 }
@@ -60,12 +62,9 @@ const c = {
   red: isTTY ? "\x1b[31m" : "",
   green: isTTY ? "\x1b[32m" : "",
   yellow: isTTY ? "\x1b[33m" : "",
-  blue: isTTY ? "\x1b[34m" : "",
-  magenta: isTTY ? "\x1b[35m" : "",
   cyan: isTTY ? "\x1b[36m" : "",
   white: isTTY ? "\x1b[37m" : "",
   bgRed: isTTY ? "\x1b[41m" : "",
-  bgGreen: isTTY ? "\x1b[42m" : "",
   bgYellow: isTTY ? "\x1b[43m" : "",
   bgBlue: isTTY ? "\x1b[44m" : "",
   gray: isTTY ? "\x1b[90m" : "",
@@ -83,24 +82,15 @@ function scoreColor(score: unknown, isRisk = false) {
   return c.red;
 }
 
-function renderGauge(score: unknown, max = 100, width = 16, isRisk = false) {
-  const s = Math.max(0, Math.min(max, Number(score) || 0));
-  const filled = Math.round((s / max) * width);
+function renderGauge(score: unknown, isRisk = false) {
+  const width = 16;
+  const s = Math.max(0, Math.min(100, Number(score) || 0));
+  const filled = Math.round((s / 100) * width);
   const empty = width - filled;
   const bar = "█".repeat(filled) + "░".repeat(empty);
   const color = scoreColor(s, isRisk);
   return `${color}${bar}${c.reset} ${c.bold}${String(s).padStart(3)}/100${c.reset}`;
 }
-
-const S1_SCORES = {
-  quality: ["Broken or wrong", "Works but sloppy", "Acceptable", "Clean and idiomatic", "Exemplary"],
-  correctness_risk: ["No realistic way to break anything", "Low risk", "Moderate risk of regressions", "High risk of regressions", "Very likely to break production"],
-  test_coverage: ["No tests for the change", "Minimal tests", "Partial coverage", "Good coverage", "Thorough coverage"],
-  readability: ["Hard to follow", "Below average", "Readable", "Clear", "Very clear"],
-  pr_hygiene: ["Unclear title and description, mixed concerns", "Weak description or scope", "Adequate", "Well described and focused", "Exemplary title, description and scope"],
-  blast_radius: ["Isolated change with no downstream effect", "Small local impact", "Moderate impact on nearby modules", "Wide impact across several areas", "System-wide or critical-path impact"],
-};
-
 
 const HOTSPOTS: [string, RegExp][] = [
   ["auth", /auth|login|session|jwt|oauth|permission|credential|password/i],
@@ -143,7 +133,7 @@ function getLocalGuidelines(repoRoot = getRepoRoot()) {
   return guides.length ? guides.join("\n\n") : null;
 }
 
-function getGitDiff(options: DiffOptions = {}, paths: readonly string[] | null | undefined = options.files): string {
+function getGitDiff(options: DiffOptions): string {
   const args = ["diff", "--no-color", "--no-ext-diff", "--no-textconv"];
   if (options.staged) {
     args.push("--cached");
@@ -151,7 +141,7 @@ function getGitDiff(options: DiffOptions = {}, paths: readonly string[] | null |
     const base = execFileSync("git", ["rev-parse", "--verify", "--end-of-options", `${options.base}^{commit}`], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
     args.push(`${base}...HEAD`);
   }
-  const files = Array.isArray(paths) ? paths.filter((p) => typeof p === "string" && p.trim()) : [];
+  const files = Array.isArray(options.paths) ? options.paths.filter((p) => typeof p === "string" && p.trim()) : [];
   if (files.length) {
     args.push("--", ...files);
   }
@@ -364,7 +354,7 @@ async function requestLlm(prompt: string, config: ModelConfig, signal?: AbortSig
   }
 }
 
-const SEVERITY: Record<string, string | undefined> = { high: "critical", medium: "warning", low: "suggestion", nit: "note" };
+const SEVERITY: Record<Severity, string> = { high: "critical", medium: "warning", low: "suggestion", nit: "note" };
 async function runReview(diff: string, options: ReviewOptions = {}): Promise<LocalReview> {
   const { files = parseDiff(diff), title = "Local Workspace Review", body = "", guide = getLocalGuidelines() } = options;
   const explicit = options.provider || options.model || options.baseUrl || options.key;
@@ -376,10 +366,10 @@ async function runReview(diff: string, options: ReviewOptions = {}): Promise<Loc
     ...r,
     blast: { ...r.blast, outsideCallers: outsideImpact.outsideCallers, outsideFiles: outsideImpact.uniqueFiles },
     outsideImpact,
-    gates: r.gates.map((g) => { const gate: { explanation?: string; yes?: unknown } = g; return { id: g.id, label: g.label, pass: !!g.pass, explanation: gate.explanation || (typeof gate.yes === "number" ? `${Math.round(gate.yes * 100)}% yes` : "") }; }),
-    findings: r.findings.map((f: { file?: unknown; line?: unknown; severity?: string; title?: unknown; detail?: unknown; suggestion?: unknown }) => ({
+    gates: r.gates.map((g) => ({ id: g.id, label: g.label, pass: g.pass, explanation: `${Math.round(g.yes * 100)}% yes` })),
+    findings: r.findings.map((f: { file?: unknown; line?: unknown; severity: Severity; title?: unknown; detail?: unknown; suggestion?: unknown }) => ({
       file: text(f.file), line: typeof f.line === "number" && Number.isInteger(f.line) && f.line > 0 ? f.line : null,
-      severity: (f.severity && SEVERITY[f.severity]) || (isSeverity(f.severity) ? f.severity : "note"),
+      severity: SEVERITY[f.severity],
       title: text(f.title), detail: text(f.detail), suggestion: text(f.suggestion),
     })),
   };
@@ -392,18 +382,18 @@ function renderScorecard(result: LocalReview) {
 
   console.log(`${c.bold}┌─ Quality & Risk Scores ─────────────────────────────┐${c.reset}`);
   console.log(`│ Quality Score:       ${renderGauge(scores.quality)} │`);
-  console.log(`│ Blast Radius:        ${renderGauge(blast.score, 100, 16, true)} │`);
-  console.log(`│ Correctness Risk:    ${renderGauge(scores.correctness_risk, 100, 16, true)} │`);
+  console.log(`│ Blast Radius:        ${renderGauge(blast.score, true)} │`);
+  console.log(`│ Correctness Risk:    ${renderGauge(scores.correctness_risk, true)} │`);
   console.log(`│ Test Coverage:       ${renderGauge(scores.test_coverage)} │`);
   console.log(`│ Readability:         ${renderGauge(scores.readability)} │`);
   console.log(`│ PR Hygiene:          ${renderGauge(scores.pr_hygiene)} │`);
   console.log(`${c.bold}└─────────────────────────────────────────────────────┘${c.reset}\n`);
 
-  if (gates && gates.length) {
+  if (gates.length) {
     console.log(`${c.bold}🛡️  Pre-Merge Safety Gates:${c.reset}`);
     for (const g of gates) {
       const icon = g.pass ? `${c.green}✅ PASSED${c.reset}` : `${c.red}❌ FAILED${c.reset}`;
-      console.log(`  ${icon}  ${c.bold}${g.label.padEnd(22)}${c.reset} ${c.dim}${g.explanation || ""}${c.reset}`);
+      console.log(`  ${icon}  ${c.bold}${g.label.padEnd(22)}${c.reset} ${c.dim}${g.explanation}${c.reset}`);
     }
     console.log();
   }
@@ -413,7 +403,7 @@ function renderScorecard(result: LocalReview) {
     console.log(`  ${summary}\n`);
   }
 
-  if (walkthrough && walkthrough.length) {
+  if (walkthrough.length) {
     console.log(`${c.bold}📂 File Walkthrough (${walkthrough.length} files):${c.reset}`);
     for (const w of walkthrough) {
       console.log(`  • ${c.cyan}${w.file}${c.reset}: ${c.dim}${w.change}${c.reset}`);
@@ -421,7 +411,7 @@ function renderScorecard(result: LocalReview) {
     console.log();
   }
 
-  if (findings && findings.length) {
+  if (findings.length) {
     console.log(`${c.bold}🔍 Review Findings (${findings.length}):${c.reset}\n`);
     for (const f of findings) {
       const sevColors: Record<string, string> = {
@@ -446,27 +436,30 @@ function renderScorecard(result: LocalReview) {
   }
 }
 
-function formatMarkdownComment(result: LocalReview, _prUrl = "") {
+function formatMarkdownComment(result: LocalReview, levels: Record<ScoreKey, string[]>) {
   const { scores, blast, gates, summary, findings } = result;
+  const rows: [string, ScoreKey, number | undefined][] = [
+    ["Quality", "quality", scores.quality],
+    ["Blast Radius", "blast_radius", blast.score],
+    ["Correctness Risk", "correctness_risk", scores.correctness_risk],
+    ["Test Coverage", "test_coverage", scores.test_coverage],
+    ["Readability", "readability", scores.readability],
+    ["PR Hygiene", "pr_hygiene", scores.pr_hygiene],
+  ];
   const lines = [
     `<!-- codeotter:scores -->`,
     `### 🦦 CodeOtter — AI Review & Scorecard`,
     "",
     `| Metric | Score | Assessment |`,
     `| :--- | :---: | :--- |`,
-    `| **Quality** | **${scores.quality}** / 100 | ${S1_SCORES.quality[Math.min(4, Math.round(scores.quality / 25))]} |`,
-    `| **Blast Radius** | **${blast.score}** / 100 | ${S1_SCORES.blast_radius[Math.min(4, Math.round(Number(blast.score) / 25))]} |`,
-    `| **Correctness Risk** | **${scores.correctness_risk}** / 100 | ${S1_SCORES.correctness_risk[Math.min(4, Math.round(scores.correctness_risk / 25))]} |`,
-    `| **Test Coverage** | **${scores.test_coverage}** / 100 | ${S1_SCORES.test_coverage[Math.min(4, Math.round(scores.test_coverage / 25))]} |`,
-    `| **Readability** | **${scores.readability}** / 100 | ${S1_SCORES.readability[Math.min(4, Math.round(scores.readability / 25))]} |`,
-    `| **PR Hygiene** | **${scores.pr_hygiene}** / 100 | ${S1_SCORES.pr_hygiene[Math.min(4, Math.round(scores.pr_hygiene / 25))]} |`,
+    ...rows.map(([label, key, score]) => `| **${label}** | **${score}** / 100 | ${levels[key][Math.min(4, Math.round(Number(score) / 25))]} |`),
     "",
   ];
 
-  if (gates && gates.length) {
+  if (gates.length) {
     lines.push("#### 🛡️ Pre-Merge Gate Status", "| Gate | Status | Details |", "| :--- | :---: | :--- |");
     for (const g of gates) {
-      lines.push(`| **${g.label}** | ${g.pass ? "✅ Passed" : "❌ Failed"} | ${g.explanation || ""} |`);
+      lines.push(`| **${g.label}** | ${g.pass ? "✅ Passed" : "❌ Failed"} | ${g.explanation} |`);
     }
     lines.push("");
   }
@@ -475,10 +468,10 @@ function formatMarkdownComment(result: LocalReview, _prUrl = "") {
     lines.push("#### 📝 Summary", summary, "");
   }
 
-  if (findings && findings.length) {
+  if (findings.length) {
     lines.push(`#### 🔍 Key Findings (${findings.length})`);
     for (const f of findings) {
-      lines.push(`- **[${(f.severity || "note").toUpperCase()}]** \`${f.file}${f.line ? `:${f.line}` : ""}\`: **${f.title}**`);
+      lines.push(`- **[${f.severity.toUpperCase()}]** \`${f.file}${f.line ? `:${f.line}` : ""}\`: **${f.title}**`);
       if (f.detail) lines.push(`  ${f.detail}`);
       if (f.suggestion) {
         const indentedSuggestion = f.suggestion
@@ -497,9 +490,10 @@ function formatMarkdownComment(result: LocalReview, _prUrl = "") {
 
 const SCORES_MARKER = "<!-- codeotter:scores -->";
 
-async function prCommentBody(result: LocalReview, prUrl = ""): Promise<string> {
+async function prCommentBody(result: LocalReview): Promise<string> {
   const { attribution } = await import("../core/config.ts");
-  return formatMarkdownComment(result, prUrl) + attribution();
+  const { S1_SCORES } = await import("../core/engines.ts");
+  return formatMarkdownComment(result, S1_SCORES) + attribution();
 }
 
 export type GhRunner = (args: string[], input?: string) => string;
@@ -539,9 +533,7 @@ function upsertScoresComment(pr: { number: number; url: string }, body: string, 
   let viewer = "";
   try {
     viewer = gh(["api", ...hostArgs, "graphql", "-f", "query=query{viewer{login}}", "--jq", ".data.viewer.login"]).trim();
-  } catch {
-    viewer = "";
-  }
+  } catch {}
   let target: IssueComment | null = null;
   if (viewer) {
     const listed = gh(["api", ...hostArgs, "--paginate", `repos/${repo}/issues/${pr.number}/comments?per_page=100`, "--jq", ".[] | {id, login: .user.login, body} | @json"]);
@@ -562,9 +554,7 @@ function upsertScoresComment(pr: { number: number; url: string }, body: string, 
   let reply: unknown = null;
   try {
     reply = JSON.parse(saved);
-  } catch {
-    reply = null;
-  }
+  } catch {}
   const fields = reply && typeof reply === "object" ? (reply as Record<string, unknown>) : {};
   const id = typeof fields.id === "number" ? fields.id : target ? target.id : 0;
   return { action: target ? "updated" : "created", id, url: typeof fields.html_url === "string" ? fields.html_url : pr.url };
@@ -575,6 +565,31 @@ function gateFailures(result: LocalReview, minScore: number): string[] {
   if (result.scores.quality < minScore) failures.push(`Quality score (${result.scores.quality}) is below minimum threshold (${minScore})`);
   for (const g of result.gates) if (!g.pass) failures.push(`Gate failed: ${g.label} (${g.explanation})`);
   return failures;
+}
+
+function printReview(result: LocalReview, json: boolean) {
+  if (json) {
+    console.log(JSON.stringify(result, null, 2));
+  } else {
+    renderScorecard(result);
+  }
+}
+
+function enforceGates(result: LocalReview, minScore: number, json: boolean) {
+  const failures = gateFailures(result, minScore);
+  if (!failures.length) return;
+  if (!json) {
+    console.error(`${c.red}${c.bold}❌ CI Merge Gate Check Failed:${c.reset}`);
+    for (const line of failures) console.error(`  • ${line}`);
+  }
+  process.exitCode = 1;
+}
+
+function fetchPr(ref: string, repo?: string) {
+  const target = [...(repo ? ["-R", repo] : []), "--", ref];
+  const pr: { number: number; title: string; body: string; url: string } = JSON.parse(execFileSync("gh", ["pr", "view", "--json", "number,title,body,url", ...target], { encoding: "utf8" }));
+  const diff = execFileSync("gh", ["pr", "diff", ...target], { encoding: "utf8", maxBuffer: 10 * 1024 * 1024 });
+  return { pr, diff };
 }
 
 function startMcpServer(options: { url?: string | null; org?: string | null; local?: boolean } = {}) {
@@ -593,18 +608,17 @@ function startMcpServer(options: { url?: string | null; org?: string | null; loc
   const loadMcp = () => (localHandlerPromise ||= import("../core/mcp.ts"));
 
   const localOps = {
-    reviewDiff: ({ diff, title, body, guide }: { diff: string; title?: string; body?: string; guide?: string | null }) =>
-      runReview(diff, { title, body, guide: guide ?? getLocalGuidelines() }),
+    reviewDiff: ({ diff, title, body }: { diff: string; title?: string; body?: string }) => runReview(diff, { title, body }),
     reviewLocal: async ({ staged, base, files, title, body }: { staged?: boolean; base?: string; files?: string[]; title?: string; body?: string }) => {
       if (!isGitRepo()) throw new Error("Not a git repository.");
-      const diff = getGitDiff({ staged, base }, files);
+      const diff = getGitDiff({ staged, base, paths: files });
       if (!diff.trim()) throw new Error("No changes detected in local git diff.");
       const { title: scopeLabel } = reviewScope({ staged, base }, "working tree");
       return runReview(diff, { title: title || `Workspace Changes (${scopeLabel})`, body: body || "" });
     },
     blastRadius: async ({ staged, base, files }: { staged?: boolean; base?: string; files?: string[] }) => {
       if (!isGitRepo()) throw new Error("Not a git repository.");
-      const diff = getGitDiff({ staged, base }, files);
+      const diff = getGitDiff({ staged, base, paths: files });
       if (!diff.trim()) return { empty: true, files: [], blast: computeBlastRadius([]), outsideImpact: { outsideCallers: 0, uniqueFiles: 0, callers: [] }, symbols: [] };
       const parsed = parseDiff(diff);
       const symbols = extractSymbolsFromDiff(diff);
@@ -614,7 +628,7 @@ function startMcpServer(options: { url?: string | null; org?: string | null; loc
     },
     checkGates: async ({ staged, base, files, minScore = 60 }: { staged?: boolean; base?: string; files?: string[]; minScore?: number }) => {
       if (!isGitRepo()) throw new Error("Not a git repository.");
-      const diff = getGitDiff({ staged, base }, files);
+      const diff = getGitDiff({ staged, base, paths: files });
       if (!diff.trim()) return { passed: true, empty: true, minScore, failedGates: [], scores: null, summary: "No changes detected." };
       const { title: scopeLabel } = reviewScope({ staged, base }, "working tree");
       const result = await runReview(diff, { title: `Pre-Merge Gate Check (${scopeLabel})` });
@@ -635,11 +649,8 @@ function startMcpServer(options: { url?: string | null; org?: string | null; loc
       };
     },
     reviewPr: async ({ pr, repo }: { pr: string; repo?: string }) => {
-      const repoArgs = repo ? ["-R", repo] : [];
-      const prJson = execFileSync("gh", ["pr", "view", ...repoArgs, "--json", "number,title,body,files,headRefName,baseRefName,url", "--", pr], { encoding: "utf8" });
-      const prData: { number: number; title: string; body: string; url: string } = JSON.parse(prJson);
-      const diff = execFileSync("gh", ["pr", "diff", ...repoArgs, "--", pr], { encoding: "utf8", maxBuffer: 10 * 1024 * 1024 });
-      return runReview(diff, { title: `PR #${prData.number}: ${prData.title}`, body: prData.body });
+      const { pr: found, diff } = fetchPr(pr, repo);
+      return runReview(diff, { title: `PR #${found.number}: ${found.title}`, body: found.body });
     },
   };
 
@@ -656,7 +667,7 @@ function startMcpServer(options: { url?: string | null; org?: string | null; loc
     if (res.status === 202) return null;
     const textBody = await res.text();
     if (!res.ok) {
-      const id = raw && typeof raw === "object" && !Array.isArray(raw) && "id" in raw ? (raw as { id?: unknown }).id ?? null : null;
+      const id = isRecord(raw) ? raw.id ?? null : null;
       return { jsonrpc: "2.0", id, error: { code: -32603, message: `Remote MCP server error (${res.status}): ${textBody.slice(0, 300)}` } };
     }
     return textBody ? JSON.parse(textBody) : null;
@@ -674,9 +685,7 @@ function startMcpServer(options: { url?: string | null; org?: string | null; loc
         } catch {
           return send({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } });
         }
-        if (req && typeof req === "object" && !Array.isArray(req) && "id" in req) {
-          id = (req as { id?: unknown }).id;
-        }
+        if (isRecord(req)) id = req.id;
         const reply = remoteEndpoint
           ? await forwardRemote(req)
           : await (await loadMcp()).handleMcpMessage(req, { mode: "local", ops: localOps });
@@ -800,27 +809,11 @@ function editDistance(a: string, b: string): number {
   return prev[b.length];
 }
 
-function didYouMean(unknown: string): string | null {
-  if (!unknown.startsWith("--")) return null;
+function closest(word: string, candidates: readonly string[]): string | null {
   let best: string | null = null;
   let bestDistance = 3;
-  for (const known of [...VALUE_FLAG_SPELLINGS, ...BOOLEAN_FLAG_SPELLINGS]) {
-    if (!known.startsWith("--")) continue;
-    const distance = editDistance(unknown, known);
-    if (distance < bestDistance) {
-      bestDistance = distance;
-      best = known;
-    }
-  }
-  return best;
-}
-
-function didYouMeanCommand(unknown: string): string | null {
-  if (unknown.length <= 2) return null;
-  let best: string | null = null;
-  let bestDistance = 3;
-  for (const known of CLI_COMMANDS) {
-    const distance = editDistance(unknown, known);
+  for (const known of candidates) {
+    const distance = editDistance(word, known);
     if (distance < bestDistance) {
       bestDistance = distance;
       best = known;
@@ -899,15 +892,7 @@ async function main() {
   };
 
   if (flags.provider && !KNOWN_PROVIDERS.includes(flags.provider)) {
-    let best: string | null = null;
-    let bestDistance = 3;
-    for (const known of KNOWN_PROVIDERS) {
-      const distance = editDistance(flags.provider, known);
-      if (distance < bestDistance) {
-        bestDistance = distance;
-        best = known;
-      }
-    }
+    const best = closest(flags.provider, KNOWN_PROVIDERS);
     console.error(`Unknown provider: ${flags.provider}${best ? ` (did you mean ${best}?)` : ""}`);
     console.error(`Accepted providers: ${KNOWN_PROVIDERS.join(", ")}`);
     process.exit(2);
@@ -925,7 +910,7 @@ async function main() {
           continue;
         }
         if (BOOLEAN_FLAG_SPELLINGS.has(arg)) continue;
-        const hint = didYouMean(arg);
+        const hint = arg.startsWith("--") ? closest(arg, [...VALUE_FLAG_SPELLINGS, ...BOOLEAN_FLAG_SPELLINGS].filter((known) => known.startsWith("--"))) : null;
         console.error(`Unknown option: ${arg}${hint ? ` (did you mean ${hint}?)` : ""}`);
         printHelp(true);
         process.exit(2);
@@ -985,7 +970,7 @@ async function main() {
         process.exit(1);
       }
       try {
-        diff = getGitDiff({ staged: flags.staged, base: flags.base }, flags.paths);
+        diff = getGitDiff(flags);
       } catch (err) {
         const e = err as ErrorLike;
         const gitErr = typeof e.stderr === "string" ? e.stderr.trim() : (e.stderr ? String(e.stderr).trim() : "");
@@ -1009,24 +994,8 @@ async function main() {
 
     try {
       const result = await runReview(diff, { ...flags, title: `Workspace Changes (${scope.title})` });
-
-      if (flags.json) {
-        console.log(JSON.stringify(result, null, 2));
-      } else {
-        renderScorecard(result);
-      }
-
-      if (flags.failOnGate || command === "ci") {
-        const failures = gateFailures(result, flags.minScore);
-        if (failures.length > 0) {
-          if (!flags.json) {
-            console.error(`${c.red}${c.bold}❌ CI Merge Gate Check Failed:${c.reset}`);
-            for (const line of failures) console.error(`  • ${line}`);
-          }
-          process.exitCode = 1;
-          return;
-        }
-      }
+      printReview(result, flags.json);
+      if (flags.failOnGate || command === "ci") enforceGates(result, flags.minScore, flags.json);
     } catch (err) {
       const message = (err as Error).message;
       console.error(`${c.red}Review failed: ${message}${c.reset}`);
@@ -1048,20 +1017,14 @@ async function main() {
       console.log(`${c.dim}🦦 Fetching PR #${prRef}...${c.reset}`);
     }
     try {
-      const prJson = execFileSync("gh", ["pr", "view", prRef, "--json", "number,title,body,files,headRefName,baseRefName,url"], { encoding: "utf8" });
-      const pr: { number: number; title: string; body: string; url: string } = JSON.parse(prJson);
-      const diff = execFileSync("gh", ["pr", "diff", prRef], { encoding: "utf8", maxBuffer: 10 * 1024 * 1024 });
+      const { pr, diff } = fetchPr(prRef);
 
       const result = await runReview(diff, { ...flags, title: `PR #${pr.number}: ${pr.title}`, body: pr.body });
 
-      if (flags.json) {
-        console.log(JSON.stringify(result, null, 2));
-      } else {
-        renderScorecard(result);
-      }
+      printReview(result, flags.json);
 
       if (flags.postComment) {
-        const saved = upsertScoresComment(pr, await prCommentBody(result, pr.url));
+        const saved = upsertScoresComment(pr, await prCommentBody(result));
         const postedLine = `${c.green}✅ ${saved.action === "updated" ? "Updated scorecard comment on" : "Posted scorecard comment to"} PR #${pr.number}: ${saved.url}${c.reset}`;
         if (flags.json) {
           console.error(postedLine);
@@ -1070,16 +1033,7 @@ async function main() {
         }
       }
 
-      if (flags.failOnGate) {
-        const failures = gateFailures(result, flags.minScore);
-        if (failures.length > 0) {
-          if (!flags.json) {
-            console.error(`${c.red}${c.bold}❌ CI Merge Gate Check Failed:${c.reset}`);
-            for (const line of failures) console.error(`  • ${line}`);
-          }
-          process.exitCode = 1;
-        }
-      }
+      if (flags.failOnGate) enforceGates(result, flags.minScore, flags.json);
     } catch (err) {
       if ((err as NodeJS.ErrnoException)?.code === "ENOENT") {
         console.error(`${c.red}codeotter pr needs the GitHub CLI (gh). Install it from https://cli.github.com, run "gh auth login", then try again.${c.reset}`);
@@ -1091,13 +1045,13 @@ async function main() {
     return;
   }
 
-  const commandHint = didYouMeanCommand(command);
+  const commandHint = command.length > 2 ? closest(command, CLI_COMMANDS) : null;
   console.error(`${c.red}Unknown command: ${command}${commandHint ? ` (did you mean ${commandHint}?)` : ""}${c.reset}`);
   printHelp(true);
   process.exit(2);
 }
 
-export { computeBlastRadius, formatMarkdownComment, gateFailures, getGitDiff, parseDiff, getLocalGuidelines, getRepoRoot, prCommentBody, prLocation, resolveModelConfig, requestLlm, runReview, SCORES_MARKER, upsertScoresComment };
+export { computeBlastRadius, formatMarkdownComment, gateFailures, getGitDiff, parseDiff, getLocalGuidelines, prCommentBody, prLocation, resolveModelConfig, requestLlm, runReview, SCORES_MARKER, upsertScoresComment };
 
 if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) main().catch((err: Error) => {
   console.error(`${c.red}Fatal: ${err.message}${c.reset}`);

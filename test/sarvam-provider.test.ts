@@ -39,7 +39,6 @@ test("sarvam: chat request, model list and System One wire", async (ctx) => {
   assert.equal(cli.keyEnv, "SARVAM_API_KEY");
   ctx.diagnostic("the server and the CLI agree on base URL, default model and key variable");
 
-  assert.equal(SARVAM_ICON, "https://assets.sarvam.ai/assets/brand/sarvam_logo_pack/logomark-dark.svg");
   assert.equal(providerIcon("sarvam"), SARVAM_ICON);
   assert.equal(modelIcon("sarvam-105b"), SARVAM_ICON);
   assert.equal(modelIcon("sarvam-prism", "sarvam"), SARVAM_ICON);

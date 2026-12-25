@@ -17,7 +17,7 @@ export const Badge = ({ tone = "muted", mono, title, className = "", children }:
   <span title={title} className={`inline-flex items-center gap-1 whitespace-nowrap rounded-[4px] border border-neutral-700 px-1.5 text-neutral-700 py-px align-middle text-xs font-medium ${mono ? "font-mono" : ""} ${TONE[tone]} ${className}`}>{children}</span>
 );
 
-const initials = (s: string) => s.split(/[\s/_-]+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("") || "?";
+export const initials = (s: string) => s.split(/[\s/_-]+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("") || "?";
 
 export function CellView({ c, go }: { c: Cell | null | undefined; go?: (path: string) => void }) {
   if (c === undefined || c === null || c === "") return <span className="text-muted-foreground">—</span>;

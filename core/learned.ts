@@ -3,23 +3,24 @@ import { createHash } from "node:crypto";
 import { store } from "./store.net.ts";
 import { forgeOf, isForgeRepo } from "./git.ts";
 import { getRepoLearnings, reviewConfig, ruleId, setRepoLearnings } from "./context.ts";
-import { askModel, llmConfig } from "./models.ts";
-import { reviewThreads } from "./pr-tools.ts";
+import { llmConfig } from "./models.ts";
+import { askJson, reviewThreads } from "./pr-tools.ts";
 import { audit, AUTO, orgOfRepo } from "./audit.ts";
 import { repoOf } from "./views.ts";
+import { beforeHunk } from "./diff-parse.ts";
 import type { Reactions, ThreadComment } from "./forges.forge.ts";
 import type { ReviewSettings } from "./context.ts";
 import type { Finding } from "./engines.ts";
 
 export type Outcome = "open" | "fixed" | "dismissed" | "ignored";
-export interface Signal {
-  id: string; pr: string; file: string; title: string; detail: string; rule?: string;
+interface Signal {
+  id: string; file: string; title: string; detail: string; rule?: string;
   up: number; down: number; replies: string[]; pushback: boolean; outcome: Outcome; counted?: boolean; used?: string; at: string;
 }
-export type RuleStatus = "active" | "off" | "suggested" | "rejected";
-export interface RuleHealth {
+type RuleStatus = "active" | "off" | "suggested" | "rejected";
+interface RuleHealth {
   text: string; status: RuleStatus; locked?: boolean; source: "team" | "model";
-  fixed: number; ignored: number; dismissed: number; up: number; down: number; evidence: string[]; support: number; at: string; changedAt?: string;
+  fixed: number; ignored: number; dismissed: number; up: number; down: number; evidence: string[]; support: number;
 }
 export interface LearnedState { signals: Signal[]; rules: Record<string, RuleHealth>; error?: string }
 
@@ -29,7 +30,7 @@ const DRAFTS_PER_RUN = 2;
 const key = (repo: string) => `learned:${repo}` as const;
 const now = () => new Date().toISOString();
 const clip = (x: unknown, n: number) => String(x ?? "").replace(/<!--[\s\S]*?(-->|$)/g, "").replace(/\s+/g, " ").trim().slice(0, n);
-export const signalId = (pr: string, file: string, title: string) => createHash("sha256").update(`${pr}\n${file}\n${title}`).digest("hex").slice(0, 16);
+const signalId = (pr: string, file: string, title: string) => createHash("sha256").update(`${pr}\n${file}\n${title}`).digest("hex").slice(0, 16);
 export const isNegative = (s: Signal) => s.pushback || s.down > s.up || s.outcome === "dismissed";
 
 let chain: Promise<unknown> = Promise.resolve();
@@ -44,14 +45,14 @@ async function saveLearned(repo: string, st: LearnedState) {
   await store.setSetting(key(repo), st);
 }
 const newRule = (text: string, source: RuleHealth["source"], status: RuleStatus): RuleHealth =>
-  ({ text, status, source, fixed: 0, ignored: 0, dismissed: 0, up: 0, down: 0, evidence: [], support: 0, at: now() });
+  ({ text, status, source, fixed: 0, ignored: 0, dismissed: 0, up: 0, down: 0, evidence: [], support: 0 });
 const ruleOf = (st: LearnedState, learnings: string[], id: string): RuleHealth | null => {
   if (st.rules[id]) return st.rules[id];
   const text = learnings.find((l) => ruleId(l) === id);
   return text ? (st.rules[id] = newRule(text, "team", "active")) : null;
 };
 
-export function anchorOf(body: string): { file: string; title: string } | null {
+function anchorOf(body: string): { file: string; title: string } | null {
   const m = /<!-- codeotter:suggestion:(.+?):\d+ -->/.exec(body);
   const t = /— \*\*(.+?)\*\* \(`/.exec(body);
   return m && t ? { file: m[1], title: t[1] } : null;
@@ -65,7 +66,7 @@ export function noteReply(repo: string, prUrl: string, rootBody: string): Promis
     const id = signalId(prUrl, a.file, a.title);
     const s = st.signals.find((x) => x.id === id);
     if (s) s.pushback = true;
-    else st.signals.push({ id, pr: prUrl, file: a.file, title: clip(a.title, 160), detail: "", up: 0, down: 0, replies: [], pushback: true, outcome: "open", at: now() });
+    else st.signals.push({ id, file: a.file, title: clip(a.title, 160), detail: "", up: 0, down: 0, replies: [], pushback: true, outcome: "open", at: now() });
     await saveLearned(repo, st);
   });
 }
@@ -97,7 +98,7 @@ export async function collectFeedback(repo: string, prUrl: string, final = false
       const title = f.title || "Suggested fix";
       const id = signalId(prUrl, f.file, title);
       let s = st.signals.find((x) => x.id === id);
-      if (!s) st.signals.push((s = { id, pr: prUrl, file: clip(f.file, 300), title: clip(title, 160), detail: "", up: 0, down: 0, replies: [], pushback: false, outcome: "open", at: now() }));
+      if (!s) st.signals.push((s = { id, file: clip(f.file, 300), title: clip(title, 160), detail: "", up: 0, down: 0, replies: [], pushback: false, outcome: "open", at: now() }));
       if (f.rule && !s.rule) s.rule = f.rule;
       const thread = ours.get(id);
       const rule = s.rule ? ruleOf(st, learnings, s.rule) : null;
@@ -109,7 +110,7 @@ export async function collectFeedback(repo: string, prUrl: string, final = false
       if (thread) s.replies = thread.t.slice(1).filter((c) => !c.bot && !c.body.includes("<!-- codeotter:")).map((c) => clip(c.body, 240)).filter(Boolean).slice(-2);
       if (s.outcome === "open") s.outcome = o === "open" ? (final ? "ignored" : "open") : o;
       if (s.outcome !== "open" && !s.counted && rule) { rule[s.outcome]++; s.counted = true; }
-      s.detail = isNegative(s) ? clip(String(f.detail || "").split("\n\n@@")[0], 240) : "";
+      s.detail = isNegative(s) ? clip(beforeHunk(String(f.detail || "")), 240) : "";
       seen++;
     }
     await evolve(repo, st, rc, learnings);
@@ -138,7 +139,6 @@ async function evolve(repo: string, st: LearnedState, rc: ReviewSettings, learni
     if (r.status === "active" && !learnings.some((l) => ruleId(l) === id)) continue;
     if (!shouldSwitchOff(r, rc)) continue;
     r.status = "off";
-    r.changedAt = now();
     learnings = learnings.filter((l) => ruleId(l) !== id);
     await setRepoLearnings(repo, learnings);
     await audit(AUTO, "rule.auto-off", repo, { rule: clip(r.text, 160), fixed: r.fixed, ignored: r.ignored, dismissed: r.dismissed, minFixRate: rc.ruleMinFixRate }, org);
@@ -173,14 +173,13 @@ async function evolve(repo: string, st: LearnedState, rc: ReviewSettings, learni
   for (const [id, r] of Object.entries(st.rules)) {
     if (r.status !== "suggested" || r.support < rc.promoteAfter) continue;
     r.status = "active";
-    r.changedAt = now();
     learnings = [...learnings, r.text];
     await setRepoLearnings(repo, learnings);
     await audit(AUTO, "rule.auto-on", repo, { rule: clip(r.text, 160), support: r.support, promoteAfter: rc.promoteAfter, id }, org);
   }
 }
 
-export async function draftRule(repo: string, group: Signal[]): Promise<string> {
+async function draftRule(repo: string, group: Signal[]): Promise<string> {
   const c = await llmConfig();
   if (!c.model) throw new Error("Learned rules need a language model: open Admin / Model provider");
   if (c.api === "codereviewer") throw new Error("CodeReviewer cannot write rules: pick a language model in Admin / Model provider");
@@ -190,20 +189,13 @@ export async function draftRule(repo: string, group: Signal[]): Promise<string> 
     `   Reviewers: ${[s.down ? `${s.down} thumbs down` : "", s.up ? `${s.up} thumbs up` : "", s.pushback ? "replied that it is intentional or a false positive" : "", s.outcome === "dismissed" ? "dismissed it" : ""].filter(Boolean).join(", ")}`,
     ...s.replies.map((r) => `   Reply: ${r}`),
   ].join("\n")).join("\n");
-  const text = await askModel(`You are CodeOtter, a code reviewer. On repository ${repo}, reviewers keep pushing back on findings like these:\n${items}\n\nWrite one team rule, a single imperative line, that keeps future reviews from raising findings like these. If they share no pattern, answer an empty rule. Reply with ONLY a JSON object: {"rule":"..."}`, { ...c, temperature: 0.2 });
-  let out: unknown;
-  try {
-    out = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1));
-  } catch {
-    throw new Error(`${c.provider}/${c.model} did not return valid JSON for a learned rule`);
-  }
-  const rule = out && typeof out === "object" ? (out as { rule?: unknown }).rule : undefined;
+  const { rule } = await askJson(c, `You are CodeOtter, a code reviewer. On repository ${repo}, reviewers keep pushing back on findings like these:\n${items}\n\nWrite one team rule, a single imperative line, that keeps future reviews from raising findings like these. If they share no pattern, answer an empty rule. Reply with ONLY a JSON object: {"rule":"..."}`, "a learned rule");
   if (typeof rule !== "string") throw new Error(`${c.provider}/${c.model} returned no rule`);
   return clip(rule, 300).replace(/`/g, "'");
 }
 
 export type RuleRow = { id: string; text: string; status: "active" | "off" | "locked" | "suggested"; source: RuleHealth["source"]; fixed: number; ignored: number; dismissed: number; up: number; down: number; support: number };
-export function ruleRows(learnings: string[], st: LearnedState): RuleRow[] {
+function ruleRows(learnings: string[], st: LearnedState): RuleRow[] {
   const row = (id: string, text: string, r: RuleHealth | undefined, status: RuleRow["status"]): RuleRow =>
     ({ id, text, status, source: r?.source || "team", fixed: r?.fixed || 0, ignored: r?.ignored || 0, dismissed: r?.dismissed || 0, up: r?.up || 0, down: r?.down || 0, support: r?.support || 0 });
   const active = learnings.map((text) => { const id = ruleId(text), r = st.rules[id]; return row(id, text, r, r?.locked ? "locked" : "active"); });
@@ -220,8 +212,8 @@ export function ruleAction(repo: string, id: string, action: RuleAction): Promis
   return serial(async () => {
     const [st, learnings] = await Promise.all([loadLearned(repo), getRepoLearnings(repo)]);
     const row = ruleRows(learnings, st).find((r) => r.id === id);
-    if (!row) throw new Error("Unknown rule");
-    const r = ruleOf(st, learnings, id) || (st.rules[id] = newRule(row.text, "team", row.status === "suggested" ? "suggested" : "off"));
+    const r = row && ruleOf(st, learnings, id);
+    if (!row || !r) throw new Error("Unknown rule");
     const live = row.status === "active" || row.status === "locked";
     let next = learnings;
     let message: string;
@@ -240,7 +232,6 @@ export function ruleAction(repo: string, id: string, action: RuleAction): Promis
       if (live) { r.status = "off"; next = learnings.filter((l) => ruleId(l) !== id); message = "Rule switched off."; }
       else { Object.assign(r, { status: "active", fixed: 0, ignored: 0, dismissed: 0 }); next = [...learnings, r.text]; message = "Rule switched on."; }
     }
-    r.changedAt = now();
     if (next !== learnings) await setRepoLearnings(repo, next);
     await saveLearned(repo, st);
     return message;

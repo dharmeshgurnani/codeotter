@@ -14,11 +14,10 @@ test("outside-diff impact: no local grep for a remote PR, code search keeps real
   Object.assign(process.env, { CODEOTTER_HOME: home, CODEOTTER_UPDATE_CHECK: "0", GH_TOKEN: "test-token" });
   delete process.env.PB_URL;
   const { execFileSync, spawn } = childProcess;
-  const execs: { bin: string; args: readonly string[]; cwd?: unknown }[] = [];
+  const execs: { bin: string; args: readonly string[] }[] = [];
   const ghCalls: string[][] = [];
-  let grepOut = "";
   let searchOut = "";
-  childProcess.execFileSync = ((bin: string, args: readonly string[], opts?: { cwd?: unknown }) => { execs.push({ bin, args, cwd: opts?.cwd }); return grepOut; }) as unknown as typeof execFileSync;
+  childProcess.execFileSync = ((bin: string, args: readonly string[]) => { execs.push({ bin, args }); return ""; }) as unknown as typeof execFileSync;
   childProcess.spawn = ((bin: string, args: string[]) => {
     assert.equal(bin, "gh", "only gh is spawned");
     ghCalls.push(args);
@@ -52,12 +51,4 @@ test("outside-diff impact: no local grep for a remote PR, code search keeps real
   assert.deepEqual(remote.callers.map((c) => [c.file, c.snippet]), [["src/a.ts", "const sum = total(cart.items);"]]);
   assert.equal(remote.uniqueFiles, 1);
   ctx.diagnostic("remote PR: no git grep, code search keeps src/a.ts only");
-
-  ghCalls.length = 0;
-  grepOut = "src/c.ts:3:  return total(x);\nREADME.md:1: total\n";
-  const local = await sliceOutsideDiffImpact("acme/shop", diff, ["src/cart.ts"], home);
-  assert.ok(execs.length > 0 && execs.every((e) => e.bin === "git" && e.args[0] === "grep" && e.cwd === home), JSON.stringify(execs));
-  assert.equal(ghCalls.length, 0, "no code search when the checkout has callers");
-  assert.deepEqual(local.callers.map((c) => [c.file, c.line]), [["src/c.ts", 3]]);
-  ctx.diagnostic("checkout: git grep with cwd, non-code files dropped");
 });

@@ -9,12 +9,11 @@ export type Access = "owner" | "admin" | "review";
 export interface UserView { id: string; name: string; email: string; role: Role | ""; avatar: string }
 export interface SessionUser extends UserView { token: string }
 export interface Viewer { user?: SessionUser | null; role: Role | "" }
-export interface Refusal { error: string; login: boolean }
+interface Refusal { error: string; login: boolean }
 export type GateResult = (Viewer & { user: SessionUser | null; ok: true }) | (Viewer & { user: SessionUser | null; ok: false; refusal: Refusal });
 
 // <scope>
 export function requestOrg(org = "") {
-  org = org || "";
   if (org && !OWNER_RE.test(org)) throw new Error("Bad organization");
   return org;
 }
@@ -77,7 +76,7 @@ export async function currentUser(token: string | undefined): Promise<SessionUse
   if (!r.record.role || !(await ssoAllows(r.record.id))) return null;
   return { ...userView(r.record), token: r.token };
 }
-const hasUsers = async () => (PB_URL ? (await store.users()).length > 0 : false);
+const hasUsers = async () => (await store.users()).length > 0;
 export const RECOVERY = process.env.PR_SCORER_RECOVERY === "1";
 export const effectiveRole = async (user: { role?: Role | "" } | null | undefined): Promise<Role | ""> => user?.role || (RECOVERY || !PB_URL || !(await hasUsers()) ? "owner" : "");
 export const allowed = (role: Role | "", access: Access | string): boolean => (access === "owner" ? role === "owner" : access === "admin" ? role === "owner" || role === "admin" : access === "review" ? isRole(role) : true);

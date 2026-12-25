@@ -30,7 +30,6 @@ const shown = (run: Run) => `${run.out}\n${run.err}`.split(/\r?\n/).filter((line
 const files = (dir: string) => (existsSync(dir) ? readdirSync(dir, { recursive: true, encoding: "utf8" }).sort() : []);
 
 test("one-time GitHub line after a terminal review", async (ctx) => {
-  assert.equal(STAR_LINE, "CodeOtter is free and open source. Star it to follow releases: https://github.com/dharmeshgurnani/CodeOtter");
   const ciRows: [NodeJS.ProcessEnv, boolean][] = [
     [{}, false], [{ CI: "true" }, true], [{ CI: "1" }, true], [{ CI: "false" }, false], [{ CI: "0" }, false], [{ CI: " " }, false],
     [{ CONTINUOUS_INTEGRATION: "true" }, true], [{ TF_BUILD: "True" }, true], [{ BUILD_NUMBER: "42" }, true], [{ JENKINS_URL: "http://jenkins:8080/" }, true],

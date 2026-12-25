@@ -5,6 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { hunksOf, parseDiff } from "../../core/diff-parse.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const gh = (path, raw = false) => {
@@ -13,20 +14,20 @@ const gh = (path, raw = false) => {
 };
 
 /** Line ranges, in the buggy file, that the reversed fix touches. */
-function changedLines(diff) {
+function changedLines(hunks) {
   const ranges = [];
-  let line = 0;
-  let start = null;
-  const close = () => { if (start !== null) { ranges.push([start, Math.max(start, line - 1)]); start = null; } };
-  for (const l of diff.split("\n")) {
-    const h = /^@@ -\d+(?:,\d+)? \+(\d+)/.exec(l);
-    if (h) { close(); line = Number(h[1]); continue; }
-    if (!line || l.startsWith("+++") || l.startsWith("---")) continue;
-    if (l.startsWith("+")) { if (start === null) start = line; line++; }
-    else if (l.startsWith("-")) { if (start === null) start = line; }
-    else { close(); line++; }
+  for (const h of hunks) {
+    let line = h.new;
+    let start = null;
+    const close = () => { if (start !== null) { ranges.push([start, Math.max(start, line - 1)]); start = null; } };
+    for (const l of h.lines) {
+      if (l.startsWith("\\")) continue;
+      if (l.startsWith("+")) { start ??= line; line++; }
+      else if (l.startsWith("-")) start ??= line;
+      else { close(); line++; }
+    }
+    close();
   }
-  close();
   return ranges;
 }
 
@@ -41,7 +42,8 @@ for (const c of cases) {
   writeFileSync(fixed, gh(`repos/${c.repo}/contents/${c.file}?ref=${commit.sha}`, true));
   writeFileSync(buggy, gh(`repos/${c.repo}/contents/${c.file}?ref=${parent}`, true));
   const r = spawnSync("git", ["diff", "--no-index", "--no-color", "-U8", fixed, buggy], { encoding: "utf8", maxBuffer: 1 << 28 });
-  const body = r.stdout.split("\n").filter((l) => !/^(diff --git|index |--- |\+\+\+ )/.test(l)).join("\n");
+  const hunks = parseDiff(r.stdout).flatMap(hunksOf);
+  const body = hunks.map((h) => `${[h.header, ...h.lines].join("\n")}\n`).join("");
   const diff = `diff --git a/${c.file} b/${c.file}\n--- a/${c.file}\n+++ b/${c.file}\n${body}`;
   const dir = join(here, "cases", id);
   mkdirSync(dir, { recursive: true });
@@ -53,7 +55,7 @@ for (const c of cases) {
     fixCommit: commit.sha,
     fixUrl: commit.html_url,
     fixTitle: commit.commit.message.split("\n")[0],
-    bugLines: changedLines(diff),
+    bugLines: changedLines(hunks),
   };
   writeFileSync(join(dir, "meta.json"), `${JSON.stringify(meta, null, 2)}\n`);
   console.log(`${id}\t${meta.bugLines.map((x) => x.join("-")).join(",")}\t${meta.fixTitle}`);

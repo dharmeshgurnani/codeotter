@@ -7,7 +7,7 @@ import { panelStyle, terminal, PRIMARY, SELECTION, colorScores } from "./tui-the
 import { createRepositoryClient, repositoryRows, reviewComplete, repositoryReviewSections, repositoryReviewSkeleton } from "./repositories.ts";
 import type { RepositoryBoard, RepositoryClient, RepositoryRow } from "./repositories.ts";
 import { text } from "./review-output.ts";
-import { createTuiHeader, HEADER_HEIGHT } from "./tui-header.ts";
+import { createTuiHeader } from "./tui-header.ts";
 import { openMcpDialog } from "./mcp-dialog.ts";
 
 export type RepositoryTuiOptions = {
@@ -19,12 +19,12 @@ export type RepositoryTuiOptions = {
 };
 type TreeRow = { id: string; org: string; label: string; group?: boolean; name?: string };
 
-export async function startRepositoryTui(_flags: object = {}, { screen: provided, client: providedClient, clipboard = copyText, openLink = openPrLink, diffRenderer = renderDiff }: RepositoryTuiOptions = {}): Promise<void> {
+export async function startRepositoryTui({ screen: provided, client: providedClient, clipboard = copyText, openLink = openPrLink, diffRenderer = renderDiff }: RepositoryTuiOptions = {}): Promise<void> {
   const client = providedClient || createRepositoryClient();
   const screen = provided || blessed.screen({ terminal, smartCSR: true, title: "CodeOtter · Repositories", fullUnicode: true, ignoreLocked: ["C-c"] });
   const header = createTuiHeader(screen);
-  const repos = blessed.list({ parent: screen, top: HEADER_HEIGHT, bottom: 0, width: "30%", border: "line", label: " Repositories ", keys: true, vi: true, mouse: true, style: panelStyle() });
-  const prs = blessed.list({ parent: screen, top: HEADER_HEIGHT, left: "30%", right: 0, height: 7, border: "line", label: " Pull requests · score ", keys: true, vi: true, mouse: true, style: panelStyle() });
+  const repos = blessed.list({ parent: screen, top: header.height, bottom: 0, width: "30%", border: "line", label: " Repositories ", keys: true, vi: true, mouse: true, style: panelStyle() });
+  const prs = blessed.list({ parent: screen, top: header.height, left: "30%", right: 0, height: 7, border: "line", label: " Pull requests · score ", keys: true, vi: true, mouse: true, style: panelStyle() });
   const reviewPane = (label: string, interactive = false) => blessed.box({ parent: screen, left: "30%", right: 0, bottom: 0, border: "line", label: ` ${label} `, padding: { left: 1, right: 1 }, keys: interactive, vi: interactive, mouse: interactive, scrollable: true, alwaysScroll: true, scrollbar: interactive ? { ch: "█" } : undefined, track: interactive ? { ch: "│" } : undefined, style: { ...panelStyle(), scrollbar: { fg: SELECTION }, track: { fg: PRIMARY } } });
   const scores = reviewPane("Scores");
   scores.parseTags = true;
@@ -83,7 +83,6 @@ export async function startRepositoryTui(_flags: object = {}, { screen: provided
   function render() {
     if (closed) return;
     header.update(`${repo || client.origin} · ${board.repos.length} repos · ${rows.filter(row => reviewComplete(row.record)).length}/${rows.length} reviewed`, status);
-    repos.top = prs.top = header.height;
     prs.height = Number(screen.height) < 24 ? 3 : Number(screen.height) < 26 ? 5 : 7;
     const top = header.height + prs.height;
     const overviewHeight = Math.max(8, Math.min(10, Number(screen.height) - top - 5));

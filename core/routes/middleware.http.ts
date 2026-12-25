@@ -7,7 +7,7 @@ import { gate as decide } from "../access.ts";
 import { actorOf, withActor } from "../audit.ts";
 import type { Access, GateResult } from "../access.ts";
 
-export type Viewer = Extract<GateResult, { ok: true }>;
+type Viewer = Extract<GateResult, { ok: true }>;
 export type Env = { Variables: { viewer: Viewer } };
 
 export const session = (c: Context) => getCookie(c, "pr_auth");
@@ -28,10 +28,11 @@ export const sameSite = createMiddleware(async (c, next) => {
   await next();
 });
 
+export const tooLarge = (c: Context) => c.json({ error: "Request body too large" }, 413);
+
 export const own = <T extends object>(table: T, key: string): T[keyof T] | false => Object.hasOwn(table, key) && table[key as keyof T];
 
 export const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
-export const errorMessage = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export const jsonBody = async (c: Context): Promise<Record<string, unknown>> => {
   const text = await c.req.text();

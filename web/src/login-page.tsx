@@ -3,8 +3,9 @@ import { DitherCanvas } from "@/components/dither-canvas";
 import { toast } from "sonner";
 import { KeyRound, Loader2 } from "lucide-react";
 import { Link } from "@/components/link";
+import { api } from "@/lib/api";
 
-type Showcase = {
+export type Showcase = {
   headline: string;
   sub: string;
   groups: { title: string; items: { label: string; hint?: string; href?: string }[] }[];
@@ -63,6 +64,47 @@ export function ProviderMark({ id, signIn = false }: { id: string; signIn?: bool
   return <GitHubMark />;
 }
 
+export function ShowcasePanel({ showcase }: { showcase?: Showcase }) {
+  return (
+    <div className="relative hidden overflow-hidden bg-[#0a0a0b] text-white lg:block">
+      <DitherCanvas className="absolute inset-0 h-full w-full" />
+      <div className="absolute inset-0 bg-gradient-to-t from-[#0a0a0b] via-[#0a0a0b]/70 to-transparent" />
+      <div className="relative flex h-full flex-col justify-end p-12 xl:p-16">
+        {showcase ? (
+          <>
+            <h2 className="max-w-[22ch] text-[34px] font-semibold leading-[1.1] tracking-tight xl:text-[40px]">{showcase.headline}</h2>
+            <p className="mt-3 max-w-[48ch] text-[15px] text-white/70">{showcase.sub}</p>
+            <div className="mt-10 grid grid-cols-1 gap-8 xl:grid-cols-3">
+              {(Array.isArray(showcase.groups) ? showcase.groups : []).map((g, gi) => (
+                <div key={`${g.title ?? gi}`}>
+                  <div className="mb-3 text-[11px] font-semibold uppercase tracking-[0.14em] text-white/50">{g.title}</div>
+                  <ul className="space-y-2">
+                    {(Array.isArray(g.items) ? g.items : []).map((it, ii) => (
+                      <li key={ii}>
+                        {it.href ? (
+                          <a className="group block no-underline" href={it.href} target="_blank" rel="noreferrer">
+                            <span className="text-[15px] font-medium text-white/90 group-hover:text-white group-hover:underline">{it.label}</span>
+                            {it.hint && <span className="block text-[13px] text-white/50">{it.hint}</span>}
+                          </a>
+                        ) : (
+                          <>
+                            <span className="text-[15px] font-medium text-white/90">{it.label}</span>
+                            {it.hint && <span className="block text-[13px] text-white/50">{it.hint}</span>}
+                          </>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
+          </>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
 export function LoginPage({ error, onLogin, go }: { error: string; onLogin: (provider: string) => Promise<void> | void; go: (p: string) => void }) {
   const [d, setD] = useState<LoginData | null>(null);
   const [loadError, setLoadError] = useState("");
@@ -71,13 +113,8 @@ export function LoginPage({ error, onLogin, go }: { error: string; onLogin: (pro
   useEffect(() => { if (loadError) toast.error(loadError, { id: loadError }); }, [loadError]);
   useEffect(() => {
     let alive = true;
-    fetch("/api/login")
-      .then(async (r) => {
-        const j = await r.json().catch(() => ({ error: `${r.status} ${r.statusText}` }));
-        if (!r.ok) throw new Error(j.error || `${r.status}`);
-        return j as LoginData;
-      })
-      .then((j) => alive && setD(j))
+    api("/api/login")
+      .then((j: LoginData) => alive && setD(j))
       .catch((e: Error) => alive && setLoadError(e.message));
     return () => { alive = false; };
   }, []);
@@ -87,7 +124,7 @@ export function LoginPage({ error, onLogin, go }: { error: string; onLogin: (pro
   return (
     <div className="grid min-h-svh grid-cols-1 bg-white lg:grid-cols-[minmax(420px,5fr)_7fr]">
       <div className="flex flex-col px-5 py-6 sm:px-14 sm:py-8">
-        <Link path="/" go={go} className="flex items-center gap-2.5 no-underline cursor-pointer">
+        <Link path="/" go={go} className="flex items-center gap-2.5 no-underline">
           <img src="/codeotter-icon.svg" alt="CodeOtter" className="size-7 rounded-[7px] shadow-xs" />
           <span className="text-[15px] font-semibold text-neutral-900">CodeOtter</span>
         </Link>
@@ -122,42 +159,7 @@ export function LoginPage({ error, onLogin, go }: { error: string; onLogin: (pro
         </div>
       </div>
 
-      <div className="relative hidden overflow-hidden bg-[#0a0a0b] text-white lg:block">
-        <DitherCanvas className="absolute inset-0 h-full w-full" pixel={3} />
-        <div className="absolute inset-0 bg-gradient-to-t from-[#0a0a0b] via-[#0a0a0b]/70 to-transparent" />
-        <div className="relative flex h-full flex-col justify-end p-12 xl:p-16">
-          {d?.showcase ? (
-            <>
-              <h2 className="max-w-[22ch] text-[34px] font-semibold leading-[1.1] tracking-tight xl:text-[40px]">{d.showcase.headline}</h2>
-              <p className="mt-3 max-w-[48ch] text-[15px] text-white/70">{d.showcase.sub}</p>
-              <div className="mt-10 grid grid-cols-1 gap-8 xl:grid-cols-3">
-                {(Array.isArray(d.showcase.groups) ? d.showcase.groups : []).map((g, gi) => (
-                  <div key={`${g.title ?? gi}`}>
-                    <div className="mb-3 text-[11px] font-semibold uppercase tracking-[0.14em] text-white/50">{g.title}</div>
-                    <ul className="space-y-2">
-                      {(Array.isArray(g.items) ? g.items : []).map((it, ii) => (
-                        <li key={ii}>
-                          {it.href ? (
-                            <a className="group block no-underline" href={it.href} target="_blank" rel="noreferrer">
-                              <span className="text-[15px] font-medium text-white/90 group-hover:text-white group-hover:underline">{it.label}</span>
-                              {it.hint && <span className="block text-[13px] text-white/50">{it.hint}</span>}
-                            </a>
-                          ) : (
-                            <>
-                              <span className="text-[15px] font-medium text-white/90">{it.label}</span>
-                              {it.hint && <span className="block text-[13px] text-white/50">{it.hint}</span>}
-                            </>
-                          )}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                ))}
-              </div>
-            </>
-          ) : null}
-        </div>
-      </div>
+      <ShowcasePanel showcase={d?.showcase} />
     </div>
   );
 }

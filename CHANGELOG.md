@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- **Checks come from the decision model only.** The review page and the posted comments no longer derive Title, Description and Issue requirements rows from scores or text length. Without a decision model those rows are absent (#427).
+- **A failed read of repository rules fails the review.** On GitHub, any error while reading `.codeotter.json`, `AGENTS.md` or `CLAUDE.md` counted as "no such file", so the review ran without them. Only a 404 does now (#427).
+- **Open pull requests past 200 are listed.** On GitLab, Bitbucket and Azure DevOps the list stopped at 200 without a word. It is now read to the end, and a list longer than 2,000 is an error (#427).
+- **GitHub organizations and App installations past the first 100 are found.** The repository picker read one page of each (#427).
+- **A GitLab merge request from an unreadable project counts as a fork.** When the token could not read the source project, the merge request was treated as one from the same project (#427).
+- **Posting errors show on the review page.** A comment that could not be posted or a merge check that could not be published shows its error there, and one error no longer replaces another (#427).
+- **Adding a repository says why it failed.** "Cannot access" errors now end with the cause (#427).
+- **Copy buttons report a failure.** Copying over plain HTTP did nothing; the review page now says it needs HTTPS or localhost (#427).
+- **Sandbox run cannot be saved without Docker.** Its Save button is disabled while Docker is not reachable (#427).
+- **One review page.** The server-rendered pages are gone: `/score?pr=` redirects to `/review?pr=`, and a server without a built web app answers 503 with the build command (#427).
+- **The GitHub Action takes `provider: sarvam`.** The key goes in `api-key` ([GitHub Actions](https://docs.codeotter.io/docs/github-action#standalone-action-inputs), #427).
+- **`codeotter tui --local` honours `--files`.** It showed the whole diff (#427).
+- **`web/` installs with pnpm only.** `web/package-lock.json` is removed (#427).
+
 ## 0.16.0 (2026-12-25)
 
 ### Contributors

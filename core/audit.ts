@@ -5,9 +5,10 @@ import { auditStore, PB_URL, store } from "./store.net.ts";
 import type { AuditEntry, AuditQuery } from "./store.net.ts";
 import type { Body, Field, PageData, Row, SettingsPage } from "./settings-pages.ts";
 import type { CellObject, Tone } from "./views.ts";
+import { errorMessage, isRecord } from "./values.ts";
 
 export interface Actor { id: string; name: string }
-export const SYSTEM: Actor = { id: "system", name: "system" };
+const SYSTEM: Actor = { id: "system", name: "system" };
 export const AUTO: Actor = { id: "auto", name: "auto" };
 const SPECIAL_ACTORS: Actor[] = [AUTO, SYSTEM, { id: "anonymous-bootstrap", name: "anonymous-bootstrap" }, { id: "recovery", name: "recovery" }, { id: "anonymous", name: "anonymous (refused sign-in)" }];
 export const AUDIT_ACTIONS = [
@@ -28,31 +29,30 @@ export const orgOfRepo = (repo: string) => (repo.includes("/") ? repo.split("/")
 
 export const MASK = "••••";
 const SECRET_KEY = /secret|token|passw|pem|key(?!words?$)/i;
-const NOISE_KEY = /^(webhookUrl|webhookStatus|forwardStatus|forwardStatusText|callback|llmStatus|status|noGuides|edited|loaded\w*)$/;
+const NOISE_KEY = /^(webhookUrl|webhookStatus|forwardStatus|callback|llmStatus|status|noGuides|edited|loaded\w*)$/;
 type Scalar = string | number | boolean;
 const clip = (s: string, n = 160) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
-const isObj = (x: unknown): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x);
 function flatten(x: unknown, path: string, out: Record<string, Scalar>) {
   const key = path.split(".").pop() || "";
   if (NOISE_KEY.test(key) || x === undefined || x === null || x === "") return;
   if (SECRET_KEY.test(key) && typeof x !== "boolean") { out[path] = MASK; return; }
   if (Array.isArray(x)) {
-    const ids = x.map((v) => (isObj(v) ? v.id : v));
+    const ids = x.map((v) => (isRecord(v) ? v.id : v));
     out[path] = ids.every((v) => ["string", "number", "boolean"].includes(typeof v)) ? clip(ids.map(String).join(", ")) : `${x.length} items`;
     return;
   }
-  if (isObj(x)) { for (const [k, v] of Object.entries(x)) flatten(v, path ? `${path}.${k}` : k, out); return; }
+  if (isRecord(x)) { for (const [k, v] of Object.entries(x)) flatten(v, path ? `${path}.${k}` : k, out); return; }
   out[path] = typeof x === "string" ? clip(x) : typeof x === "number" || typeof x === "boolean" ? x : clip(String(x));
 }
 /** Masks every field named like a secret. */
 export function settingsChanges(body: Record<string, unknown>): Record<string, Scalar> {
   const out: Record<string, Scalar> = {};
   for (const [section, v] of Object.entries(body)) {
-    if (isObj(v) && Array.isArray(v.rows)) {
-      for (const row of v.rows.filter((r): r is Record<string, unknown> => isObj(r) && !!r.edited)) {
+    if (isRecord(v) && Array.isArray(v.rows)) {
+      for (const row of v.rows.filter((r): r is Record<string, unknown> => isRecord(r) && !!r.edited)) {
         const id = String(row.id);
         if (typeof row.toggle === "boolean") out[`${section}.${id}.enabled`] = row.toggle;
-        flatten(isObj(row.settings) ? row.settings.values : undefined, `${section}.${id}`, out);
+        flatten(isRecord(row.settings) ? row.settings.values : undefined, `${section}.${id}`, out);
       }
       continue;
     }
@@ -70,7 +70,7 @@ export async function audit(actor: Actor | null, action: string, target: string,
     await auditStore.add(entry);
     if (appended++ % 200 === 0) await trimAudit();
   } catch (e) {
-    console.warn(`[audit] ${action} ${target}: ${e instanceof Error ? e.message : String(e)}`);
+    console.warn(`[audit] ${action} ${target}: ${errorMessage(e)}`);
   }
 }
 export const trimAudit = ({ max = AUDIT_MAX, days = AUDIT_DAYS, now = Date.now() } = {}) => auditStore.trim(max, new Date(now - days * 86400000).toISOString());
@@ -81,16 +81,16 @@ const PAGE_ROW_ACTION: Record<string, Record<string, string>> = { analyzers: { d
 export async function auditSettings(page: string, body: Record<string, unknown>, scope: { org?: string; repo?: string }) {
   if (page === "audit") return;
   const fields = settingsChanges(body);
-  const edited = Object.values(body).flatMap((v) => (isObj(v) && Array.isArray(v.rows) ? v.rows.filter((r) => isObj(r) && r.edited).map((r) => String(r.id)) : []))[0];
-  const invite = page === "accounts" && isObj(body.invite);
+  const edited = Object.values(body).flatMap((v) => (isRecord(v) && Array.isArray(v.rows) ? v.rows.filter((r) => isRecord(r) && r.edited).map((r) => String(r.id)) : []))[0];
+  const invite = page === "accounts" && isRecord(body.invite);
   const action = invite ? "invite.add" : PAGE_ACTION[page] || "settings.update";
-  const target = invite && isObj(body.invite) ? String(body.invite.login || "") : edited || scope.repo || page;
+  const target = invite && isRecord(body.invite) ? String(body.invite.login || "") : edited || scope.repo || page;
   const org = scope.repo ? orgOfRepo(scope.repo) : page === "repos" ? scope.org || "" : "";
   await audit(null, action, target, { page, fields }, org);
   if (Object.keys(fields).some((k) => /webhookSecret$/.test(k))) await audit(null, "webhook-secret.update", target, { page }, org);
 }
 export async function auditAction(page: string, id: string, body: Record<string, unknown>, scope: { repo?: string } = {}) {
-  if (id === "test" || id === "probe" || id === "connect" || id === "listmodels" || id.startsWith("test")) return;
+  if (id === "probe" || id === "connect" || id === "listmodels" || id.startsWith("test")) return;
   if (page === "repo" && scope.repo) return audit(null, "rule.update", scope.repo, { page, action: id, rule: String(body.item || "") }, orgOfRepo(scope.repo));
   const app = page === "git" && id.startsWith("app");
   const action = PAGE_ROW_ACTION[page]?.[id] || ROW_ACTION[id] || (app ? "git-provider.app" : `settings.${page}.${id}`);
@@ -106,11 +106,11 @@ const csvCell = (v: unknown) => {
   return `"${(/^[=+\-@\t\r]/.test(s) ? `'${s}` : s).replace(/"/g, '""')}"`;
 };
 const detailText = (d: Record<string, unknown>) => {
-  const fields = isObj(d.fields) ? d.fields : {};
+  const fields = isRecord(d.fields) ? d.fields : {};
   const rest = Object.entries(d).filter(([k]) => k !== "fields" && k !== "page");
   return [...Object.entries(fields), ...rest].map(([k, v]) => `${k}=${typeof v === "object" ? JSON.stringify(v) : String(v)}`).join(", ");
 };
-export function auditCsv(items: AuditEntry[]): string {
+function auditCsv(items: AuditEntry[]): string {
   const head = ["time", "actor_id", "actor", "action", "target", "org", "detail"];
   return [head, ...items.map((e) => [e.at, e.actor, e.actorName, e.action, e.target, e.org, detailText(e.detail)])].map((r) => r.map(csvCell).join(",")).join("\r\n") + "\r\n";
 }
@@ -134,7 +134,7 @@ const PER_PAGE = 50;
 const TONE: Record<string, Tone> = { "signin.refused": "bad", "signin.success": "ok", "review.post": "info", "command.run": "info", "check.override": "warn", "check.override.refused": "bad", "rule.auto-off": "warn", "rule.auto-on": "info", "fix.stacked": "info" };
 const when = (iso: string) => iso.replace("T", " ").replace(/\.\d+Z$/, "Z");
 async function actorOptions() {
-  const users = PB_URL ? await store.users().catch(() => []) : [];
+  const users = PB_URL ? await store.users() : [];
   return [
     { value: "", label: "All actors" },
     ...users.map((u) => ({ value: u.id, label: u.name || u.username || u.email?.split("@")[0] || u.id })),
@@ -146,7 +146,7 @@ export const auditPage: SettingsPage = {
   group: "workspace",
   access: "owner",
   async load({ org = "" } = {}, _user, view: Body = {}): Promise<PageData> {
-    const f = isObj(view.filter) ? view.filter : {};
+    const f = isRecord(view.filter) ? view.filter : {};
     const q = auditFilter({ action: f.action, actor: f.actor, org });
     let page = Math.max(1, Math.floor(Number(f.page) || 1));
     let r = await auditStore.list({ ...q, page, perPage: PER_PAGE });

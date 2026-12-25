@@ -68,8 +68,8 @@ The action runs `npx codeotter pr <number> --post-comment` on the runner with yo
 
 | Input | Default | |
 | --- | --- | --- |
-| `provider` | required | `anthropic`, `openai`, `gemini`, `openrouter`, `groq`, `deepseek`, `minimax` or `ollama` |
-| `api-key` | empty | The provider's key, from a secret. Not used with `ollama` |
+| `provider` | required | `anthropic`, `openai`, `gemini`, `openrouter`, `groq`, `deepseek`, `minimax`, `sarvam` or `ollama` |
+| `api-key` | empty | The provider's key, from a secret. It reaches the CLI only as the provider's environment variable. Not used with `ollama` |
 | `model` | the provider's default | Model id |
 | `base-url` | the provider's default | An OpenAI-compatible endpoint or an Ollama server |
 | `fail-on-gate` | `false` | `true` fails the job when the Quality score is below `min-score`, after the comment is posted |
@@ -79,7 +79,10 @@ The action runs `npx codeotter pr <number> --post-comment` on the runner with yo
 
 - It runs on `pull_request` events only. Other events fail the job.
 - Pull requests from forks and Dependabot get no secrets. The action then writes a notice, skips the review and the job stays green.
-- The diff, title, description and the repository's `AGENTS.md` / `CLAUDE.md` go to the model provider you choose.
+- With `provider: ollama`, start an Ollama server in an earlier step or set `base-url`. The [self-test workflow](https://github.com/dharmeshgurnani/CodeOtter/blob/main/.github/workflows/action-self-test.yml) shows one way. On the runner's CPU only a small diff finishes in time. For bigger pull requests use a hosted provider or an Ollama server with a GPU.
+- It needs Node 22.18 or later. When the runner has an older Node, the action installs Node 22.
+- The diff, title, description and the repository's `AGENTS.md` / `CLAUDE.md` go to the model provider you choose. With an Ollama server on the runner, they stay on the runner.
+- There is no telemetry. The action calls the npm registry, the GitHub API and your model provider. It downloads Node through `actions/setup-node` only when the runner's Node is too old.
 
 ## Server action
 

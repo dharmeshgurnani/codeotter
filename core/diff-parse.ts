@@ -53,4 +53,6 @@ export function addedLines(fragment: string): string[] {
   const lines = fragment.split("\n");
   return lines.filter((l, i) => l.startsWith("+") && fileHeaderAt(lines, i - 1) === null).map((l) => l.slice(1));
 }
+/** The text of a finding's detail that comes before the diff hunk appended to it. */
+export const beforeHunk = (detail: string): string => detail.split("\n\n@@")[0];
 // </diff-parse>

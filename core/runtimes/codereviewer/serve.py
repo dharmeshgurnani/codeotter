@@ -11,7 +11,6 @@ parser = argparse.ArgumentParser()
 parser.add_argument("--model", required=True, help="directory with config.json, pytorch_model.bin and tokenizer files")
 parser.add_argument("--port", type=int, default=47130)
 parser.add_argument("--device", default="auto", help="auto | cpu | cuda")
-parser.add_argument("--max-source", type=int, default=512)
 args = parser.parse_args()
 
 import torch  # noqa: E402
@@ -19,6 +18,8 @@ from transformers import AutoTokenizer, T5ForConditionalGeneration  # noqa: E402
 
 MAX_BODY = 2 * 1024 * 1024
 LOCK_TIMEOUT = 600
+MAX_SOURCE = 512
+MAX_NEW_TOKENS = 96
 
 device = args.device
 if device == "auto":
@@ -57,7 +58,7 @@ def encode_hunk(diff: str) -> str:
     return "".join(out)
 
 
-def review(hunks, max_new_tokens=96):
+def review(hunks):
     """Caller holds `lock`."""
     results = []
     for i, h in enumerate(hunks):
@@ -65,12 +66,12 @@ def review(hunks, max_new_tokens=96):
         if not src.strip():
             results.append({"index": i, "comment": ""})
             continue
-        ids = tokenizer(src, max_length=args.max_source, truncation=True, return_tensors="pt").input_ids.to(device)
+        ids = tokenizer(src, max_length=MAX_SOURCE, truncation=True, return_tensors="pt").input_ids.to(device)
         with torch.no_grad():
             out = model.generate(
                 ids,
                 decoder_input_ids=torch.tensor([[SPECIAL["<msg>"]]], device=device),
-                max_new_tokens=max_new_tokens,
+                max_new_tokens=MAX_NEW_TOKENS,
                 num_beams=4,
                 early_stopping=True,
                 no_repeat_ngram_size=3,
@@ -97,7 +98,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path == "/health":
-            return self._json(200, {"status": "ok", "model": MODEL_NAME, "device": device})
+            return self._json(200, {"status": "ok", "device": device})
         self._json(404, {"error": "not found"})
 
     def do_POST(self):
@@ -123,9 +124,7 @@ class Handler(BaseHTTPRequestHandler):
         if not lock.acquire(timeout=LOCK_TIMEOUT):
             return self._json(503, {"error": f"model busy: no slot within {LOCK_TIMEOUT}s"})
         try:
-            t = time.time()
-            comments = review(hunks[:64], int(req.get("max_new_tokens") or 96))
-            self._json(200, {"model": MODEL_NAME, "device": device, "comments": comments, "latency_ms": round((time.time() - t) * 1000)})
+            self._json(200, {"comments": review(hunks[:64])})
         except Exception as e:  # noqa: BLE001
             self._json(500, {"error": str(e)})
         finally:

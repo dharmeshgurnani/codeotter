@@ -6,7 +6,7 @@ branding:
 
 inputs:
   provider:
-    description: "Model provider: anthropic, openai, gemini, openrouter, groq, deepseek, minimax or ollama."
+    description: "Model provider: anthropic, openai, gemini, openrouter, groq, deepseek, minimax, sarvam or ollama."
     required: true
   model:
     description: Model id. Empty uses the provider's default model.
@@ -65,10 +65,11 @@ runs:
           groq) key_env=GROQ_API_KEY ;;
           deepseek) key_env=DEEPSEEK_API_KEY ;;
           minimax) key_env=MINIMAX_API_KEY ;;
+          sarvam) key_env=SARVAM_API_KEY ;;
           ollama) key_env="" ;;
           *)
             shown="$(printf '%s' "$provider" | tr -cd 'a-z0-9._-' | cut -c1-40)"
-            echo "::error title=CodeOtter::Unknown provider \"${shown}\". Use anthropic, openai, gemini, openrouter, groq, deepseek, minimax or ollama."
+            echo "::error title=CodeOtter::Unknown provider \"${shown}\". Use anthropic, openai, gemini, openrouter, groq, deepseek, minimax, sarvam or ollama."
             exit 1
             ;;
         esac

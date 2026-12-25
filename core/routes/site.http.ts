@@ -8,9 +8,9 @@ import { APP_URL, OWNER_RE, ROOT, VERSION } from "../config.ts";
 import { HF_AVATARS, HF_LOGO, rememberAvatar } from "../providers.ts";
 import { PB_URL, pbHealthy, SCORES, store } from "../store.net.ts";
 import { validPrUrl } from "../git.ts";
-import { esc, renderHome, repoOf, VERDICT } from "../views.ts";
+import { esc, repoOf, VERDICT } from "../views.ts";
 import { SETTINGS_PAGES } from "../settings-pages.ts";
-import { canView, gate as decide } from "../access.ts";
+import { canView } from "../access.ts";
 import { gate, own, session } from "./middleware.http.ts";
 import type { Env } from "./middleware.http.ts";
 import { scoreResult } from "./reviews.http.ts";
@@ -33,7 +33,7 @@ site.get("/api/hf-avatar", gate("review"), async (c) => {
   if (!target && OWNER_RE.test(owner)) {
     for (const ep of ["organizations", "users"]) {
       try {
-        const r = await guardedFetch("hf", "Hugging Face", `https://huggingface.co/api/${ep}/${encodeURIComponent(owner)}/overview`, { redirect: "error", signal: AbortSignal.timeout(4000) });
+        const r = await guardedFetch("hf", "Hugging Face", `https://huggingface.co/api/${ep}/${encodeURIComponent(owner)}/overview`, { signal: AbortSignal.timeout(4000) });
         if (r.ok) {
           const j: unknown = await r.json();
           const av = j && typeof j === "object" && "avatarUrl" in j ? j.avatarUrl : undefined;
@@ -82,12 +82,10 @@ site.get("*", (c, next) => {
 site.get("*", (c, next) => (isApi(c) ? next() : app(c)));
 
 async function app(c: Context<Env>) {
-  if (!existsSync(DIST)) {
-    const g = await decide(session(c), "review");
-    return g.ok ? c.html(await renderHome(g)) : c.json(g.refusal, 403);
-  }
+  const index = join(DIST, "index.html");
+  if (!existsSync(index)) return c.text("The web app is not built. Run \"pnpm build\" in the CodeOtter folder, then reload.", 503);
   const url = new URL(c.req.url);
-  let html = readFileSync(join(DIST, "index.html"), "utf8");
+  let html = readFileSync(index, "utf8");
   let pageTitle = "CodeOtter — AI Pull Request Review, Blast Radius & Merge Gates";
   let pageDesc = "Automated AI pull request reviews, calibrated quality & blast-radius scores, repository guideline enforcement (AGENTS.md / CLAUDE.md), and pre-merge safety gates.";
   let ogType = "website";

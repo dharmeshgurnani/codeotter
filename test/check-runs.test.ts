@@ -44,7 +44,7 @@ test("check runs and check overrides", async (ctx) => {
     headSha: SHA,
     blast: { score: 30 } as ReviewRecord["blast"],
     review: { summary: "s", verdict: "comment", scores: { quality: 80, correctness_risk: 20, test_coverage: 50, readability: 70, pr_hygiene: 60 }, findings, walkthrough: [] },
-    gates, engines: { llm: "x/y", s1: null }, model: "x/y", guide: null, learnings: [], linkedIssues: [], gitHistory: { prCommits: [], baseCommits: [] }, at: new Date().toISOString(),
+    gates, engines: { llm: "x/y", s1: null }, model: "x/y", guide: null, learnings: [], linkedIssues: [], gitHistory: { prCommits: [] }, at: new Date().toISOString(),
     ...over,
   });
 

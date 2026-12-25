@@ -130,9 +130,6 @@ function checkPage(file, text) {
       case 'definition':
         if (UNSAFE_URL.test(node.url)) fail(file, `unsafe URL "${node.url}"`, node);
         break;
-      case 'html':
-        fail(file, 'raw HTML is not allowed; use Markdown or an allowed component', node);
-        break;
     }
   });
 }

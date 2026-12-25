@@ -1,5 +1,4 @@
 // Diff parsing, context, compression and blast radius.
-import { execFileSync } from "node:child_process";
 import { REPO_RE } from "./config.ts";
 import { hunksOf, parseDiff } from "./diff-parse.ts";
 import type { DiffHunk, ParsedDiffFile } from "./diff-parse.ts";
@@ -18,7 +17,7 @@ export interface OutsideImpact {
 }
 export interface BlastRadius { score: number; files: number; lines: number; dirs: number; hotspots: string[]; testFiles: number; outsideCallers: number; outsideFiles: number; relatedCallers?: number; relatedRepos?: number; }
 export interface DiffContextStats { extended: number; added: number; trimmed: number; }
-export interface CompressedDiff { diff: string; compressed: boolean; omitted: string[]; partial?: string[]; deleted: string[]; deletionHunks: number; }
+export interface CompressedDiff { diff: string; compressed: boolean; omitted: string[]; deleted: string[]; deletionHunks: number; }
 export interface Hunk { file: string; header: string; diff: string; }
 
 export const HOTSPOTS: [string, RegExp][] = [
@@ -64,43 +63,16 @@ export function extractChangedSymbols(diff: string, exportedOnly = false): strin
   return [...symbols].slice(0, 15);
 }
 
-/** `cwd` is a checkout of the pull request's own repository. */
-export async function sliceOutsideDiffImpact(repo: string, diff: string, changedFiles: string[] = [], cwd?: string): Promise<OutsideImpact> {
+export async function sliceOutsideDiffImpact(repo: string, diff: string, changedFiles: string[] = []): Promise<OutsideImpact> {
   const symbols = extractChangedSymbols(diff);
   if (isForgeRepo(repo)) return { symbols, callers: [], outsideCallers: 0, uniqueFiles: 0, formatted: "" };
   if (!symbols.length) return { symbols: [], callers: [], outsideCallers: 0, uniqueFiles: 0, formatted: "" };
 
   const changedSet = new Set(changedFiles.map((f) => f.replace(/\\/g, "/")));
   const callers: OutsideCaller[] = [];
-  const excludeArgs = changedFiles.flatMap((f) => [":!" + f, ":!" + f.replace(/\\/g, "/")]);
   const skip = (f: string): boolean => changedSet.has(f) || NON_CODE_RE.test(f) || /(^|\/)(LICEN[CS]E|COPYING|NOTICE)[^/]*$/i.test(f);
 
-  for (const sym of cwd ? symbols : []) {
-    try {
-      const raw = execFileSync("git", ["grep", "-n", "-w", sym, "--", ".", ...excludeArgs], {
-        cwd,
-        encoding: "utf8",
-        timeout: 4000,
-        maxBuffer: 4 << 20,
-        stdio: ["ignore", "pipe", "pipe"],
-      });
-      const lines = raw.split("\n").filter(Boolean);
-      for (const line of lines.slice(0, 5)) {
-        const parts = line.split(":");
-        if (parts.length >= 3) {
-          const file = parts[0].replace(/\\/g, "/");
-          const lineNum = parseInt(parts[1], 10);
-          const snippet = parts.slice(2).join(":").trim();
-          if (!skip(file)) {
-            callers.push({ symbol: sym, file, line: lineNum, snippet: snippet.slice(0, 140) });
-          }
-        }
-      }
-    } catch {}
-    if (callers.length >= 12) break;
-  }
-
-  if (callers.length === 0 && repo && REPO_RE.test(repo)) {
+  if (REPO_RE.test(repo)) {
     for (const sym of symbols.slice(0, 3)) {
       try {
         const raw = await ghAsync("api", "-H", "Accept: application/vnd.github.text-match+json", `search/code?q=repo:${repo}+${encodeURIComponent(sym)}&per_page=5`).catch(() => "");
@@ -237,7 +209,6 @@ export function compressDiff(diff: string, maxChars: number): CompressedDiff {
   const shown: string[] = [];
   const omitted: Entry[] = [];
   let used = 0;
-  const partial: string[] = [];
   const whole = new Map<Entry, number>();
   for (const e of entries) {
     if (used + e.text.length + 1 <= budget) { whole.set(e, shown.length); shown.push(e.text); used += e.text.length + 1; continue; }
@@ -247,7 +218,7 @@ export function compressDiff(diff: string, maxChars: number): CompressedDiff {
     while (n < e.blocks.length && part.length + e.blocks[n].length + 1 <= room) part += `\n${e.blocks[n++]}`;
     if (!n) { omitted.push(e); continue; }
     const text = `${e.head}${part}\n(${e.blocks.length - n} more hunk(s) in ${e.name} not shown)`;
-    shown.push(text); used += text.length + 1; partial.push(e.name);
+    shown.push(text); used += text.length + 1;
   }
   if (!shown.length && omitted.length) { const e = omitted.shift()!; shown.push(`${e.text.slice(0, budget)}\n(${e.name} cut at the diff budget)`); used = budget; }
   for (const [e, i] of whole) {
@@ -270,7 +241,7 @@ export function compressDiff(diff: string, maxChars: number): CompressedDiff {
   if (omitted.length) tail += `\n\nAlso changed, not shown (over the diff budget):\n${omitted.map((e) => `${e.name} +${e.added} -${e.removed}`).join("\n")}`;
   if (deletionHunks) tail += `\n\n${deletionHunks} hunk(s) that only remove lines are not shown.`;
   const out = `${shown.join("\n")}${tail.length > listRoom ? `${tail.slice(0, listRoom - 20)}\n(list cut)` : tail}`;
-  return { diff: out.slice(0, maxChars), compressed: true, omitted: omitted.map((e) => e.name), partial, deleted, deletionHunks };
+  return { diff: out.slice(0, maxChars), compressed: true, omitted: omitted.map((e) => e.name), deleted, deletionHunks };
 }
 // </diff-compression>
 

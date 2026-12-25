@@ -3,16 +3,15 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { OnboardingPage } from "./onboarding-page";
 
 const status = {
-  completed: false, appUrl: "", hasPb: false, primaryProvider: "github", forges: {}, oauth: null, repos: [],
-  s1: { provider: "none", model: "", baseUrl: "", hasKey: false },
-  llm: { provider: "anthropic", model: "", baseUrl: "", hasKey: false },
+  appUrl: "", primaryProvider: "github", forges: {}, repos: [],
   llmProviders: [{ id: "anthropic", label: "Anthropic" }, { id: "gemini", label: "Google Gemini" }, { id: "zeta", label: "Zeta Test" }, { id: "ollama", label: "Ollama (local)" }],
+  s1Providers: [{ id: "jev", label: "TypeSafe Jev" }, { id: "eta", label: "Eta Test" }, { id: "custom", label: "Custom System One endpoint" }],
   localModels: { s1: [], llm: [] },
 };
 
 describe("Onboarding step 2 (Cloud APIs)", () => {
   afterEach(() => { vi.unstubAllGlobals(); window.history.replaceState(null, "", "/"); });
-  it("shows one System 1 box and the server's language model providers", async () => {
+  it("shows one System 1 box and the server's providers for both engines", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => Response.json(status)));
     window.history.replaceState(null, "", "/?step=2");
     const { container } = render(<OnboardingPage onComplete={() => {}} />);
@@ -21,6 +20,7 @@ describe("Onboarding step 2 (Cloud APIs)", () => {
     expect(screen.getAllByText("Language Model (LLM) Provider")).toHaveLength(1);
     const selects = [...container.querySelectorAll("select")];
     expect(selects).toHaveLength(2);
+    expect([...selects[0].options].map((o) => [o.value, o.textContent])).toEqual(status.s1Providers.map((p) => [p.id, p.label]));
     expect([...selects[1].options].map((o) => [o.value, o.textContent])).toEqual(status.llmProviders.map((p) => [p.id, p.label]));
     expect(screen.queryByText("Base URL")).toBeNull();
     fireEvent.change(selects[1], { target: { value: "ollama" } });
@@ -53,8 +53,8 @@ describe("Onboarding step 2 (Cloud APIs)", () => {
   });
   it("picks local models from labelled selects", async () => {
     const localModels = {
-      s1: [{ id: "laya", label: "Laya typed-decisions", sizeMB: 455, status: "missing", info: "" }, { id: "kev", label: "Kev 0.8B", sizeMB: 828, status: "missing", info: "" }],
-      llm: [{ id: "codereviewer", label: "CodeReviewer", sizeMB: 895, status: "missing" }, { id: "qwen-coder-7b", label: "Qwen2.5-Coder 7B", sizeMB: 4683, status: "missing" }],
+      s1: [{ id: "laya", label: "Laya typed-decisions", sizeMB: 455, info: "" }, { id: "kev", label: "Kev 0.8B", sizeMB: 828, info: "" }],
+      llm: [{ id: "codereviewer", label: "CodeReviewer", sizeMB: 895 }, { id: "qwen-coder-7b", label: "Qwen2.5-Coder 7B", sizeMB: 4683 }],
     };
     const fetchMock = vi.fn(async (_input: string, _init?: RequestInit) => Response.json({ ...status, localModels }));
     vi.stubGlobal("fetch", fetchMock);
@@ -69,6 +69,13 @@ describe("Onboarding step 2 (Cloud APIs)", () => {
     await vi.waitFor(() => expect(fetchMock.mock.calls.some(([u]) => u === "/api/onboarding/save-models")).toBe(true));
     const save = fetchMock.mock.calls.find(([u]) => u === "/api/onboarding/save-models");
     expect(JSON.parse(String(save?.[1]?.body))).toEqual({ s1: { provider: "laya" }, llm: { provider: "qwen-coder-7b" } });
+  });
+  it("draws the server's showcase next to the wizard, whatever its groups", async () => {
+    const showcase = { headline: "Reviews on your hardware", sub: "", groups: [{ title: "Community", items: [{ label: "Star on GitHub", href: "https://github.com/acme" }] }] };
+    vi.stubGlobal("fetch", vi.fn(async (input: string) => Response.json(String(input) === "/api/login" ? { showcase } : status)));
+    render(<OnboardingPage onComplete={() => {}} />);
+    expect(await screen.findByText("Reviews on your hardware")).toBeInTheDocument();
+    expect(screen.getByText("Star on GitHub").closest("a")).toHaveAttribute("href", "https://github.com/acme");
   });
   it("shows why repository discovery failed", async () => {
     vi.stubGlobal("fetch", vi.fn(async (input: string) => String(input).startsWith("/api/onboarding/repos") ? Response.json({ error: "Bad credentials" }, { status: 401 }) : Response.json(status)));

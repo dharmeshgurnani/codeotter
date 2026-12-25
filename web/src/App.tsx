@@ -1,6 +1,7 @@
 import { Suspense, lazy, useEffect, useRef, useState } from "react";
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/animate-ui/components/radix/sidebar";
-import { updateSeo } from "@/lib/seo";
+import { api } from "@/lib/api";
+import { setPageTitle } from "@/lib/page-title";
 import { Button } from "@/components/ui/button";
 import { Badge, DataTable } from "@/components/data-table";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/animate-ui/components/animate/tooltip";
@@ -43,12 +44,6 @@ const sidebarDefaultOpen = () => !/(?:^|;\s*)sidebar_state=false(?:;|$)/.test(do
 export const Pill = ({ tone: t, children }: { tone?: string; children: React.ReactNode }) => (
   <Badge tone={t === "ok" || t === "warn" || t === "bad" ? t : "muted"}>{children}</Badge>
 );
-const api = async (path: string, init?: RequestInit) => {
-  const r = await fetch(path, init);
-  const d = await r.json().catch(() => ({ error: `${r.status} ${r.statusText}` }));
-  if (!r.ok) throw Object.assign(new Error(d.error || `${r.status}`), { status: r.status, login: !!d.login });
-  return d;
-};
 
 export default function App() {
   const { path, query, go } = useRoute();
@@ -77,22 +72,21 @@ export default function App() {
       .catch((e) => setLoginError(e.message));
   };
   const logout = () => api("/api/auth/logout", { method: "POST" }).then(() => { loadMe(); load(); }).catch((e: Error) => setError(e.message));
-  const load = () =>
+  const load = (orgChanged = false) =>
     api(`/api/reviews?org=${encodeURIComponent(org)}`)
-      .then((b: Board) => { if (orgRef.current === org) { setBoard(b); setBoardOrg(org); setError(""); setVersion((v) => v + 1); } })
-      .catch((e) => { if (e.login && path !== "/login") go("/login", true); else setError(e.message); });
-  useEffect(() => {
-    let alive = true;
-    setBoardOrg(null);
-    api(`/api/reviews?org=${encodeURIComponent(org)}`).then((b: Board) => {
-      if (alive) { setBoard(b); setBoardOrg(org); setError(""); }
-    }).catch((e) => {
-      if (!alive) return;
-      setBoard(null);
-      if (e.login && path !== "/login") go("/login", true); else setError(e.message);
-    });
-    return () => { alive = false; };
-  }, [org]);
+      .then((b: Board) => {
+        if (orgRef.current !== org) return;
+        setBoard(b);
+        setBoardOrg(org);
+        setError("");
+        if (!orgChanged) setVersion((v) => v + 1);
+      })
+      .catch((e) => {
+        if (orgRef.current !== org) return;
+        if (orgChanged) setBoard(null);
+        if (e.login && path !== "/login") go("/login", true); else setError(e.message);
+      });
+  useEffect(() => { setBoardOrg(null); load(true); }, [org]);
   const scopedBoard = boardOrg === org ? board : null;
 
   const reviewUrl = (url: string) => `/review?pr=${encodeURIComponent(url)}`;
@@ -129,52 +123,25 @@ export default function App() {
       : path === "/analytics"
         ? (org ? `Analytics / ${repoLabel(org)}` : "Analytics")
         : repoPage
-        ? `${repoLabel(repoPage)} / ${repoViewTitle}${repoView !== "settings" && scopedBoard ? ` · ${repoView === "open" ? scopedBoard.open.filter((p) => repoOf(p.url, scopedBoard.forgeUrls) === repoPage && !scopedBoard.reviewed.some((r) => r.pr.url === p.url)).length : scopedBoard.reviewed.filter((r) => repoOf(r.pr.url, scopedBoard.forgeUrls) === repoPage).length}` : ""}`
+        ? `${repoLabel(repoPage)} / ${repoViewTitle}${repoView !== "settings" && scopedBoard ? ` · ${repoView === "open" ? scopedBoard.open.filter((p) => repoFromUrl(p.url, scopedBoard.forgeUrls) === repoPage && !scopedBoard.reviewed.some((r) => r.pr.url === p.url)).length : scopedBoard.reviewed.filter((r) => repoFromUrl(r.pr.url, scopedBoard.forgeUrls) === repoPage).length}` : ""}`
         : org ? `Home / ${repoLabel(org)}` : "Home";
 
   useEffect(() => {
     if (path === "/review") return;
-    if (path === "/login") {
-      updateSeo({
-        title: "Sign in · CodeOtter",
-        description: "Sign in to access CodeOtter AI pull request reviews, blast radius metrics, and merge gates.",
-      });
-    } else if (path === "/onboarding") {
-      updateSeo({
-        title: "Setup & Onboarding · CodeOtter",
-        description: "Configure your primary Git provider, AI review engines, and onboard repositories.",
-      });
-    } else if (settingsPage) {
+    if (path === "/login") setPageTitle("Sign in · CodeOtter");
+    else if (path === "/onboarding") setPageTitle("Setup & Onboarding · CodeOtter");
+    else if (settingsPage) {
       const pageMeta = board?.settingsPages.find((p) => p.id === settingsPage);
-      const section = pageMeta?.group === "workspace" ? "Workspace" : "System";
-      const pageTitle = pageMeta?.title ?? settingsPage;
-      updateSeo({
-        title: `${pageTitle} — ${section} · CodeOtter`,
-        description: `Manage ${pageTitle.toLowerCase()} configuration for ${repoLabel(org) || "your organization"} on CodeOtter.`,
-      });
-    } else if (repoPage) {
-      updateSeo({
-        title: `${repoLabel(repoPage)} — ${repoView === "reviews" ? "PR Reviews" : repoViewTitle} · CodeOtter`,
-        description:
-          repoView === "open"
-            ? `Open pull requests waiting for AI code review in ${repoPage} on CodeOtter.`
-            : `Completed AI pull request reviews, quality scores, and blast radius assessments for ${repoPage} on CodeOtter.`,
-      });
-    } else {
-      updateSeo({
-        title: org ? `${repoLabel(org)} Dashboard — CodeOtter` : "CodeOtter — AI Pull Request Review, Blast Radius & Merge Gates",
-        description: org
-          ? `AI pull request review dashboard, quality scores, and pre-merge safety gates for ${org} repositories on CodeOtter.`
-          : "Automated AI pull request reviews, calibrated quality & blast-radius scores, repository guideline enforcement (AGENTS.md / CLAUDE.md), and pre-merge safety gates.",
-      });
-    }
+      setPageTitle(`${pageMeta?.title ?? settingsPage} — ${pageMeta?.group === "workspace" ? "Workspace" : "System"} · CodeOtter`);
+    } else if (repoPage) setPageTitle(`${repoLabel(repoPage)} — ${repoView === "reviews" ? "PR Reviews" : repoViewTitle} · CodeOtter`);
+    else setPageTitle(org ? `${repoLabel(org)} Dashboard — CodeOtter` : "CodeOtter — AI Pull Request Review, Blast Radius & Merge Gates");
   }, [path, settingsPage, repoPage, repoView, org, board]);
 
   if (path === "/login") return <LoginPage error={loginError} onLogin={login} go={go} />;
-  if (path === "/onboarding") return <ErrorBoundary><Suspense fallback={<div className="p-8"><FormSkeleton sections={[3]} /></div>}><OnboardingPage onComplete={(targetOrg) => { if (targetOrg) setOrg(targetOrg); go("/"); load(); }} go={go} /></Suspense></ErrorBoundary>;
+  if (path === "/onboarding") return <ErrorBoundary><Suspense fallback={<div className="p-8"><FormSkeleton sections={[3]} /></div>}><OnboardingPage onComplete={(targetOrg) => { if (targetOrg) setOrg(targetOrg); go("/"); load(); }} /></Suspense></ErrorBoundary>;
   return (
     <SidebarProvider defaultOpen={sidebarDefaultOpen()}>
-      <AppSidebar update={board?.update} repositoriesLoaded={!!board} forgeUrls={board?.forgeUrls ?? {}} repos={board?.repos ?? []} org={org} setOrg={setOrg} route={path} settingsPages={board?.settingsPages ?? []} openCounts={openCounts(scopedBoard)} sla={board?.sla} user={me.user} signInAvailable={me.signInAvailable} onLogin={() => { sessionSet("code-otter.back", location.pathname); go("/login"); }} onLogout={logout} go={go} />
+      <AppSidebar update={board?.update} repositoriesLoaded={!!board} repos={board?.repos ?? []} org={org} setOrg={setOrg} route={path} settingsPages={board?.settingsPages ?? []} openCounts={openCounts(scopedBoard)} sla={board?.sla} user={me.user} signInAvailable={me.signInAvailable} onLogin={() => { sessionSet("code-otter.back", location.pathname); go("/login"); }} onLogout={logout} go={go} />
       <SidebarInset className="min-w-0">
         <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-3 text-base sm:px-6">
           <span className="flex min-w-0 items-center gap-2.5">
@@ -206,7 +173,7 @@ export default function App() {
             </div>
           )}
           {path === "/review" ? (
-            <ErrorBoundary><Suspense fallback={<ReviewSkeleton />}><ReviewPage forgeUrls={board?.forgeUrls} org={org} pr={prRef} repo={prRepo} force={query.get("force") ?? ""} onDone={load} go={go} canManageRules={!!board?.settingsPages.some((p) => p.id === "repos")} /></Suspense></ErrorBoundary>
+            <ErrorBoundary><Suspense fallback={<ReviewSkeleton />}><ReviewPage key={`${prRef} ${prRepo}`} forgeUrls={board?.forgeUrls} org={org} pr={prRef} repo={prRepo} force={query.get("force") ?? ""} onDone={load} go={go} canManageRules={!!board?.settingsPages.some((p) => p.id === "repos")} /></Suspense></ErrorBoundary>
           ) : settingsPage ? (
             settingsOrg === null ? <FormSkeleton /> :
               <SettingsPage forgeUrls={board?.forgeUrls ?? {}} page={settingsPage} org={settingsOrg} setOrg={setOrg} user={me.user} onLogin={() => { sessionSet("code-otter.back", location.pathname); go("/login"); }} onSaved={load} />
@@ -232,13 +199,12 @@ export default function App() {
   );
 }
 
-type ListProps = { board: Board | null; go: (p: string) => void; reviewUrl: (u: string) => string; repo?: string };
-const repoOf = repoFromUrl;
+type ListProps = { board: Board | null; go: (p: string) => void; reviewUrl: (u: string) => string; repo: string };
 const openCounts = (board: Board | null) => {
   const out: Record<string, number> = {};
   if (!board) return out;
   const done = new Set(board.reviewed.map((r) => r.pr.url));
-  for (const p of board.open) if (!done.has(p.url)) out[repoOf(p.url, board?.forgeUrls)] = (out[repoOf(p.url, board?.forgeUrls)] ?? 0) + 1;
+  for (const p of board.open) if (!done.has(p.url)) out[repoFromUrl(p.url, board?.forgeUrls)] = (out[repoFromUrl(p.url, board?.forgeUrls)] ?? 0) + 1;
   return out;
 };
 
@@ -260,7 +226,7 @@ const ago = (iso: string) => {
 };
 
 function ReviewedList({ board, go, reviewUrl, repo }: ListProps) {
-  const rows = (board?.reviewed ?? []).filter((r) => !repo || repoOf(r.pr.url, board?.forgeUrls) === repo).sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+  const rows = (board?.reviewed ?? []).filter((r) => repoFromUrl(r.pr.url, board?.forgeUrls) === repo).sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
   if (!board) return <TableSkeleton rows={4} widths={["w-3/4", "w-20", "w-16", "w-12", "w-12", "w-20"]} />;
   return (
     <DataTable
@@ -282,7 +248,6 @@ function ReviewedList({ board, go, reviewUrl, repo }: ListProps) {
             pr: (
               <Link className="group/pr hover:underline" path={reviewUrl(r.pr.url)} go={go}>
                 <span className="text-muted-foreground">#{r.pr.number}</span> <span className="text-foreground group-hover/pr:text-brand">{r.pr.title}</span>
-                {!repo && <> <Pill>{repoLabel(repoFromUrl(r.pr.url, board.forgeUrls))}</Pill></>}
               </Link>
             ),
             author: r.pr.author?.login || "",
@@ -300,7 +265,7 @@ function ReviewedList({ board, go, reviewUrl, repo }: ListProps) {
 
 function OpenList({ board, go, reviewUrl, repo }: ListProps) {
   const done = new Set(board?.reviewed.map((r) => r.pr.url));
-  const rows = (board?.open ?? []).filter((p) => !done.has(p.url) && (!repo || repoOf(p.url, board?.forgeUrls) === repo));
+  const rows = (board?.open ?? []).filter((p) => !done.has(p.url) && repoFromUrl(p.url, board?.forgeUrls) === repo);
   if (!board) return <TableSkeleton rows={4} widths={["w-3/4", "w-20", "w-16", "w-32", "w-16"]} />;
   return (
     <DataTable
@@ -312,7 +277,6 @@ function OpenList({ board, go, reviewUrl, repo }: ListProps) {
           pr: (
             <a className="group/pr hover:underline" href={p.url} target="_blank" rel="noreferrer">
               <span className="text-muted-foreground">#{p.number}</span> <span className="text-foreground group-hover/pr:text-brand">{p.title}</span>
-              {!repo && <> <Pill>{repoLabel(repoFromUrl(p.url, board.forgeUrls))}</Pill></>}
             </a>
           ),
           author: p.author.login,

@@ -8,6 +8,7 @@ import { test } from "node:test";
 import { countReactions, makeForge, secretMatches } from "../core/forges.forge.ts";
 import type { ForgeComment, ForgeConfig, ThreadComment } from "../core/forges.forge.ts";
 import { serverBlocks } from "./helpers/server-blocks.ts";
+import { isRecord } from "../core/values.ts";
 
 type Body = Record<string, unknown>;
 type Sent = { method: string; url: string; auth?: string; body?: Body };
@@ -175,7 +176,7 @@ test("Forge review threads and replies", async (ctx) => {
       const prompts: string[] = [];
       const stubs: Record<string, unknown> = {
         SHA_RE: /^[0-9a-f]{7,40}$/i, REPO_RE, FORGES, FORGE_API, secretMatches,
-        forgeOf: (r: string) => FORGE_API[/^([a-z]+)~/.exec(r)?.[1] ?? ""],
+        forgeOf: (r: string) => ({ ...FORGE_API[/^([a-z]+)~/.exec(r)?.[1] ?? ""], diff: async () => "" }),
         APP_URL: "https://otter.example", PORT: 4747, IS_SERVER: false,
         createHmac, timingSafeEqual, randomBytes,
         spawn: () => { throw new Error("no spawn in tests"); },
@@ -189,7 +190,7 @@ test("Forge review threads and replies", async (ctx) => {
         forgeId: (r: string) => /^([a-z]+)~/.exec(r)?.[1] || "", isForgeRepo: (r: string) => /^[a-z]+~/.test(r), nativeRepo: (r: string) => r.replace(/^[a-z]+~/, ""),
         hunkAt: () => "",
         oneLine: (x: unknown, max: number) => String(x ?? "").replace(/\s+/g, " ").trim().slice(0, max),
-        isObj: (x: unknown) => !!x && typeof x === "object" && !Array.isArray(x),
+        isRecord,
         proseOf: (x: unknown, max: number) => String(x ?? "").trim().slice(0, max),
         triagePr: async () => {},
         score: async () => { throw new Error("no reviews here"); },

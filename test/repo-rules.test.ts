@@ -118,7 +118,7 @@ test("repository rules", async (ctx) => {
     assert.deepEqual(sent, ["https://git.example.test/api/v1/repos/acme/shop/contents/.codeotter.json?ref=main"]);
     assert.equal(r.skipReason({ title: "WIP: try", baseRefName: "main" }, forked), "title WIP");
     await assert.rejects(repoConfigFile("gitea~acme/../x"), /Invalid repository/);
-    assert.equal(await repoConfigFile("acme/shop", "main"), null);
+    await assert.rejects(repoConfigFile("acme/shop", "main"), /gh api/, "a failed read is not a missing file");
     ctx.diagnostic("fork safety");
   } finally {
     globalThis.fetch = realFetch;

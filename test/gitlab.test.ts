@@ -48,7 +48,6 @@ test("GitLab adapter and webhooks", async (ctx) => {
 
     {
       assert.equal(gl.prUrl(REPO, 7), `${ORIGIN}/acme/platform/api/-/merge_requests/7`);
-      assert.equal(gl.issueUrl(REPO, 3), `${ORIGIN}/acme/platform/api/-/issues/3`);
       assert.deepEqual(gl.parsePr(new URL(`${ORIGIN}/acme/platform/api/-/merge_requests/7`)), { native: "acme/platform/api", number: 7 });
       assert.equal(gl.parsePr(new URL(`${ORIGIN}/acme/-/merge_requests/7`)), null, "a project needs a group");
       assert.equal(gl.parseRepo("acme/platform/api/-/tree/main"), "acme/platform/api");
@@ -56,7 +55,7 @@ test("GitLab adapter and webhooks", async (ctx) => {
       assert.equal(gl.parseRepo("acme"), null);
       assert.equal(repoFromUrl(`${ORIGIN}/acme/platform/api/-/merge_requests/7`, { gitlab: ORIGIN }), REPO);
       assert.equal(repoFromUrl(`${ORIGIN}/acme/-/merge_requests/7`, { gitlab: ORIGIN }), "");
-      ctx.diagnostic("merge request and issue URLs, URL parsing for nested groups");
+      ctx.diagnostic("merge request URLs, URL parsing for nested groups");
     }
 
     {

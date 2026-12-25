@@ -4,10 +4,12 @@ import { Button } from "@/components/ui/button";
 import { CellView, DataTable } from "@/components/data-table";
 import { InfoTip } from "@/components/info-tip";
 import { FormSkeleton, TableSkeleton } from "@/components/skeletons";
-import { DitherCanvas } from "@/components/dither-canvas";
 import { toast } from "sonner";
+import { type Showcase, ShowcasePanel } from "./login-page";
 import { FORGE_LABELS } from "./types";
+import { api, post } from "@/lib/api";
 import { storageSet } from "@/lib/storage";
+import { submitForm } from "@/lib/submit-form";
 
 const httpOrigin = (u: string): string => { try { const x = new URL(u); return x.protocol === "https:" || x.protocol === "http:" ? x.origin + x.pathname.replace(/\/+$/, "") : ""; } catch { return ""; } };
 
@@ -19,19 +21,15 @@ const readJson = async (res: Response) => {
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 type OnboardingStatus = {
-  completed: boolean;
   appUrl: string;
-  hasPb: boolean;
   primaryProvider: string;
-  forges: Record<string, { url: string; configured: boolean }>;
-  oauth: unknown;
+  forges: Record<string, { url: string }>;
   repos: string[];
-  s1: { provider: string; model: string; baseUrl: string; hasKey: boolean };
-  llm: { provider: string; model: string; baseUrl: string; hasKey: boolean };
   llmProviders: { id: string; label: string }[];
+  s1Providers: { id: string; label: string }[];
   localModels: {
-    s1: { id: string; label: string; sizeMB: number; status: string; info?: string }[];
-    llm: { id: string; label: string; sizeMB: number; status: string }[];
+    s1: { id: string; label: string; sizeMB: number; info?: string }[];
+    llm: { id: string; label: string; sizeMB: number }[];
   };
 };
 
@@ -43,15 +41,15 @@ export function OnboardingPage({
   onComplete,
 }: {
   onComplete: (targetOrg: string) => void;
-  go?: (path: string) => void;
 }) {
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState("");
   const [status, setStatus] = useState<OnboardingStatus | null>(null);
-  const setError = (m: string) => { if (m) toast.error(m, { id: m }); };
-  const setSuccessBanner = (m: string) => { if (m) toast.success(m, { id: m }); };
-  const setTestResult = (r: { ok: boolean; message: string } | null) => { if (r) (r.ok ? toast.success : toast.error)(r.message); };
+  const [showcase, setShowcase] = useState<Showcase>();
+  const setError = (m: string) => { toast.error(m, { id: m }); };
+  const setSuccessBanner = (m: string) => { toast.success(m, { id: m }); };
+  const setTestResult = (r: { ok: boolean; message: string }) => { (r.ok ? toast.success : toast.error)(r.message); };
   const [showManualGh, setShowManualGh] = useState(false);
 
   type ProviderId = "github" | "forgejo" | "gitea" | "bitbucket" | "bitbucketdc" | "azure" | "gitlab";
@@ -117,6 +115,9 @@ export function OnboardingPage({
       })
       .catch((e: unknown) => alive && setError(errMsg(e)))
       .finally(() => alive && setLoading(false));
+    api("/api/login")
+      .then((d) => alive && setShowcase(d.showcase))
+      .catch((e: unknown) => alive && setError(errMsg(e)));
     return () => { alive = false; };
   }, []);
 
@@ -144,41 +145,22 @@ export function OnboardingPage({
   }, [step]);
 
   const handleCreateGitHubApp = async () => {
-    setError("");
     setBusy("github");
     try {
-      const res = await fetch("/api/settings/git/connect", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ returnTo: "/onboarding" }),
-      });
-      const data = await readJson(res);
+      const data = await post("/api/settings/git/connect", { returnTo: "/onboarding" });
       if (data.submit) {
-        const form = document.createElement("form");
-        form.method = "POST";
-        form.action = data.submit.url;
-        for (const [k, v] of Object.entries(data.submit.fields as Record<string, string>)) {
-          const inp = document.createElement("input");
-          inp.type = "hidden";
-          inp.name = k;
-          inp.value = v;
-          form.appendChild(inp);
-        }
-        document.body.appendChild(form);
-        form.submit();
+        submitForm(data.submit);
         return;
       }
       await handleSaveStep1();
     } catch (err: unknown) {
-      setError(errMsg(err) || "Failed to initiate GitHub App creation");
+      setError(errMsg(err));
       setBusy("");
     }
   };
 
   const handleTestProvider = async () => {
-    setError("");
     setBusy("test");
-    setTestResult(null);
     try {
       const payload: Record<string, unknown> = { provider };
       if (provider === "github") {
@@ -201,14 +183,13 @@ export function OnboardingPage({
         setTestResult({ ok: true, message: data.message || "Connection successful" });
       }
     } catch (err: unknown) {
-      setTestResult({ ok: false, message: errMsg(err) || "Connection failed" });
+      setTestResult({ ok: false, message: errMsg(err) });
     } finally {
       setBusy("");
     }
   };
 
   const handleSaveStep1 = async () => {
-    setError("");
     setBusy("step1");
     try {
       const payload: Record<string, unknown> = { provider };
@@ -230,23 +211,16 @@ export function OnboardingPage({
         }
       }
 
-      const res = await fetch("/api/onboarding/save-provider", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      await readJson(res);
-      setTestResult(null);
+      await post("/api/onboarding/save-provider", payload);
       setStep(2);
     } catch (err: unknown) {
-      setError(errMsg(err) || "Failed to save provider configuration");
+      setError(errMsg(err));
     } finally {
       setBusy("");
     }
   };
 
   const handleSaveStep2 = async () => {
-    setError("");
     setBusy("step2");
     try {
       const payload: Record<string, unknown> = {};
@@ -267,12 +241,7 @@ export function OnboardingPage({
         };
       }
 
-      const res = await fetch("/api/onboarding/save-models", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      await readJson(res);
+      await post("/api/onboarding/save-models", payload);
 
       if (modelMode === "local") {
         toast.info("Downloading local model checkpoints in background...");
@@ -280,33 +249,27 @@ export function OnboardingPage({
 
       setStep(3);
     } catch (err: unknown) {
-      setError(errMsg(err) || "Failed to save model configuration");
+      setError(errMsg(err));
     } finally {
       setBusy("");
     }
   };
 
   const handleSaveStep3 = async () => {
-    setError("");
     if (selectedRepos.length === 0) {
       setError("Please select at least one repository to onboard.");
       return;
     }
     setBusy("step3");
     try {
-      const res = await fetch("/api/onboarding/save-repos", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ repos: selectedRepos }),
-      });
-      await readJson(res);
+      await post("/api/onboarding/save-repos", { repos: selectedRepos });
 
       const compRes = await fetch("/api/onboarding/complete", { method: "POST" });
       const data = await readJson(compRes);
       storageSet("code-otter.onboarding_done", "true");
       onComplete(data.org || selectedRepos[0]?.split("/")[0] || "");
     } catch (err: unknown) {
-      setError(errMsg(err) || "Failed to complete setup");
+      setError(errMsg(err));
       setBusy("");
     }
   };
@@ -349,17 +312,11 @@ export function OnboardingPage({
   }
 
   return (
-    <>
-      <div className="grid h-svh max-h-svh overflow-hidden grid-cols-1 bg-white lg:grid-cols-[minmax(560px,7fr)_5fr]">
-        <div className="flex h-full flex-col overflow-y-auto px-6 py-6 sm:px-14 sm:py-10">
-        <div className="flex items-center justify-between gap-4">
-          <div className="flex items-center gap-2.5">
-            <img src="/codeotter-icon.svg" alt="CodeOtter" className="size-8 rounded-md shadow-xs" />
-            <span className="text-[17px] font-semibold tracking-tight text-neutral-900">CodeOtter Setup</span>
-          </div>
-          <span className="rounded-full bg-neutral-100 px-3 py-1 text-xs font-medium text-neutral-600">
-            Step {step} of 3
-          </span>
+    <div className="grid h-svh max-h-svh overflow-hidden grid-cols-1 bg-white lg:grid-cols-[minmax(560px,7fr)_5fr]">
+      <div className="flex h-full flex-col overflow-y-auto px-6 py-6 sm:px-14 sm:py-10">
+        <div className="flex items-center gap-2.5">
+          <img src="/codeotter-icon.svg" alt="CodeOtter" className="size-8 rounded-md shadow-xs" />
+          <span className="text-[17px] font-semibold tracking-tight text-neutral-900">CodeOtter Setup</span>
         </div>
 
         <div className="mt-6 grid grid-cols-3 gap-2">
@@ -380,7 +337,7 @@ export function OnboardingPage({
                 Choose your Primary Git &amp; OAuth Provider
               </h1>
               <p className="mt-2 text-[15px] text-neutral-600">
-                Select where your onboarded repositories and developer identities live. If you use multiple forges, you can easily connect and configure the rest later in Admin &rarr; OAuth.
+                Select where your onboarded repositories and developer identities live. If you use multiple forges, you can easily connect and configure the rest later in Settings / System / Auth providers.
               </p>
 
               <div className="mt-6">
@@ -426,7 +383,7 @@ export function OnboardingPage({
                       <button
                         type="button"
                         onClick={() => setShowManualGh(!showManualGh)}
-                        className="text-xs font-medium text-neutral-600 hover:text-neutral-900 underline underline-offset-2 cursor-pointer"
+                        className="text-xs font-medium text-neutral-600 hover:text-neutral-900 underline underline-offset-2"
                       >
                         {showManualGh ? "Hide manual credentials" : "Or configure manually / Personal Access Token \u2193"}
                       </button>
@@ -624,7 +581,7 @@ export function OnboardingPage({
                 <button
                   type="button"
                   onClick={() => setModelMode("local")}
-                  className={`flex-1 rounded-md py-2 text-center text-sm font-medium transition-all cursor-pointer ${
+                  className={`flex-1 rounded-md py-2 text-center text-sm font-medium transition-all ${
                     modelMode === "local" ? "bg-white text-neutral-900 shadow-xs" : "text-neutral-600 hover:text-neutral-900"
                   }`}
                 >
@@ -633,7 +590,7 @@ export function OnboardingPage({
                 <button
                   type="button"
                   onClick={() => setModelMode("cloud")}
-                  className={`flex-1 rounded-md py-2 text-center text-sm font-medium transition-all cursor-pointer ${
+                  className={`flex-1 rounded-md py-2 text-center text-sm font-medium transition-all ${
                     modelMode === "cloud" ? "bg-white text-neutral-900 shadow-xs" : "text-neutral-600 hover:text-neutral-900"
                   }`}
                 >
@@ -697,10 +654,9 @@ export function OnboardingPage({
                           onChange={(e) => setCloudS1Provider(e.target.value)}
                           className="mt-1 w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900"
                         >
-                          <option value="jev">TypeSafe Jev (Cloud)</option>
-                          <option value="jev_openrouter">OpenRouter (TypeSafe Jev)</option>
-                          <option value="clef">OpenRouter (Cloudflare Clef)</option>
-                          <option value="custom">Custom System 1 Endpoint</option>
+                          {status?.s1Providers.map((p) => (
+                            <option key={p.id} value={p.id}>{p.label}</option>
+                          ))}
                         </select>
                       </div>
                       <div>
@@ -855,7 +811,7 @@ export function OnboardingPage({
                       onClick={() => loadRepositories()}
                       disabled={reposLoading}
                       title="Refresh repositories"
-                      className="rounded-md p-1 text-neutral-500 hover:text-neutral-900 hover:bg-neutral-100 cursor-pointer disabled:opacity-50"
+                      className="rounded-md p-1 text-neutral-500 hover:text-neutral-900 hover:bg-neutral-100 disabled:opacity-50"
                     >
                       <RotateCw className={`size-3.5 ${reposLoading ? "animate-spin" : ""}`} />
                     </button>
@@ -876,7 +832,7 @@ export function OnboardingPage({
                       <button
                         type="button"
                         onClick={() => setRepoSearch("")}
-                        className="rounded-md p-1 text-neutral-400 hover:text-neutral-700 cursor-pointer"
+                        className="rounded-md p-1 text-neutral-400 hover:text-neutral-700"
                       >
                         <X className="size-3.5" />
                       </button>
@@ -939,65 +895,7 @@ export function OnboardingPage({
         </div>
       </div>
 
-      <div className="relative hidden h-full overflow-hidden bg-[#0a0a0b] text-white lg:flex lg:flex-col justify-end p-12 xl:p-16">
-        <DitherCanvas className="absolute inset-0 h-full w-full pointer-events-none" pixel={3} />
-        <div className="absolute inset-0 bg-gradient-to-t from-[#0a0a0b] via-[#0a0a0b]/70 to-transparent pointer-events-none" />
-        <div className="relative z-10 space-y-6">
-          <span className="inline-block rounded-md bg-white/10 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-white">
-            Autonomous PR Intelligence
-          </span>
-          <h2 className="max-w-[22ch] text-[32px] font-semibold leading-[1.15] tracking-tight xl:text-[38px]">
-            Calibrated review scores, blast radius &amp; merge gates on your hardware.
-          </h2>
-          <p className="max-w-[46ch] text-[15px] leading-relaxed text-white/70">
-            Run 100% offline with zero external cloud dependencies or connect hosted models of your choice.
-          </p>
-
-          <div className="pt-4 border-t border-white/10 grid grid-cols-1 gap-6 sm:grid-cols-2">
-            <div>
-              <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-white/50 mb-2.5">
-                Sponsors &amp; Support
-              </div>
-              <div className="space-y-2 text-xs">
-                <a
-                  href="https://github.com/sponsors/dharmeshgurnani"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="block text-white/90 hover:text-white hover:underline font-medium"
-                >
-                  GitHub Sponsors &rarr;
-                  <span className="block text-white/50 text-[11px] font-normal">Back autonomous AI development</span>
-                </a>
-                <a
-                  href="https://github.com/dharmeshgurnani/CodeOtter"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="block text-white/90 hover:text-white hover:underline font-medium"
-                >
-                  Star on GitHub &rarr;
-                  <span className="block text-white/50 text-[11px] font-normal">Support the open-source project</span>
-                </a>
-              </div>
-            </div>
-            <div>
-              <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-white/50 mb-2.5">
-                Latest Features
-              </div>
-              <div className="space-y-2 text-xs">
-                <span className="block text-white/90 font-medium">
-                  Outside-Diff Call Graph Fan-Out
-                  <span className="block text-white/50 text-[11px] font-normal">Cross-file blast radius slicing</span>
-                </span>
-                <span className="block text-white/90 font-medium">
-                  Native CLI &amp; MCP Server
-                  <span className="block text-white/50 text-[11px] font-normal">CI gating via codeotter command</span>
-                </span>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
+      <ShowcasePanel showcase={showcase} />
     </div>
-  </>
-);
+  );
 }

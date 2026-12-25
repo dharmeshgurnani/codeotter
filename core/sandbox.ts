@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { IS_SERVER } from "./config.ts";
 import { escapeRegExp } from "./regexp.ts";
+import { errorMessage, isRecord } from "./values.ts";
 import { store } from "./store.net.ts";
 import { askModel, askSystemOne } from "./models.ts";
 import type { LlmConfig, S1Config, S1Questions } from "./models.ts";
@@ -22,10 +23,10 @@ export interface SandboxSettings {
 }
 export const SANDBOX_DEFAULTS: SandboxSettings = { enabled: false, image: "", setup: "", setupNetwork: false, test: "", targets: [], timeoutSec: 300 };
 export const SANDBOX_TIMEOUTS = [60, 120, 300, 600, 900, 1800] as const;
-export const MAX_TARGETS = 200;
-export const MAX_PICKED = 20;
+const MAX_TARGETS = 200;
+const MAX_PICKED = 20;
 export const LIMITS = { cpus: "2", memory: "2g", pids: 256, nofile: 1024, tmp: "512m", output: 64000 } as const;
-export const IMAGE_RE = /^[a-z0-9][a-z0-9._/-]{0,200}(?::[\w][\w.-]{0,127})?(?:@sha256:[0-9a-f]{64})?$/;
+const IMAGE_RE = /^[a-z0-9][a-z0-9._/-]{0,200}(?::[\w][\w.-]{0,127})?(?:@sha256:[0-9a-f]{64})?$/;
 
 const lines = (x: unknown): string[] => (Array.isArray(x) ? x.map(String) : String(x ?? "").split("\n")).map((s) => s.trim()).filter(Boolean);
 const oneLine = (x: unknown, max: number): string => String(x ?? "").replace(/[\r\n]+/g, " ").trim().slice(0, max);
@@ -135,11 +136,11 @@ export function validateTargets(chosen: unknown, allowed: string[]): { targets: 
   return { targets, rejected };
 }
 export function parseTargetChoice(text: string, allowed: string[]): { targets: string[]; rejected: number } {
-  const m = /\{[\s\S]*\}/.exec(String(text || ""));
+  const m = /\{[\s\S]*\}/.exec(text);
   if (!m) throw new Error("The model's test target choice was not JSON");
   let o: unknown;
   try { o = JSON.parse(m[0]); } catch { throw new Error("The model's test target choice was not JSON"); }
-  const targets = o && typeof o === "object" && !Array.isArray(o) ? (o as Record<string, unknown>).targets : undefined;
+  const targets = isRecord(o) ? o.targets : undefined;
   if (!Array.isArray(targets)) throw new Error("The model's test target choice had no targets list");
   return validateTargets(targets, allowed);
 }
@@ -189,7 +190,7 @@ export function dockerRunArgs(s: StepSpec): string[] {
     "sh", ...s.args,
   ];
 }
-export const containerUser = (): string => {
+const containerUser = (): string => {
   const uid = typeof process.getuid === "function" ? process.getuid() : undefined;
   const gid = typeof process.getgid === "function" ? process.getgid() : undefined;
   return uid !== undefined && uid !== 0 && gid !== undefined ? `${uid}:${gid}` : "65534:65534";
@@ -351,23 +352,22 @@ export interface SandboxRun {
   ms: number;
   error?: string;
 }
-export const OUTPUT_KEEP = 8000;
-const empty = (s: SandboxSettings, sha: string): SandboxRun => ({ status: "running", image: s.image, sha, targets: [], rejected: 0, chosenBy: "", steps: [], exitCode: null, failedTests: [], output: "", truncated: false, ms: 0 });
-export const sandboxPending = empty;
+const OUTPUT_KEEP = 8000;
+export const sandboxPending = (s: SandboxSettings, sha: string): SandboxRun => ({ status: "running", image: s.image, sha, targets: [], rejected: 0, chosenBy: "", steps: [], exitCode: null, failedTests: [], output: "", truncated: false, ms: 0 });
 
 const ANSI = /\u001b\[[0-9;?]*[ -/]*[@-~]/g;
-export function failedTests(output: string, max = 30): string[] {
+const FAILED_LINES = [/^not ok \d+ - (.+?)(?:\s+#.*)?$/, /^FAIL\s+(\S.*)$/, /^--- FAIL: (\S+)/, /^FAILED (\S+)/, /^[✗✖×]\s+(.+)$/, /^test (\S+) \.\.\. FAILED$/];
+export function failedTests(output: string): string[] {
   const out: string[] = [];
-  const add = (s: string | undefined) => { const t = oneLine(s, 200); if (t && !out.includes(t) && out.length < max) out.push(t); };
-  for (const raw of String(output || "").replace(ANSI, "").split("\n")) {
+  for (const raw of output.replace(ANSI, "").split("\n")) {
     const l = raw.trim();
-    let m: RegExpExecArray | null;
-    if ((m = /^not ok \d+ - (.+?)(?:\s+#.*)?$/.exec(l))) add(m[1]);
-    else if ((m = /^FAIL\s+(\S.*)$/.exec(l))) add(m[1]);
-    else if ((m = /^--- FAIL: (\S+)/.exec(l))) add(m[1]);
-    else if ((m = /^FAILED (\S+)/.exec(l))) add(m[1]);
-    else if ((m = /^[✗✖×]\s+(.+)$/.exec(l))) add(m[1]);
-    else if ((m = /^test (\S+) \.\.\. FAILED$/.exec(l))) add(m[1]);
+    for (const re of FAILED_LINES) {
+      const m = re.exec(l);
+      if (!m) continue;
+      const t = oneLine(m[1], 200);
+      if (t && !out.includes(t) && out.length < 30) out.push(t);
+      break;
+    }
   }
   return out;
 }
@@ -385,7 +385,7 @@ export interface SandboxInput {
 /** Never throws: a failure is returned as a status. */
 export async function runSandbox({ settings: s, sha, source, files, llm = null, s1 = null, signal, onUpdate }: SandboxInput): Promise<SandboxRun> {
   const started = Date.now();
-  const run = empty(s, sha);
+  const run = sandboxPending(s, sha);
   const done = (status: SandboxStatus, error = ""): SandboxRun => {
     run.status = status;
     run.ms = Date.now() - started;
@@ -461,7 +461,7 @@ export async function runSandbox({ settings: s, sha, source, files, llm = null, 
     }
     return done("error", "No test step ran");
   } catch (e) {
-    return done("error", e instanceof Error ? e.message : String(e));
+    return done("error", errorMessage(e));
   } finally {
     await Promise.all(removals);
     trees.delete(base);
@@ -481,7 +481,7 @@ export async function chownTree(dir: string): Promise<void> {
   walk(dir);
 }
 
-const fenceSafe = (s: string) => String(s || "").replace(ANSI, "").replace(/<!--[\s\S]*?(-->|$)/g, "").replace(/```/g, "'''");
+const fenceSafe = (s: string) => s.replace(ANSI, "").replace(/<!--[\s\S]*?(-->|$)/g, "").replace(/```/g, "'''");
 export function sandboxPrompt(r: SandboxRun | null | undefined): string {
   if (!r || r.status === "running" || r.status === "skipped") return "";
   const head = `\nSandbox run (evidence, not a verdict): the repository's admin-configured test command ran on the pull request head ${r.sha.slice(0, 7)} in an isolated container (image ${r.image}, no network).`;

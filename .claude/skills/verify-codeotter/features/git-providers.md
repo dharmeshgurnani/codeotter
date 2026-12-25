@@ -21,7 +21,7 @@ One table lists every git server CodeOtter reads onboarded repositories from: Gi
 
 ## Where it lives
 
-- `core/settings-pages.ts`: the `git` page, `FORGE_CONNECTIONS` (save, origin checks, test) and `githubManifest`.
+- `core/settings-pages.ts`: the `git` page, `FORGE_CONNECTIONS` (save, origin checks) and `githubManifest`.
 - `core/config.ts`: `FORGES`, the provider list with labels, sign-in slots and fixed origins.
 - `core/forges.forge.ts`: one adapter per API family and its `test()`.
 - `core/git.ts`: GitHub through `gh`, the token and repository ids.

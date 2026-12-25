@@ -9,7 +9,7 @@ import type { AddressInfo } from 'node:net';
 import { PassThrough } from 'node:stream';
 import blessed from 'blessed';
 import { createWorkspace, reviewSections } from '../tui/workspace.ts';
-import { normalizeReview, text } from '../tui/review-output.ts';
+import { text } from '../tui/review-output.ts';
 import { startTui } from '../tui/tui.ts';
 import type { LocalReview } from '../tui/codeotter.ts';
 import { test } from 'node:test';
@@ -51,6 +51,8 @@ try {
   assert.match(workspace.refresh({ staged: false, base: 'main' }).source, /main/);
   assert.throws(() => workspace.refresh({ base: '--output=unexpected' }));
   workspace.refresh({ base: null });
+  assert.match(createWorkspace({ paths: ['app.js'] }).refresh().diff, /\+const value = 3/);
+  assert.equal(createWorkspace({ paths: ['other.js'] }).refresh().diff, '', '--files limits the local diff');
   const entry = await workspace.run('review');
   assert.equal((entry.result as LocalReview).blast.score, 55);
   assert.deepEqual((entry.result as LocalReview).findings, [], 'self-check can reject all findings');
@@ -76,7 +78,6 @@ try {
   const pending = workspace.run('ask', 'cancel', controller.signal);
   controller.abort(); await assert.rejects(pending);
   responseMode = 'normal';
-  assert.throws(() => normalizeReview({ ...fixture, gates: [{ id: 'title', pass: 'false' }] }, gateIds.map(id => ({ id }))), /gate/);
   assert.equal(text('\x1b]52;c;ZXZpbA==\x07safe\x1b[31m'), 'safe');
 
   const input = Object.assign(new PassThrough(), { isTTY: true, setRawMode: () => {} });

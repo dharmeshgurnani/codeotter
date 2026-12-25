@@ -5,51 +5,12 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
-import { promptOf, REASONING_IDS, reviewAnswer, startStrictOpenAI, strictOpenAI } from "./helpers/openai-strict.ts";
-import type { ChatBody, SeenRequest } from "./helpers/openai-strict.ts";
-
-const messages = [{ role: "user", content: "hi" }];
-const ROWS: { extra: ChatBody; param: string; code: string; message: string }[] = [
-  { extra: { temperature: 0.2 }, param: "temperature", code: "unsupported_value", message: "Unsupported value: 'temperature' does not support 0.2 with this model. Only the default (1) value is supported." },
-  { extra: { top_p: 0.5 }, param: "top_p", code: "unsupported_value", message: "Unsupported value: 'top_p' does not support 0.5 with this model. Only the default (1) value is supported." },
-  { extra: { frequency_penalty: 0.5 }, param: "frequency_penalty", code: "unsupported_value", message: "Unsupported value: 'frequency_penalty' does not support 0.5 with this model. Only the default (0) value is supported." },
-  { extra: { presence_penalty: 0.5 }, param: "presence_penalty", code: "unsupported_value", message: "Unsupported value: 'presence_penalty' does not support 0.5 with this model. Only the default (0) value is supported." },
-  { extra: { logprobs: true }, param: "logprobs", code: "unsupported_parameter", message: "Unsupported parameter: 'logprobs' is not supported with this model." },
-  { extra: { top_logprobs: 3 }, param: "top_logprobs", code: "unsupported_parameter", message: "Unsupported parameter: 'top_logprobs' is not supported with this model." },
-  { extra: { logit_bias: { 50256: -100 } }, param: "logit_bias", code: "unsupported_parameter", message: "Unsupported parameter: 'logit_bias' is not supported with this model." },
-  { extra: { stop: ["\n"] }, param: "stop", code: "unsupported_parameter", message: "Unsupported parameter: 'stop' is not supported with this model." },
-  { extra: { max_tokens: 16000 }, param: "max_tokens", code: "unsupported_parameter", message: "Unsupported parameter: 'max_tokens' is not supported with this model. Use 'max_completion_tokens' instead." },
-];
-type ErrorJson = { error?: { message?: string; type?: string; param?: string | null; code?: string | null } };
+import { promptOf, reviewAnswer, startStrictOpenAI } from "./helpers/openai-strict.ts";
+import type { SeenRequest } from "./helpers/openai-strict.ts";
 
 const line = (r: SeenRequest) => `${String(r.body.model)} [${Object.keys(r.body).sort().join(",")}] ${r.status}${r.error ? ` ${r.error}` : ""}`;
 
-test("openai strict stand-in and the CLI against it", async (ctx) => {
-  const tableProblems: string[] = [];
-  const ask = (model: string, extra: ChatBody = {}) => strictOpenAI({ model, messages, ...extra }, () => "ok");
-  for (const id of ["gpt-6.2-sol", "openai/o3"]) {
-    for (const row of ROWS) {
-      const { status, json } = ask(id, row.extra);
-      const e = (json as ErrorJson).error;
-      if (status !== 400 || e?.type !== "invalid_request_error" || e.code !== row.code || e.param !== row.param || e.message !== row.message) {
-        tableProblems.push(`stand-in: ${id} with ${JSON.stringify(row.extra)} should be 400 ${row.code} on '${row.param}', got ${status} ${JSON.stringify(json)}`);
-      }
-    }
-  }
-  for (const id of ["gpt-4o", "gpt-4.1"]) {
-    for (const row of ROWS) if (ask(id, row.extra).status !== 200) tableProblems.push(`stand-in: ${id} with ${JSON.stringify(row.extra)} should be 200`);
-  }
-  for (const id of [...REASONING_IDS, ...REASONING_IDS.map((x) => `openai/${x}`), "gpt-4o", "gpt-4.1", "gpt-oss-120b", "claude-sonnet-5-5", "qwen2.5-coder:latest"]) {
-    const { status, json } = ask(id);
-    if (status !== 200) tableProblems.push(`stand-in: ${id} with only model and messages should be 200, got ${status} ${JSON.stringify(json)}`);
-  }
-  const defaults = ask("gpt-6.2-sol", { temperature: 1, top_p: 1, frequency_penalty: 0, presence_penalty: 0, max_completion_tokens: 16000, stop: null });
-  if (defaults.status !== 200) tableProblems.push(`stand-in: gpt-6.2-sol with every default value should be 200, got ${JSON.stringify(defaults.json)}`);
-  const both = (ask("gpt-6.2-sol", { max_tokens: 16000, temperature: 0.2 }).json as ErrorJson).error;
-  if (both?.param !== "temperature") tableProblems.push(`stand-in: temperature and max_tokens together should name 'temperature' first, got ${JSON.stringify(both)}`);
-  assert.deepEqual(tableProblems, [], "stand-in table is wrong:\n" + tableProblems.join("\n"));
-  ctx.diagnostic(`stand-in: ${ROWS.length} rows x 2 reasoning ids rejected, the same bodies accepted for gpt-4o and gpt-4.1, ${REASONING_IDS.length} reasoning ids accept a plain request`);
-
+test("the CLI against the strict OpenAI stand-in", async (ctx) => {
   const problems: string[] = [];
   const bin = process.env.CODEOTTER_TEST_BIN || resolve("bin/codeotter.mjs");
   const temp = mkdtempSync(join(tmpdir(), "codeotter-strict-"));

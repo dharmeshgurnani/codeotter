@@ -311,9 +311,6 @@ test("MCP protocol, Streamable HTTP route, and Claude/Codex plugin manifests", a
       "plugins/codeotter/commands/gates.md",
       "plugins/codeotter/commands/blast-radius.md",
       "plugins/codeotter/commands/fix.md",
-      "plugins/codeotter/skills/codeotter-review/SKILL.md",
-      "plugins/codeotter/skills/codeotter-gates/SKILL.md",
-      "plugins/codeotter/skills/codeotter-fix/SKILL.md",
     ]) {
       assert.ok(existsSync(join(ROOT, rel)), `plugin asset exists: ${rel}`);
     }

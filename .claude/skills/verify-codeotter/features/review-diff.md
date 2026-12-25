@@ -18,8 +18,8 @@ A developer reviews a change that is not a pull request yet. The `codeotter` com
 
 ## Where it lives
 
-- `tui/codeotter.ts`: the `codeotter review` and `codeotter ci` commands.
-- `tui/review-output.ts`: the scorecard and JSON output.
+- `tui/codeotter.ts`: the `codeotter review` and `codeotter ci` commands, the scorecard and the JSON output.
+- `tui/review-output.ts`: strips control characters from model text.
 - `core/routes/mcp.http.ts`: the `/mcp` endpoint.
 - `core/mcp.ts`: the MCP tools, `codeotter_review_diff` among them.
 - `core/review.ts`: the review both entry points run.

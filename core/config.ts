@@ -12,7 +12,7 @@ export const ROOT = resolve(import.meta.dirname, "..");
 export const CODEOTTER_HOME = resolve(process.env.CODEOTTER_HOME || ROOT);
 
 const ENV_FILE = join(CODEOTTER_HOME, ".env");
-if (existsSync(ENV_FILE) && typeof process.loadEnvFile === "function") {
+if (existsSync(ENV_FILE)) {
   try { process.loadEnvFile(ENV_FILE); } catch {}
 }
 
@@ -32,12 +32,12 @@ export function forgeOrigin(value: unknown): string {
 }
 const envList = (v: string | undefined) => String(v || "").split(",").map((x) => x.trim()).filter(Boolean);
 const forges: Record<string, ForgeConfig> = {
-  forgejo: { kind: "gitea", label: "Forgejo", pb: "oidc", url: forgeOrigin(process.env.FORGEJO_URL || ""), token: process.env.FORGEJO_TOKEN || "" },
-  gitea: { kind: "gitea", label: "Gitea", pb: "gitea", url: forgeOrigin(process.env.GITEA_URL || ""), token: process.env.GITEA_TOKEN || "" },
+  forgejo: { kind: "gitea", label: "Forgejo", pb: "oidc", url: forgeOrigin(process.env.FORGEJO_URL), token: process.env.FORGEJO_TOKEN || "" },
+  gitea: { kind: "gitea", label: "Gitea", pb: "gitea", url: forgeOrigin(process.env.GITEA_URL), token: process.env.GITEA_TOKEN || "" },
   bitbucket: { kind: "bitbucket", label: "Bitbucket", pb: "bitbucket", fixed: true, url: "https://bitbucket.org", token: process.env.BITBUCKET_TOKEN || "", user: process.env.BITBUCKET_USER || "" },
-  bitbucketdc: { kind: "bitbucketdc", label: "Bitbucket Data Center", url: forgeOrigin(process.env.BITBUCKET_DC_URL || ""), token: process.env.BITBUCKET_DC_TOKEN || "" },
+  bitbucketdc: { kind: "bitbucketdc", label: "Bitbucket Data Center", url: forgeOrigin(process.env.BITBUCKET_DC_URL), token: process.env.BITBUCKET_DC_TOKEN || "" },
   azure: { kind: "azure", label: "Azure DevOps", pb: "microsoft", signInLabel: "Microsoft", fixed: true, url: "https://dev.azure.com", token: process.env.AZURE_DEVOPS_TOKEN || "", orgs: envList(process.env.AZURE_DEVOPS_ORGS) },
-  gitlab: { kind: "gitlab", label: "GitLab", pb: "gitlab", url: forgeOrigin(process.env.GITLAB_URL || ""), token: process.env.GITLAB_TOKEN || "" },
+  gitlab: { kind: "gitlab", label: "GitLab", pb: "gitlab", url: forgeOrigin(process.env.GITLAB_URL), token: process.env.GITLAB_TOKEN || "" },
 };
 export const FORGES: Readonly<Record<string, Readonly<ForgeConfig>>> = forges;
 export type ForgeSettings = Partial<Pick<ForgeConfig, "url" | "token" | "user" | "orgs">>;
@@ -54,7 +54,7 @@ export function availableUpdate(): { version: string; url: string } | null {
   if (process.env.CODEOTTER_UPDATE_CHECK === "0") return null;
   if (Date.now() - release.at > 6 * 3600e3) {
     release.at = Date.now();
-    guardedFetch("github:anon", "Release check", "https://api.github.com/repos/dharmeshgurnani/CodeOtter/releases/latest", { headers: { accept: "application/vnd.github+json", "user-agent": "CodeOtter" }, redirect: "error", signal: AbortSignal.timeout(5000) })
+    guardedFetch("github:anon", "Release check", "https://api.github.com/repos/dharmeshgurnani/CodeOtter/releases/latest", { headers: { accept: "application/vnd.github+json", "user-agent": "CodeOtter" }, signal: AbortSignal.timeout(5000) })
       .then((r) => (r.ok ? (r.json() as Promise<{ tag_name?: unknown }>) : null))
       .then((j) => {
         const v = String(j?.tag_name || "").replace(/^v/, "");

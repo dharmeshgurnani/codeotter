@@ -79,7 +79,7 @@ test("/fix stacked", async (ctx) => {
       store: { get: async (url: string) => (url === pr.url ? { headSha: reviewSha, pr: { headRefOid: reviewSha }, review: { findings } } : null) },
       resolvePr: async (url: string) => ({ urlGuess: url, spec: [url] }),
       readPr: async () => JSON.stringify(pr),
-      headFileTexts: async (_pr: unknown, paths: string[], _max: number, _chars: number, ref: string) => { calls.push(["read", ref]); return new Map(paths.filter((p) => p === "src/cart.js").map((p) => [p, ref === HEAD ? headText : reviewedText])); },
+      headFileTexts: async (_pr: unknown, paths: string[], { ref }: { ref: string }) => { calls.push(["read", ref]); return new Map(paths.filter((p) => p === "src/cart.js").map((p) => [p, ref === HEAD ? headText : reviewedText])); },
       deriveSuggestionFromDetail,
       isForgeRepo: (r: string) => r.includes("~"),
       forgeOf: () => ({ stacked: stackedOps }),

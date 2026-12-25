@@ -2,7 +2,7 @@
 import type { ForgeKind } from "./forges.forge.ts";
 
 export type OutboundKey = "github:app" | `github:app:${number}` | "github:token" | "github:projects" | "github:anon" | "hf" | `${ForgeKind}:${string}` | `llm:${string}` | `s1:${string}` | `tracker:${string}` | `sso:${string}`;
-export interface Limit {
+interface Limit {
   minGapMs: number;
   failures: number;
   coolMs: number;
@@ -114,13 +114,13 @@ export function pauseUntil(res: Response, now = Date.now()): number {
   }
   return 0;
 }
-export function judgeResponse(res: Response): Outcome {
+function judgeResponse(res: Response): Outcome {
   const pause = pauseUntil(res);
   if (pause) return pause;
   return res.status >= 500 || res.status === 429 ? "fail" : "ok";
 }
 
-export type GuardedInit = Omit<RequestInit, "redirect"> & { redirect?: "error" | "manual" };
+type GuardedInit = Omit<RequestInit, "redirect"> & { redirect?: "error" | "manual" };
 /** Refuses redirects unless `init` handles them itself with "manual". */
 export function guardedFetch(key: OutboundKey, label: string, url: string | URL, init: GuardedInit = {}): Promise<Response> {
   return guarded(key, label, () => fetch(url, { ...init, redirect: init.redirect ?? "error" }), judgeResponse);

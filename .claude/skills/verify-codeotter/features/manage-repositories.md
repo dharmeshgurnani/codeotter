@@ -47,5 +47,5 @@ Preconditions:
 - The page lists only the active organization. A save sends that organization's list; repositories of other organizations are kept as they are.
 - Removing a repository also deletes its Repository settings and resets its learned rules. Do it only on a throwaway instance.
 - Removing is not deleting reviews: they stay in `api/reviews` and come back with the repository.
-- The stub answers for any repository name, so the `Cannot access <repo>: check the name and Gitea credentials` refusal cannot be shown here. Report it as not covered.
+- The stub answers for any repository name, so the `Cannot access <repo>: check the name and Gitea credentials (<cause>)` refusal cannot be shown here. Report it as not covered.
 - The webhook is registered after the save replies. Read `stub-requests.jsonl` after the page settles, not in the same instant.

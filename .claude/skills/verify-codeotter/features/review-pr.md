@@ -23,7 +23,7 @@ Home lists the open pull requests of the active organization. Choosing one revie
 - `core/routes/reviews.http.ts`: starting, streaming and listing reviews.
 - `core/review.ts`: one review from fetch to stored result.
 - `core/engines.ts`: prompts, scoring and `judge()`.
-- `core/comments.ts`: the comments posted to the git server.
+- `core/comments.ts`: the comments posted to the git server, and the blast radius graph the review page draws.
 - `core/queue.ts`: `enqueuePr()`, the one queue for pull request work.
 
 ## Driving it with control

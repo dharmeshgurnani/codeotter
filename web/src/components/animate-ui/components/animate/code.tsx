@@ -1,12 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { useTheme } from 'next-themes';
 
-import {
-  CodeBlock as CodeBlockPrimitive,
-  type CodeBlockProps as CodeBlockPropsPrimitive,
-} from '@/components/animate-ui/primitives/animate/code-block';
 import { cn } from '@/lib/utils';
 import { CopyButton } from '@/components/animate-ui/components/buttons/copy';
 import { getStrictContext } from '@/lib/get-strict-context';
@@ -79,38 +74,9 @@ function CodeHeader({
   );
 }
 
-type CodeBlockProps = Omit<CodeBlockPropsPrimitive, 'code'> & {
-  cursor?: boolean;
-};
-
-function CodeBlock({ cursor, className, ...props }: CodeBlockProps) {
-  const { resolvedTheme } = useTheme();
-  const { code } = useCode();
-  const scrollRef = React.useRef<HTMLDivElement>(null);
-
-  return (
-    <CodeBlockPrimitive
-      ref={scrollRef}
-      theme={resolvedTheme === 'dark' ? 'dark' : 'light'}
-      scrollContainerRef={scrollRef}
-      className={cn(
-        'relative text-sm p-4 overflow-auto',
-        '[&>pre,_&_code]:!bg-transparent [&>pre,_&_code]:[background:transparent_!important] [&>pre,_&_code]:border-none [&_code]:!text-[13px] [&_code_.line]:!px-0',
-        cursor &&
-          "data-[done=false]:[&_.line:last-of-type::after]:content-['|'] data-[done=false]:[&_.line:last-of-type::after]:inline-block data-[done=false]:[&_.line:last-of-type::after]:w-[1ch] data-[done=false]:[&_.line:last-of-type::after]:-translate-px",
-        className,
-      )}
-      code={code}
-      {...props}
-    />
-  );
-}
-
 export {
   Code,
   CodeHeader,
-  CodeBlock,
   type CodeProps,
   type CodeHeaderProps,
-  type CodeBlockProps,
 };

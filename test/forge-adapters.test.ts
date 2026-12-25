@@ -85,8 +85,10 @@ test("git server adapters", async (ctx) => {
       reset([
         ["GET", `${API}/pullrequests/6/diffstat`, () => new Response(null, { status: 302, headers: { location: `${API}/diffstat/dev/app:abc%0Dccc?from_pullrequest_id=6` } })],
         ["GET", `${API}/diffstat/dev/app:`, () => ({ values: [{ new: { path: "x.js" }, lines_added: 1, lines_removed: 0 }] })],
+        ["GET", `${API}/pullrequests/6/commits`, () => ({ values: [] })],
+        ["GET", `${API}/pullrequests/6`, () => ({ id: 6 })],
       ]);
-      assert.deepEqual(await bb.list!("repositories/team/app/pullrequests/6/diffstat"), [{ new: { path: "x.js" }, lines_added: 1, lines_removed: 0 }], "paged lists follow the diffstat redirect");
+      assert.deepEqual((await bb.pr("bitbucket~team/app", 6)).files, [{ path: "x.js", additions: 1, deletions: 0 }], "paged lists follow the diffstat redirect");
       reset([["GET", `${API}/pullrequests/5/diff`, () => new Response(null, { status: 302, headers: { location: "https://evil.example/steal" } })]]);
       await assert.rejects(bb.diff("bitbucket~team/app", 5), /failed \(302\)/);
       assert.equal(sent.length, 1, "a redirect off the API origin is refused, never followed");

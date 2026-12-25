@@ -81,7 +81,6 @@ jobs:
           home="${RUNNER_TEMP}/codeotter-home"
           mkdir -p "$home"
           echo "CODEOTTER_HOME=${home}" >> "$GITHUB_ENV"
-          echo "SELF_TEST_START=$(date +%s)" >> "$GITHUB_ENV"
 
       - name: Run the action from this checkout
         uses: ./src
@@ -96,18 +95,15 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           set -euo pipefail
-          took=$(( $(date +%s) - SELF_TEST_START ))
           # Only the action's own comments: the CodeOtter server reviewing this repository posts a scorecard too.
           gh api --paginate "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments?per_page=100" \
             --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- codeotter:scores -->"))) | "\(.id) \(.user.login) \(.html_url) updated \(.updated_at)"' \
             > "${RUNNER_TEMP}/scorecards.txt"
           count="$(wc -l < "${RUNNER_TEMP}/scorecards.txt")"
           cat "${RUNNER_TEMP}/scorecards.txt"
-          echo "Action step: ${took}s against the stub model"
           {
             echo "### Action self-test"
             echo "- Model: stub on ${OLLAMA_HOST}"
-            echo "- Action step: ${took}s"
             echo "- Scorecard comments: ${count}"
             sed 's/^/  - /' "${RUNNER_TEMP}/scorecards.txt"
           } >> "$GITHUB_STEP_SUMMARY"

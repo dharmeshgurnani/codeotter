@@ -81,8 +81,7 @@
             "protobuf==6.33.6"
           ]
         }
-      ],
-      "notes": "Needs Python 3.10+ on PATH. Installs CPU PyTorch and Transformers into a private virtual environment (about 250 MB)."
+      ]
     }
   },
   "models": [

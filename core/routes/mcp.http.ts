@@ -11,7 +11,7 @@ import { diffStats } from "../diff-parse.ts";
 import { isMcpToken, mcpTokenUser } from "../mcp-tokens.ts";
 import { handleMcpMessage, MCP_PROTOCOL_VERSION, SUPPORTED_MCP_VERSIONS } from "../mcp.ts";
 import type { JsonRpcResponse } from "../mcp.ts";
-import { sameSite, session } from "./middleware.http.ts";
+import { sameSite, session, tooLarge } from "./middleware.http.ts";
 import type { Env } from "./middleware.http.ts";
 
 export const mcpRoutes = new Hono<Env>();
@@ -55,7 +55,7 @@ const mcpGate = createMiddleware<Env>(async (c, next) => {
 
 mcpRoutes.use("*", sameSite);
 mcpRoutes.use("*", checkOrigin);
-mcpRoutes.use("*", bodyLimit({ maxSize: 1e6, onError: (c) => c.json({ error: "Request body too large" }, 413) }));
+mcpRoutes.use("*", bodyLimit({ maxSize: 1e6, onError: tooLarge }));
 
 mcpRoutes.post("/", mcpGate, async (c) => {
   const org = requestOrg(c.req.query("org"));
@@ -70,9 +70,9 @@ mcpRoutes.post("/", mcpGate, async (c) => {
     return c.json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }, 400, { "mcp-protocol-version": protocolVersion });
   }
 
-  const reviewDiff = async (input: { diff: string; title?: string; body?: string; guide?: string | null }) => {
+  const reviewDiff = async (input: { diff: string; title?: string; body?: string }) => {
     const { reviewDiff: run } = await import("../server.ts");
-    return run({ diff: input.diff, files: diffStats(input.diff), title: input.title, body: input.body, guide: input.guide ?? null });
+    return run({ diff: input.diff, files: diffStats(input.diff), title: input.title, body: input.body, guide: null });
   };
   const ctx = { mode: "server" as const, viewer: c.get("viewer"), org, reviewDiff };
 

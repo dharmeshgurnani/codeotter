@@ -13,7 +13,7 @@ const local = await import("../core/local-models.net.ts");
 const settings = await import("../core/settings-pages.ts");
 
 test("module state changes only through its owner", (ctx) => {
-  const hidden = [["providers.ts", providers, "modelCache"], ["context.ts", context, "guideCache"], ["local-models.net.ts", local, "downloads"], ["settings-pages.ts", settings, "oauthFlows"]] as const;
+  const hidden = [["providers.ts", providers, "modelCache"], ["context.ts", context, "fileCache"], ["local-models.net.ts", local, "downloads"], ["settings-pages.ts", settings, "oauthFlows"]] as const;
   for (const [file, mod, name] of hidden) assert.equal(name in mod, false, `${file} keeps ${name} private`);
   ctx.diagnostic(`private: ${hidden.map(([file, , name]) => `${file} ${name}`).join(", ")}`);
 

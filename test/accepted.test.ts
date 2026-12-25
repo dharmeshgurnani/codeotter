@@ -40,10 +40,10 @@ const hf = serverSource.slice(serverSource.indexOf("async function headFileTexts
 const refs: string[] = [];
 const headFileTexts = new Function("REPO_RE", "repoOf", "isForgeRepo", "forgeApi", "ghAsync", `${hf}; return headFileTexts;`)(
   /^[\w.-]+\/[\w.-]+$/, () => "acme/shop", () => false, null, async (...a: string[]) => { refs.push(a[1]); return "text"; },
-) as (pr: { url: string; headRefOid: string }, paths: string[], max?: number, maxChars?: number, ref?: string) => Promise<Map<string, string>>;
+) as (pr: { url: string; headRefOid: string }, paths: string[], options?: { ref?: string }) => Promise<Map<string, string>>;
 const pr = { url: "https://github.com/acme/shop/pull/7", headRefOid: "b".repeat(40) };
 await headFileTexts(pr, ["src/cart.js"]);
-await headFileTexts(pr, ["src/cart.js"], 25, 400000, "a".repeat(40));
+await headFileTexts(pr, ["src/cart.js"], { ref: "a".repeat(40) });
 assert(refs[0].endsWith(`?ref=${"b".repeat(40)}`) && refs[1].endsWith(`?ref=${"a".repeat(40)}`), refs.join(" "));
 ctx.diagnostic("previous commit read by ref");
 

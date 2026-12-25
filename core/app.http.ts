@@ -3,7 +3,7 @@ import { Hono } from "hono";
 import { serve } from "@hono/node-server";
 import { bodyLimit } from "hono/body-limit";
 import { HTTPException } from "hono/http-exception";
-import { sameSite } from "./routes/middleware.http.ts";
+import { sameSite, tooLarge } from "./routes/middleware.http.ts";
 import { webhooks } from "./routes/webhooks.http.ts";
 import { reviews } from "./routes/reviews.http.ts";
 import { onboarding } from "./routes/onboarding.http.ts";
@@ -17,7 +17,7 @@ export const app = new Hono();
 
 app.use("/api/*", sameSite);
 app.use("/score", sameSite);
-app.use("/api/*", bodyLimit({ maxSize: 1e6, onError: (c) => c.json({ error: "Request body too large" }, 413) }));
+app.use("/api/*", bodyLimit({ maxSize: 1e6, onError: tooLarge }));
 
 app.route("/webhooks", webhooks);
 app.route("/mcp", mcpRoutes);

@@ -40,8 +40,6 @@ export type Review = {
     symbols: string[];
     callers: { symbol: string; file: string; line: number; snippet: string }[];
     outsideCallers: number;
-    uniqueFiles: number;
-    formatted: string;
     related?: { repo: string; status: "ok" | "unsupported" | "failed" | "timeout" | "skipped"; callers: number; files: number; cached?: boolean; error?: string }[];
     relatedCallers?: { repo?: string; symbol: string; file: string; line: number; snippet: string }[];
     relatedHidden?: number;
@@ -60,7 +58,6 @@ export type Review = {
   linkedIssues?: { number: number; key?: string; repo?: string; title: string; body?: string; state?: string; url: string; labels?: string[] }[];
   gitHistory?: {
     prCommits?: { sha: string; message: string; author?: string }[];
-    baseCommits?: { sha: string; message: string; author?: string }[];
   };
   gates?: { id: string; label: string; yes: number; pass: boolean; mode?: "warn" | "block" }[];
   overrides?: { check: string; label: string; by: string; reason: string; at: string; sha: string }[];
@@ -71,21 +68,21 @@ export type Review = {
     gates?: boolean;
     narrative?: boolean;
   };
-  commentsPosted?: string[];
   commentError?: string;
   agentPrompts?: { all: string; findings: string[] };
+  blastGraph?: string;
   analyzers?: { id: string; label: string; status: "ok" | "failed" | "timeout" | "unavailable"; found: number; kept: number; ms: number; error?: string }[];
   sandbox?: {
     status: "running" | "passed" | "failed" | "timeout" | "error" | "skipped";
     image: string; sha: string; targets: string[]; rejected: number; chosenBy: string;
     steps: { step: "setup" | "test"; exitCode: number | null; ms: number; network: boolean; timedOut: boolean }[];
-    exitCode: number | null; failedTests: string[]; output: string; truncated: boolean; ms: number; error?: string;
+    exitCode: number | null; failedTests: string[]; output: string; truncated: boolean; error?: string;
   };
   transcript?: AgentEntry[];
   at: string;
 };
 export type User = { id: string; name: string; email: string; role: string; avatar: string };
-export type Board = { repo: string; repos: string[]; onboardingNeeded?: boolean; forgejoUrl?: string; forgeUrls?: Record<string, string>; model: string; baseUrl: string; store: string; update?: { version: string; url: string } | null; settingsPages: { id: string; title: string; group: "settings" | "admin" | "workspace" | "repo" }[]; reviewed: Review[]; open: OpenPr[]; sla?: { overdue: number; atRisk: number } };
+export type Board = { repos: string[]; onboardingNeeded?: boolean; forgeUrls?: Record<string, string>; store: string; update?: { version: string; url: string } | null; settingsPages: { id: string; title: string; group: "admin" | "workspace" | "repo" }[]; reviewed: Review[]; open: OpenPr[]; sla?: { overdue: number; atRisk: number } };
 
 export function selectedOrganization(orgs: readonly string[], routeOrg: string, current: string): string {
   if (routeOrg && orgs.includes(routeOrg)) return routeOrg;

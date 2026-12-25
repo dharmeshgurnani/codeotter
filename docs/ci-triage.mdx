@@ -12,7 +12,7 @@ CodeOtter's decision model (labelled **System One** in the app) rates every new 
 | `failure` | Risk at or above the threshold: stop and look at the change |
 | `error` | The decision model failed (model not loaded, runtime error). The reason is in the status description |
 
-Turn it on under **Admin → Model provider → Fast triage** (Automatic, Fail status at risk). CodeOtter polls onboarded repositories every two minutes, so it needs no inbound webhook and works on a local install. With **Post scores on PR** on for the repository (the default), the same result is also posted as a PR comment that updates on each push. `POST /api/triage?pr=` runs one on demand.
+Turn it on under **Settings → System → Model provider**, in the settings of the **System One** row: **Fast triage**, and the risk that fails the status in **Fail triage at risk**. Triage needs no inbound webhook and works on a local install: CodeOtter polls onboarded repositories every two minutes, or every 15 minutes while the provider's webhook is healthy. With **Post scores on PR** on for the repository (the default), the same result is also posted as a PR comment that updates on each push. `POST /api/triage?pr=` runs one on demand.
 
 <Callout type="info">
   New GitHub App installs request `statuses: write` so CodeOtter can set the commit status.
