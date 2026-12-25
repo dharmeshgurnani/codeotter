@@ -1,6 +1,5 @@
 #!/usr/bin/env node
 // Prints each case's fix and one model's findings, for judging by hand.
-// Usage: node bench/local-models/show.mjs <model-name>
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";

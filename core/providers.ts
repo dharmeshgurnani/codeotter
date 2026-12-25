@@ -24,7 +24,7 @@ export interface ModelListConfig { provider?: string; baseUrl?: string; apiKey?:
 export interface LlmDefaults { provider: string; baseUrl: string; model: string; apiKey: string }
 
 export const HF_LOGO = "https://huggingface.co/front/assets/huggingface_logo-noborder.svg";
-export const HF_AVATARS: Record<string, string> = {
+const hfAvatars: Record<string, string> = {
   anthropic: "https://cdn-avatars.huggingface.co/v1/production/uploads/1670531762351-6200d0a443eb0913fa2df7cc.png",
   openai: "https://cdn-avatars.huggingface.co/v1/production/uploads/68783facef79a05727260de3/UPX5RQxiPGA-ZbBmArIKq.png",
   minimax: "https://cdn-avatars.huggingface.co/v1/production/uploads/676e38ad04af5bec20bc9faf/dUd-LsZEX0H_d4qefO_g6.jpeg",
@@ -45,6 +45,11 @@ export const HF_AVATARS: Record<string, string> = {
   ollama: "https://cdn-avatars.huggingface.co/v1/production/uploads/noauth/MMgt1jNfE_ML3JWg3hz41.png",
   huggingface: "https://cdn-avatars.huggingface.co/v1/production/uploads/1583856921041-5dd96eb166059660ed1ee413.png",
 };
+export const HF_AVATARS: Readonly<Record<string, string>> = hfAvatars;
+const HF_AVATAR_MAX = 500;
+export function rememberAvatar(owner: string, url: string): void {
+  if (Object.keys(hfAvatars).length < HF_AVATAR_MAX) hfAvatars[owner.toLowerCase()] = url;
+}
 export const SARVAM_ICON = "https://www.sarvam.ai/favicon.svg";
 const CLOUDFLARE_ICON = "https://www.cloudflare.com/favicon.ico";
 export const GEMINI_ICON = "https://www.google.com/favicon.ico";
@@ -87,7 +92,8 @@ export function providerIcon(key: string): string {
 
 export const PROVIDERS: Record<string, ProviderDef> = { ...PROVIDER_DEFS };
 const NON_CHAT = /embed|tts|whisper|transcribe|dall-e|gpt-image|imagen|moderation|guard|aqa|-audio|realtime/i;
-export const modelCache = new Map<string, { list: ModelChoice[]; at: number }>();
+const modelCache = new Map<string, { list: ModelChoice[]; at: number }>();
+export const clearModelCache = (): void => modelCache.clear();
 export async function listModels(kind: string, c: ModelListConfig): Promise<ModelChoice[]> {
   const key = `${kind}|${c.baseUrl}|${(c.apiKey || "").slice(-8)}`;
   const hit = modelCache.get(key);

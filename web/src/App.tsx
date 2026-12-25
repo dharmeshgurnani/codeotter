@@ -17,7 +17,7 @@ import { FormSkeleton, ReviewSkeleton, TableSkeleton } from "@/components/skelet
 import { ErrorBoundary } from "@/components/error-boundary";
 import { Link } from "@/components/link";
 import { sessionGet, sessionSet, storageGet, storageSet } from "@/lib/storage";
-import { type Board, type Review, type User, forgeId, forgeLabel, repoFromUrl, repoLabel, repoSegments, VERDICT, effort, effortTone, tone } from "./types";
+import { type Board, type Review, type User, forgeId, forgeLabel, repoFromUrl, repoLabel, repoSegments, selectedOrganization, VERDICT, effort, effortTone, tone } from "./types";
 
 const here = () => {
   try { return decodeURI(location.pathname) + location.search; } catch { return location.pathname + location.search; }
@@ -101,6 +101,7 @@ export default function App() {
   }, [path]);
   const settingsPage = path.startsWith("/settings/") ? path.slice("/settings/".length) : "";
   const repoParts = path.startsWith("/repo/") ? path.slice("/repo/".length).split("/") : [];
+  const settingsOrg = board ? selectedOrganization(board.repos.map((r) => r.split("/")[0]), repoParts[0] ?? "", org) : null;
   const repoLen = repoSegments(repoParts[0] ?? "", repoParts, board?.repos ?? []);
   const repoPage = repoParts.slice(0, repoLen).join("/");
   const repoView = repoParts[repoLen] === "open" ? "open" : repoParts[repoLen] === "settings" ? "settings" : "reviews";
@@ -207,7 +208,8 @@ export default function App() {
           {path === "/review" ? (
             <ErrorBoundary><Suspense fallback={<ReviewSkeleton />}><ReviewPage forgeUrls={board?.forgeUrls} org={org} pr={prRef} repo={prRepo} force={query.get("force") ?? ""} onDone={load} go={go} canManageRules={!!board?.settingsPages.some((p) => p.id === "repos")} /></Suspense></ErrorBoundary>
           ) : settingsPage ? (
-            <SettingsPage forgeUrls={board?.forgeUrls ?? {}} page={settingsPage} org={org} setOrg={setOrg} user={me.user} onLogin={() => { sessionSet("code-otter.back", location.pathname); go("/login"); }} onSaved={load} />
+            settingsOrg === null ? <FormSkeleton /> :
+              <SettingsPage forgeUrls={board?.forgeUrls ?? {}} page={settingsPage} org={settingsOrg} setOrg={setOrg} user={me.user} onLogin={() => { sessionSet("code-otter.back", location.pathname); go("/login"); }} onSaved={load} />
           ) : (
             <>
               {path === "/analytics" ? (
@@ -215,7 +217,8 @@ export default function App() {
               ) : !repoPage ? (
                 <HomePage go={go} version={version} org={org} />
               ) : repoView === "settings" ? (
-                <SettingsPage key={repoPage} forgeUrls={board?.forgeUrls ?? {}} page="repo" repo={repoPage} org={org} setOrg={setOrg} user={me.user} onLogin={() => { sessionSet("code-otter.back", location.pathname); go("/login"); }} onSaved={load} />
+                settingsOrg === null ? <FormSkeleton /> :
+                  <SettingsPage key={repoPage} forgeUrls={board?.forgeUrls ?? {}} page="repo" repo={repoPage} org={settingsOrg} setOrg={setOrg} user={me.user} onLogin={() => { sessionSet("code-otter.back", location.pathname); go("/login"); }} onSaved={load} />
               ) : repoView === "open" ? (
                 <OpenList board={scopedBoard} go={go} reviewUrl={reviewUrl} repo={repoPage} />
               ) : (

@@ -3,8 +3,8 @@ import { Hono } from "hono";
 import type { Context } from "hono";
 import { makeForge } from "../forges.forge.ts";
 import { APP_URL, FORGE_IDS, forgeActive, forgeOrigin, FORGES } from "../config.ts";
-import { contextNote, LOCAL_LLM, LOCAL_S1, modelCache, modelReady, PROVIDERS } from "../providers.ts";
-import { downloadModel, downloads, localStatus } from "../local-models.net.ts";
+import { clearModelCache, contextNote, LOCAL_LLM, LOCAL_S1, modelReady, PROVIDERS } from "../providers.ts";
+import { downloadModel, downloadState, localStatus } from "../local-models.net.ts";
 import type { LocalModel } from "../local-models.net.ts";
 import { PB_URL, store } from "../store.net.ts";
 import { applyGithubToken, ghAsync, repoLabel, repos, repositoryChoices } from "../git.ts";
@@ -132,8 +132,8 @@ onboarding.post("/save-models", async (c) => {
     next[key] = { provider: id, model: v.model || (same ? prev.model : ""), apiKey: v.apiKey, baseUrl: v.baseUrl || (same ? prev.baseUrl : ""), ...(same && prev.contextChars ? { contextChars: prev.contextChars } : {}) };
   }
   await SETTINGS_PAGES.model.save(next);
-  for (const m of pending) if (!modelReady(m) && !downloads.get(m.id)?.active) downloadModel(m);
-  modelCache.clear();
+  for (const m of pending) if (!modelReady(m) && !downloadState(m.id)?.active) downloadModel(m);
+  clearModelCache();
   await audit(null, "model-provider.update", [isRecord(body.llm) && "llm", isRecord(body.s1) && "s1"].filter(Boolean).join(", "), { page: "onboarding", fields: settingsChanges(body) });
   return c.json({ ok: true });
 });

@@ -14,10 +14,8 @@ float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f
   return mix(mix(a, b, f.x), mix(c, d, f.x), f.y); }
 float fbm(vec2 p){ float v = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { v += a * noise(p); p = p * 2.03 + 11.7; a *= 0.5; } return v; }
 float bayer8(vec2 c){
-  // 8x8 Bayer threshold built from the 2x2 recursion, values in [0,1)
   float v = 0.0; float s = 0.25; vec2 q = mod(c, 8.0);
   for (int i = 0; i < 3; i++) { vec2 b = mod(floor(q), 2.0); v += s * (b.x * 2.0 + b.y - 2.0 * b.x * b.y) ; q = floor(q / 2.0); s *= 0.25; }
-  // the classic 8x8 pattern: fold a second axis for a less banded look
   vec2 m = mod(c, 8.0);
   float base = mod(m.x * 5.0 + m.y * 3.0 + m.x * m.y, 8.0) / 8.0;
   return fract(base * 0.5 + v);

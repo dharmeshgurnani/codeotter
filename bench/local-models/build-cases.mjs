@@ -1,6 +1,5 @@
 #!/usr/bin/env node
 // Turns each real bug-fix commit in cases.json into a diff that puts the bug back.
-// Writes cases/<id>/bug.diff and cases/<id>/meta.json. Needs the GitHub CLI (gh).
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
