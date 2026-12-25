@@ -1,3 +1,4 @@
+// The detail pane: text formatting and opening links.
 import blessed from "blessed";
 import { PRIMARY } from "./tui-theme.ts";
 import { text } from "./review-output.ts";

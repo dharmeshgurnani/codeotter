@@ -1,3 +1,4 @@
+// The local workspace: its diff, reviews and tool results.
 import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { getGitDiff, parseDiff, getLocalGuidelines, resolveModelConfig, requestLlm, runReview } from "./codeotter.ts";

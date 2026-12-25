@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// The dev launcher: backend, Vite and PocketBase together.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import type { Readable } from "node:stream";

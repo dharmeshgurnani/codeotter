@@ -1,3 +1,4 @@
+// Colours and styles of the terminal UI.
 import type { BlessedProgram, ThemeStyle, Widgets } from "blessed";
 
 export const BRAND_COLOR = "#BE3609";

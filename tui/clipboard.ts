@@ -1,3 +1,4 @@
+// Copies text to the system clipboard.
 import { spawn } from "node:child_process";
 import type { Writable } from "node:stream";
 

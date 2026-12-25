@@ -1,3 +1,4 @@
+// The header bar of the terminal UI.
 import blessed from "blessed";
 import type { Widgets } from "blessed";
 import { readFileSync } from "node:fs";

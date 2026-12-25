@@ -1,6 +1,7 @@
-// AGENTS.md rules that need the whole program: test homes and gated endpoints.
+// AGENTS.md rules that need the whole program, and AGENTS.md kept true to the repository.
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -17,6 +18,20 @@ const PUBLIC = new Set([
   "POST /mcp",
   "POST /webhooks/:source",
 ]);
+
+const ROOT_ENTRIES = new Set([".agents", ".claude", ".claude-plugin", ".dockerignore", ".env.example", ".gitattributes", ".githooks", ".github", ".gitignore", ".oxlintrc.json", "AGENTS.md", "CHANGELOG.md", "CODE_OF_CONDUCT.md", "CONTRIBUTING.md", "DESIGN.md", "Dockerfile", "Dockerfile.mcp", "LICENSE", "README.md", "SECURITY.md", "action.yml", "assets", "bench", "bin", "core", "docker-compose.yml", "docs", "glama.json", "package.json", "plugins", "pnpm-lock.yaml", "pnpm-workspace.yaml", "render.yaml", "server.json", "test", "tsconfig.json", "tui", "web"]);
+const SKIP_DIRS = new Set(["node_modules", "dist", "public", "test-results", "playwright-report", "pb_migrations", "runtimes"]);
+
+const sourceText = (path: string): string => {
+  if (!existsSync(path)) return "";
+  const entries = readdirSync(path, { withFileTypes: true });
+  return entries.map((e) => (e.isDirectory() ? (SKIP_DIRS.has(e.name) ? "" : sourceText(join(path, e.name))) : /\.(ts|tsx|mjs|css|html)$/.test(e.name) ? readFileSync(join(path, e.name), "utf8") : "")).join("\n");
+};
+const dependenciesOf = (file: string): string[] => {
+  const pkg: unknown = JSON.parse(readFileSync(file, "utf8"));
+  return typeof pkg === "object" && pkg !== null && "dependencies" in pkg && typeof pkg.dependencies === "object" && pkg.dependencies !== null ? Object.keys(pkg.dependencies) : [];
+};
+const unusedIn = (deps: string[], text: string) => deps.filter((d) => !["\"", "'"].some((q) => text.includes(`${q}${d}${q}`) || text.includes(`${q}${d}/`)));
 
 const valueImports = (src: string) => [...src.matchAll(/^import (?!type )[^;]*?from "(\.[^"]+\.ts)"/gm)].map((m) => m[1]);
 
@@ -96,6 +111,48 @@ test("AGENTS.md whole-program rules", async (ctx) => {
   const twoCopies = typeof webPkg === "object" && webPkg !== null && Object.values(webPkg).some((v) => typeof v === "object" && v !== null && "playwright" in v);
   assert.equal(twoCopies, false, "web/package.json lists playwright beside @playwright/test; when a bump moves only one, Playwright refuses test(). Fix: remove playwright and import from @playwright/test, which brings its own copy. See AGENTS.md (One Playwright).");
   ctx.diagnostic("web/ depends on one Playwright package");
+
+  const firstLine = (file: string) => {
+    const [a, b = ""] = readFileSync(file, "utf8").split(/\r?\n/, 2);
+    return a.startsWith("#!") ? b : a;
+  };
+  const modules = [...coreFiles(join(ROOT, "core")), ...["tui", "bin"].flatMap((d) => readdirSync(join(ROOT, d)).filter((f) => f.endsWith(".ts")).map((f) => join(ROOT, d, f)))];
+  const unnamed = modules.filter((f) => !/^\/\/ \S/.test(firstLine(f))).map((f) => f.slice(ROOT.length + 1));
+  assert.deepEqual(unnamed, [], `The first line of a module says what it owns; those lines are the module list. Fix: start the file with one // line. See AGENTS.md (Layout).\n${unnamed.join("\n")}`);
+  ctx.diagnostic(`${modules.length} modules in core/, tui/ and bin/ start with a line that says what they own`);
+
+  const tracked = spawnSync("git", ["ls-files", "-z"], { cwd: ROOT, encoding: "utf8" });
+  if (tracked.status === 0 && tracked.stdout) {
+    const strays = [...new Set(tracked.stdout.split("\0").filter(Boolean).map((f) => f.split("/")[0]))].filter((e) => !ROOT_ENTRIES.has(e));
+    assert.deepEqual(strays, [], `The root holds only docs, deploy files and package manifests. Fix: move the file into core/, tui/, web/, bin/, test/ or docs/; a new kind of root file is added to ROOT_ENTRIES in this test. See AGENTS.md (Layout).`);
+    ctx.diagnostic("the repository root holds only its listed entries");
+  } else ctx.diagnostic("not a git checkout: root entries not checked");
+
+  assert.equal(/docker\.sock/.test(readFileSync(join(ROOT, "docker-compose.yml"), "utf8")), false, "docker-compose.yml mounts the Docker socket, which is root on the host. Fix: keep the mount in bin/deploy/sandbox.yml, which an operator opts into. See AGENTS.md (Sandbox runs execute pull-request code).");
+  ctx.diagnostic("docker-compose.yml does not mount the Docker socket");
+
+  const webRoot = readdirSync(join(ROOT, "web")).filter((f) => /\.(ts|html)$/.test(f)).map((f) => readFileSync(join(ROOT, "web", f), "utf8")).join("\n");
+  const unused = [
+    ...unusedIn(dependenciesOf(join(ROOT, "package.json")), ["core", "tui", "bin"].map((d) => sourceText(join(ROOT, d))).join("\n")).map((d) => `package.json: ${d}`),
+    ...unusedIn(dependenciesOf(join(ROOT, "web", "package.json")), `${webRoot}\n${sourceText(join(ROOT, "web", "src"))}`).map((d) => `web/package.json: ${d}`),
+  ];
+  assert.deepEqual(unused, [], `A dependency nothing imports. Fix: remove it from "dependencies" and update the lockfile.\n${unused.join("\n")}`);
+  ctx.diagnostic("every dependency in package.json and web/package.json is imported");
+
+  const agents = readFileSync(join(ROOT, "AGENTS.md"), "utf8");
+  const rootNames = new Set(readdirSync(ROOT));
+  const gone = [...new Set([...agents.matchAll(/`([^`\s]+)`/g)].map((m) => m[1]))].filter((x) => /^[\w.@-]+(\/[\w.@-]+)+\/?$/.test(x) && rootNames.has(x.split("/")[0]) && !existsSync(join(ROOT, x)));
+  assert.deepEqual(gone, [], `AGENTS.md names a path that does not exist. Fix: correct the path in AGENTS.md or delete the sentence.\n${gone.join("\n")}`);
+  const lintConfig = [".oxlintrc.json", join("web", ".oxlintrc.json")].map((f) => readFileSync(join(ROOT, f), "utf8")).join("\n");
+  const enabled = [...new Set([...lintConfig.matchAll(/"codeotter\/([a-z-]+)": "error"/g)].map((m) => m[1]))];
+  const listed = [...new Set([...agents.matchAll(/`codeotter\/([a-z-]+)`/g)].map((m) => m[1]))];
+  assert.deepEqual(listed.filter((n) => !enabled.includes(n)), [], "AGENTS.md names a lint rule that no .oxlintrc.json turns on. Fix: turn the rule on, or remove it from the table in AGENTS.md.");
+  assert.deepEqual(enabled.filter((n) => !listed.includes(n)), [], "A codeotter/ lint rule is on but missing from AGENTS.md. Fix: add its row to the table (Checked by a machine).");
+  const checkers = [join(ROOT, "bin", "lint-rules.ts"), join(ROOT, ".oxlintrc.json"), join(ROOT, "web", ".oxlintrc.json"), ...readdirSync(join(ROOT, "test")).filter((f) => f.endsWith(".test.ts")).map((f) => join(ROOT, "test", f))];
+  const pointers = [...new Set(checkers.flatMap((f) => [...readFileSync(f, "utf8").replaceAll("\\", "").matchAll(/See AGENTS\.md \(([A-Z][^)]+)\)/g)].map((m) => m[1])))];
+  const lost = pointers.filter((x) => !agents.includes(`**${x}`) && !agents.includes(`| ${x} |`));
+  assert.deepEqual(lost, [], `An error message points at a part of AGENTS.md that is gone. Fix: name a bold rule or a table row that exists.\n${lost.join("\n")}`);
+  ctx.diagnostic(`AGENTS.md: every path exists, ${listed.length} lint rules match the lint configuration, ${pointers.length} error-message pointers resolve`);
 
   const home = mkdtempSync(join(tmpdir(), "codeotter-agents-md-"));
   Object.assign(process.env, { CODEOTTER_HOME: home, CODEOTTER_UPDATE_CHECK: "0", PB_URL: PB, PB_ADMIN_PASSWORD: "test-only" });
