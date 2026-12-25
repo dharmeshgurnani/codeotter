@@ -43,7 +43,7 @@
     "test:sso": "node test/integration/sso.test.ts --live",
     "test:sandbox": "node test/integration/sandbox.test.ts --live",
     "build": "npm --prefix web install --include=dev --no-audit --no-fund && npm --prefix web run build",
-    "lint": "oxlint core tui bin test && npm --prefix web run lint",
+    "lint": "oxlint core tui bin test bench .claude .github && npm --prefix web run lint",
     "test": "tsc -p . && node --test --test-concurrency=4 \"test/*.test.ts\" && npm --prefix web test",
     "test:core": "node --test --test-concurrency=4 \"test/*.test.ts\"",
     "test:pack": "node --test test/package/npm-pack.test.ts",

@@ -1,22 +1,17 @@
 #!/usr/bin/env node
 // Scores every model in results/ against judgments.json and writes RESULTS.md.
-// A case counts as caught only when a judge marked one of the model's findings as
-// describing the real bug (judgments.json). "Inside the changed hunk" is the automatic check:
-// a finding in the right file within 8 lines of a changed line.
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
-// Where each model ran. The two larger open-weight models do not fit in this machine's
-// 16 GB of RAM next to everything else, so they ran on Groq's hosted copies of the same weights.
 const RAN_ON = {
   "qwen2.5-coder-0.5b": "llama.cpp, laptop CPU",
   "llama-3.2-1b": "llama.cpp, laptop CPU",
   "qwen2.5-coder-1.5b": "llama.cpp, laptop CPU",
   "gpt-oss-20b": "Groq (open weights)",
 };
-const SLACK = 8; // the diffs carry 8 lines of context, so this means "inside a changed hunk"
+const SLACK = 8;
 
 export function nearBug(meta, f) {
   if (!f || !String(f.file || "").endsWith(meta.file.split("/").pop())) return false;

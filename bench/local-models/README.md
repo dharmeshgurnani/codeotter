@@ -58,3 +58,16 @@ node bench/local-models/score.mjs                           # writes RESULTS.md
 
 `run.mjs` starts and stops `llama-server` itself for a `--gguf` model (the llama.cpp runtime CodeOtter
 downloads to `.local/runtime/llama`), and stops on its own when free RAM drops below 1 GB.
+
+| `run.mjs` option | Default | |
+|---|---|---|
+| `--name` | | Results folder, and the model id unless `--model` is set |
+| `--gguf` | | Local model served by `llama-server` |
+| `--base-url` | | An OpenAI-compatible server already running, instead of `--gguf`; key in `BENCH_API_KEY` |
+| `--server`, `--port`, `--ctx` | `.local/runtime/llama`, `8091`, `16384` | `llama-server` binary, port and context |
+| `--min-free-mb` | `1000` | Stop when free RAM drops below this |
+| `--max-wait-min` | `20` | Minutes of HTTP 429 / 5xx on one case before stopping; Groq's free tier refills one request every 14.4 minutes |
+
+A stopped run records nothing for the case it stopped on, so running it again picks up there.
+"Inside the changed hunk" in `score.mjs` means a finding in the right file within 8 lines of a changed line,
+the context each diff carries.
