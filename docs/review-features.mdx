@@ -122,6 +122,8 @@ Automatic switches are written to the audit log as `rule.auto-off` and `rule.aut
 
 Re-reviewing a pull request runs an incremental, commit-by-commit review (`prevSha → headSha`) of the new commits and tracks which earlier findings were resolved.
 
+After a rebase or force push the last reviewed commit is no longer in the pull request's history, so there is no delta: the re-review covers the full pull request diff, still checks the earlier findings, and the posted comment says **Re-review after rebase** instead of **Incremental delta**. Commits the base branch gained in between are not reviewed as pull request changes, and fixed comments are not resolved on that run.
+
 ### Resolve fixed comments
 
 On a re-review, CodeOtter's own inline comments that the push since fixed are resolved. A finding the re-review no longer reports is checked against the delta diff (a yes/no answer from the decision model, or the language model), and only the ones judged fixed are touched. What happens depends on the git server:
