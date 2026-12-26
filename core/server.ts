@@ -8,13 +8,15 @@ import { stopSidecars } from "./local-models.net.ts";
 import { PB_URL, store } from "./store.net.ts";
 import { requestOrg } from "./access.ts";
 import { applyGithubToken, forgeId, openPrs, parsePrUrl, readPr, repos } from "./git.ts";
-import { isLlmReady, llmConfig, s1Config } from "./models.ts";
+import { isLlmReady, llmConfig, s1Config, s1ConfigFrom } from "./models.ts";
+import { ENGLISH, isLanguage, languageConfig, languageOptions, shownFinding, translateReview } from "./language.ts";
 import type { LlmConfig, S1Config } from "./models.ts";
 import type { Guide } from "./context.ts";
 import { blastRadius } from "./diff.ts";
 import { reviewConfig } from "./context.ts";
 import { judge, scoreWithSystemOne, verifyFindingsWithSystemOne } from "./engines.ts";
 import { startOrPollReview, withoutTranscript } from "./review.ts";
+import type { ReviewBody } from "./review.ts";
 import { loadDeliveries, redeliverGitHubFailures, syncForwarders } from "./queue.ts";
 import { sweepSandboxes } from "./sandbox.ts";
 import { CHECKS_CONTEXT, closeInterruptedChecks, interruptedChecks } from "./merge-checks.ts";
@@ -94,7 +96,8 @@ type LocalFile = { path: string; additions: number; deletions: number; [k: strin
 type LocalReview = {
   title?: string; body?: string; diff: string; files: LocalFile[];
   guide?: string | Guide | null;
-  llm?: { provider?: string; model?: string; baseUrl?: string; apiKey?: string; keyEnv?: string } | null;
+  llm?: { provider?: string; model?: string; baseUrl?: string; apiKey?: string; keyEnv?: string; auto?: boolean; s1?: { provider: string; apiKey?: string } | null } | null;
+  language?: string | null;
   signal?: AbortSignal | null;
 };
 function noModelMessage(llm: LocalReview["llm"], provider: string, saved: LlmConfig): string {
@@ -102,10 +105,15 @@ function noModelMessage(llm: LocalReview["llm"], provider: string, saved: LlmCon
   if (IS_SERVER || saved.source === "settings") return "No model configured: open Settings / Model provider, or pass --provider and --model";
   return `No model configured: set LLM_BASE_URL, LLM_MODEL and LLM_API_KEY in ${join(CODEOTTER_HOME, ".env")}, or pass --provider and --model to codeotter review`;
 }
-export async function reviewDiff({ title = "Local changes", body = "", diff, files, guide = null, llm = null, signal = null }: LocalReview) {
+export async function reviewDiff({ title = "Local changes", body = "", diff, files, guide = null, llm: asked = null, language = null, signal = null }: LocalReview) {
   await initializeCore();
   if (!diff?.trim()) throw new Error("Empty diff");
-  const [saved, s1Saved, rc] = await Promise.all([llmConfig(), s1Config(), reviewConfig()]);
+  if (language && !isLanguage(language)) throw new Error(`Unknown review language ${language}: use one of ${languageOptions().map((o) => o.value).join(", ")}`);
+  const lang = language && isLanguage(language) && language !== ENGLISH ? language : null;
+  if (lang && !(await languageConfig()).apiKey) throw new Error(`Reviews in ${languageOptions().find((o) => o.value === lang)?.label} need a Sarvam API key: set SARVAM_API_KEY`);
+  const [saved, s1Base, rc] = await Promise.all([llmConfig(), s1Config(), reviewConfig()]);
+  const llm = asked?.model && !(asked.auto && isLlmReady(saved)) ? asked : null;
+  const s1Saved = !s1Base.enabled && llm?.s1 ? s1ConfigFrom({ provider: llm.s1.provider, ...(llm.s1.apiKey ? { apiKey: llm.s1.apiKey } : {}) }) : s1Base;
   const c: LlmConfig = { ...(llm?.model
     ? { provider: llm.provider || "custom", api: llm.provider === "anthropic" ? "anthropic" : "openai", baseUrl: llm.baseUrl || "", model: llm.model, apiKey: llm.apiKey || "", source: "settings" as const }
     : saved), signal: signal ?? undefined };
@@ -127,10 +135,14 @@ export async function reviewDiff({ title = "Local changes", body = "", diff, fil
   const review = narrative || { summary: "", findings: [], walkthrough: [] };
   const findings = narrative && c.api === "codereviewer" && review.findings.length ? (await verifyFindingsWithSystemOne(review.findings, s1)).slice(0, rc.maxFindings) : review.findings;
   const engines = { llm: llmReady ? `${c.provider}/${c.model}` : null, s1: s1.enabled ? `${s1.provider}/${s1.model}` : null };
+  const told = lang ? await translateReview<ReviewBody>({ summary: review.summary, scores, findings, walkthrough: review.walkthrough }, lang) : null;
   return {
     title, body, files, scores, gates,
     blast: { ...blastRadius(files), score: blast_radius, source: typed ? "s1" : "llm" },
-    summary: review.summary, ...(narrative?.verdict ? { verdict: narrative.verdict } : {}), findings, walkthrough: review.walkthrough,
+    summary: told?.translation?.summary ?? review.summary, ...(narrative?.verdict ? { verdict: narrative.verdict } : {}),
+    findings: told ? told.findings.map(shownFinding) : findings,
+    walkthrough: told ? told.walkthrough.map((w) => ({ file: w.file, change: w.translation ?? w.change })) : review.walkthrough,
+    ...(lang ? { language: lang } : {}),
     engines, model: [engines.llm, engines.s1].filter(Boolean).join(" + "),
   };
 }

@@ -82,6 +82,12 @@ const withSignatures = (messages: unknown[], seen: Signatures): unknown[] => !se
     : m);
 
 interface Wire { fetch: typeof globalThis.fetch; failure: () => unknown }
+function replyError(text: string): string {
+  let reply: unknown = null;
+  try { reply = JSON.parse(text); } catch {}
+  const error = isRecord(reply) ? (isRecord(reply.error) ? reply.error.message : reply.error ?? reply.message) : null;
+  return (typeof error === "string" && error ? error : text).slice(0, 300);
+}
 function wire(key: OutboundKey, label: string, errorLabel: string, base: string, provider: string, timeoutMs: number, convert: (res: Response) => Promise<Response>, retryBody: (status: number, reply: string, body: string) => string = () => ""): Wire {
   let failure: unknown;
   const timeout = AbortSignal.timeout(timeoutMs);
@@ -101,7 +107,7 @@ function wire(key: OutboundKey, label: string, errorLabel: string, base: string,
           if (res.ok) return await convert(res);
           text = await res.text();
         }
-        failure = new Error(`${errorLabel} ${res.status}: ${text.slice(0, 300)}`);
+        failure = new Error(res.status === 401 || res.status === 403 ? `${label} refused the API key (${res.status}): ${replyError(text)}` : `${errorLabel} ${res.status}: ${text.slice(0, 300)}`);
         return new Response(text, { status: res.status, headers: res.headers });
       } catch (e) {
         failure = unreachable(e, label, base, provider);

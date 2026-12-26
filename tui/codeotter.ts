@@ -19,7 +19,7 @@ export type DiffFile = { path: string; additions: number; deletions: number };
 export type DiffOptions = { staged?: boolean; base?: string | null; paths?: readonly string[] | null };
 export type ModelFlags = { provider?: string | null; model?: string | null; baseUrl?: string | null; key?: string | null };
 type ModelConfig = { provider: string; baseUrl: string; apiKey: string; model: string; keyEnv?: string };
-type ReviewOptions = ModelFlags & { files?: DiffFile[]; title?: string; body?: string; guide?: string | null; signal?: AbortSignal | null };
+type ReviewOptions = ModelFlags & { files?: DiffFile[]; title?: string; body?: string; guide?: string | null; lang?: string | null; signal?: AbortSignal | null };
 type OutsideCaller = { file: string; line: string; symbol: string; code: string };
 type OutsideImpact = { outsideCallers: number; uniqueFiles: number; callers: OutsideCaller[] };
 type ReviewGateResult = { id: string; label: string; pass: boolean; explanation: string };
@@ -34,6 +34,7 @@ export type LocalReview = {
   gates: ReviewGateResult[];
   findings: ReviewFindingResult[];
   walkthrough: { file: string; change: string }[];
+  model?: string;
 };
 type ErrorLike = { message?: string; cause?: { code?: unknown }; stderr?: unknown };
 
@@ -357,9 +358,11 @@ async function requestLlm(prompt: string, config: ModelConfig, signal?: AbortSig
 const SEVERITY: Record<Severity, string> = { high: "critical", medium: "warning", low: "suggestion", nit: "note" };
 async function runReview(diff: string, options: ReviewOptions = {}): Promise<LocalReview> {
   const { files = parseDiff(diff), title = "Local Workspace Review", body = "", guide = getLocalGuidelines() } = options;
-  const explicit = options.provider || options.model || options.baseUrl || options.key;
+  const explicit = !!(options.provider || options.model || options.baseUrl || options.key);
+  const chosen = explicit || resolveProvider(options) !== "ollama" ? resolveModelConfig(options) : null;
+  const llm = chosen && { ...chosen, auto: !explicit, s1: chosen.provider === "sarvam" ? { provider: "sarvam", apiKey: chosen.apiKey } : null };
   const { reviewDiff } = await import("../core/server.ts");
-  const r = await reviewDiff({ title, body, diff, files, guide, llm: explicit ? resolveModelConfig(options) : null, signal: options.signal || null });
+  const r = await reviewDiff({ title, body, diff, files, guide, llm, language: options.lang || null, signal: options.signal || null });
   const symbols = extractSymbolsFromDiff(diff);
   const outsideImpact = findOutsideImpact(symbols, files);
   return {
@@ -376,9 +379,9 @@ async function runReview(diff: string, options: ReviewOptions = {}): Promise<Loc
 }
 
 function renderScorecard(result: LocalReview) {
-  const { scores, blast, gates, summary, walkthrough, findings } = result;
+  const { scores, blast, gates, summary, walkthrough, findings, model } = result;
 
-  console.log(`\n${c.bold}${c.cyan}🦦 CodeOtter Review${c.reset}\n`);
+  console.log(`\n${c.bold}${c.cyan}🦦 CodeOtter Review${c.reset}${model ? ` ${c.dim}${model}${c.reset}` : ""}\n`);
 
   console.log(`${c.bold}┌─ Quality & Risk Scores ─────────────────────────────┐${c.reset}`);
   console.log(`│ Quality Score:       ${renderGauge(scores.quality)} │`);
@@ -775,6 +778,7 @@ ${c.bold}OPTIONS:${c.reset}
   --provider <name>   Override provider (anthropic, openai, gemini, minimax, openrouter, groq, deepseek, sarvam, ollama, custom)
   --base-url <url>    Override the model API endpoint
   --key <api-key>     Override the provider API key (or use its environment variable)
+  --lang <code>       Review language through Sarvam Translate (hi-IN, bn-IN, ta-IN, te-IN, kn-IN, ml-IN, mr-IN, gu-IN, pa-IN, od-IN)
   --fail-on-gate      Exit with code 1 if any pre-merge gate fails (CI mode)
   --min-score <n>     Exit with code 1 if Quality score is less than <n> (0-100, default: 60)
   --post-comment      Post / update review scorecard comment on the Pull Request
@@ -789,7 +793,7 @@ ${c.bold}OPTIONS:${c.reset}
 
 const VALUE_FLAG_SPELLINGS = new Set([
   "--base", "-b", "--diff", "--files", "--model", "--provider",
-  "--base-url", "--key", "--min-score", "--url", "--token", "--org",
+  "--base-url", "--key", "--min-score", "--url", "--token", "--org", "--lang",
 ]);
 const BOOLEAN_FLAG_SPELLINGS = new Set([
   "--local", "-s", "--staged", "--fail-on-gate", "--post-comment",
@@ -880,6 +884,7 @@ async function main() {
     provider: flagValue("--provider"),
     key: flagValue("--key"),
     baseUrl: flagValue("--base-url"),
+    lang: flagValue("--lang", null, true),
     url: flagValue("--url"),
     org: flagValue("--org"),
     token: flagValue("--token"),

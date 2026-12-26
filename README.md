@@ -184,7 +184,15 @@ The review CodeOtter posted on a private copy of [#452](https://github.com/dharm
 
 Scores and gates came from Sarvam Prism: quality 88, correctness risk 26, 8 of 8 gates passed. Paths, code and the suggested fix stay as written.
 
-From the CLI: `SARVAM_API_KEY=... npx -y codeotter review --provider sarvam`. Guide: [Run CodeOtter on Sarvam](https://docs.codeotter.io/docs/sarvam?utm_source=github&utm_medium=readme). Demo: [CodeOtter on Sarvam AI](https://youtu.be/0OCK_vHp63U), voiced with Sarvam Bulbul ([marketing/sarvam/](marketing/sarvam/)). Built for Sarvam's Year-End Hackathon 2026, Open Initiative track.
+From the CLI, in a git repository with uncommitted changes:
+
+```bash
+export SARVAM_API_KEY=...
+npx -y codeotter@latest review               # sarvam-105b + Sarvam Prism
+npx -y codeotter@latest review --lang hi-IN  # the same review in Hindi
+```
+
+Guide: [Run CodeOtter on Sarvam](https://docs.codeotter.io/docs/sarvam?utm_source=github&utm_medium=readme). Demo: [CodeOtter on Sarvam AI](https://youtu.be/0OCK_vHp63U), voiced with Sarvam Bulbul ([marketing/sarvam/](marketing/sarvam/)). Built for Sarvam's Year-End Hackathon 2026, Open Initiative track.
 
 ---
 

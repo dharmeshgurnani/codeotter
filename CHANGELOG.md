@@ -4,6 +4,8 @@
 
 ### Changes
 
+- **The CLI runs on `SARVAM_API_KEY` alone.** With no model saved, `codeotter review` picks the provider from its key variable, and a Sarvam review is scored and gated by Sarvam Prism. `--lang hi-IN` (or another of the ten Indian languages) translates the review with Sarvam Translate, the scorecard names the models, a refused key names the provider, and a repository without `AGENTS.md` or `CLAUDE.md` no longer gets findings citing them ([Run CodeOtter on Sarvam](https://docs.codeotter.io/docs/sarvam#cli), #463).
+
 - **Inline suggestions on GitHub post as one review again.** A review with two or more inline comments was refused by GitHub (HTTP 422), so CodeOtter retried it twice and then posted one review per comment. The comments now go out together as one JSON request (#457).
 
 ## 0.17.0 (2026-12-26)

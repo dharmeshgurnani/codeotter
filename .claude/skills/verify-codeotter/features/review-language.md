@@ -45,4 +45,4 @@ Preconditions:
 - The stub proves the wiring, not the translation. Quality, and whether Sarvam keeps the `{{n}}` code markers, need a real key.
 - The agent transcript stays in English: it is what the model sent. Match a finding's whole title when checking that no English is left.
 - Unchanged text is not translated again on a re-run in the same language, so a refusal shows only after the language or the text changes.
-- Fixed labels (`Changes requested`, `Pre-merge checks`), PR tools and the CLI stay in English.
+- Fixed labels (`Changes requested`, `Pre-merge checks`), PR tools and the CLI's own labels stay in English. `codeotter review --lang hi-IN` translates the CLI review's summary, walkthrough and findings; it takes the key from `SARVAM_API_KEY` or a saved Sarvam key, never from `--key`.

@@ -23,6 +23,7 @@ A developer reviews a change that is not a pull request yet. The `codeotter` com
 - `core/routes/mcp.http.ts`: the `/mcp` endpoint.
 - `core/mcp.ts`: the MCP tools, `codeotter_review_diff` among them.
 - `core/review.ts`: the review both entry points run.
+- `core/server.ts`: `reviewDiff()`, the CLI's model choice, its System One default and `--lang`.
 - `core/diff-parse.ts`: the diff parser.
 
 ## Driving it with control
@@ -42,7 +43,9 @@ Preconditions:
 ## Gotchas
 
 - `cli` runs in the run's home, not in your checkout. Pass a diff with `--input` or an absolute path.
-- The CLI reviews with the settings saved in that home. Before `drive review-diff` or another journey has run, every review fails with `No model configured`.
+- The CLI reviews with the settings saved in that home. Before `drive review-diff` or another journey has run, every review fails with `No model configured`, because the run's environment has no provider key variable. With one (`SARVAM_API_KEY` for example) and nothing saved, the CLI reviews with that provider; for Sarvam, Sarvam Prism scores it. The stub cannot stand in for that: the preload refuses api.sarvam.ai, so it is covered by `test/sarvam-cli.test.ts` and a real key.
+- `--lang <code>` translates the CLI review through `translateReview()` in `core/language.ts`. Covered by `test/sarvam-cli.test.ts` and a real key, not by this journey.
+- The first scorecard line names the models, `sarvam/sarvam-105b + sarvam/sarvam-prism`.
 - Reviewing the working tree (`codeotter review` without `--diff`) needs git, which a verification run hides. Not covered.
 - The stub returns the same finding on `src/price.ts` for any diff, even one that does not touch that file.
 - On Windows the model-down step records exit code 3221226505 instead of 1: the CLI prints the error, then Node crashes while exiting. That is a CodeOtter bug, not a harness failure. Expect 1 elsewhere.
