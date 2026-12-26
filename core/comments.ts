@@ -21,8 +21,8 @@ type MermaidInput = { pr: ReviewRecord["pr"]; blast?: Partial<BlastRadius>; revi
 type ReviewCommentInput = ScoresCommentInput & MermaidInput & Partial<Pick<ReviewRecord, "rulesFromHead">> & { guide?: string | null };
 
 const issueLink = (i: LinkedIssue): string => (i.url ? `[${issueLabel(i)} ${i.title}](${i.url})` : `${issueLabel(i)} ${i.title}`);
-const deltaNote = (i: NonNullable<ReviewRecord["incremental"]>): string => i.rewritten
-  ? `⚡ **Re-review after rebase:** \`${i.prevSha.slice(0, 7)}\` → \`${i.headSha.slice(0, 7)}\` (full diff)`
+const deltaNote = (i: NonNullable<ReviewRecord["incremental"]>): string => i.rewritten || i.merged
+  ? `⚡ **Re-review after ${i.rewritten ? "rebase" : "merge"}:** \`${i.prevSha.slice(0, 7)}\` → \`${i.headSha.slice(0, 7)}\` (full diff)`
   : `⚡ **Incremental delta:** \`${i.prevSha.slice(0, 7)}\` → \`${i.headSha.slice(0, 7)}\` (${i.newCommits.length} new commit${i.newCommits.length === 1 ? "" : "s"})`;
 const checksTable = (column: string, rows: string[]): string[] => (rows.length ? ["", "#### Pre-merge checks", `| ${column} | Status |`, "| :--- | :--- |", ...rows] : []);
 const footer = (prUrl: string): string[] => ["", "---", `🔗 **[View full review details on CodeOtter →](${detailsUrl(prUrl)})**${attribution()}`];

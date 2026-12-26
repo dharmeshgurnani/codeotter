@@ -41,7 +41,7 @@ export interface ReviewBody {
   walkthrough: WalkthroughItem[];
   translation?: ReviewTranslation;
 }
-export interface IncrementalInfo { prevSha: string; headSha: string; newCommits: IncrementalCommit[]; rewritten?: boolean; resolvedFindings: Finding[]; }
+export interface IncrementalInfo { prevSha: string; headSha: string; newCommits: IncrementalCommit[]; rewritten?: boolean; merged?: boolean; resolvedFindings: Finding[]; }
 export interface ReviewPending { scores: boolean; readyScores: Partial<Record<ScoreKey, number>>; gates: boolean; narrative: boolean; }
 export interface ReviewRecord {
   pr: PullRequest;
@@ -345,26 +345,32 @@ export async function startOrPollReview(ref: string, force: boolean, repo?: stri
       let incrementalCtx: IncrementalContext | null = null;
       if (stored && (prevSha || prevFindings.length > 0)) {
         const hasNewSha = !!prevSha && !!currentHeadSha && !shaMatch(prevSha, currentHeadSha);
-        const { newCommits, rewritten } = commitsSince(gitHistory.prCommits || [], prevSha, currentHeadSha);
+        const since = commitsSince(gitHistory.prCommits || [], prevSha, currentHeadSha);
+        const { newCommits, rewritten } = since;
+        let merged = since.merged;
         let deltaDiff = "";
-        if (!rewritten && newCommits.length > 0) {
+        if (!rewritten && !merged && newCommits.length > 0) {
           try {
-            const cmp = isForgeRepo(prRepo) ? null : (JSON.parse(await ghAsync("api", `repos/${prRepo}/compare/${encodeURIComponent(prevSha)}...${encodeURIComponent(currentHeadSha)}`)) as { files?: ({ filename?: string; patch?: string } | null)[] });
+            const cmp = isForgeRepo(prRepo) ? null : (JSON.parse(await ghAsync("api", `repos/${prRepo}/compare/${encodeURIComponent(prevSha)}...${encodeURIComponent(currentHeadSha)}`)) as { files?: ({ filename?: string; patch?: string } | null)[]; commits?: ({ parents?: unknown[] } | null)[] });
             if (isForgeRepo(prRepo)) deltaDiff = await forgeOf(prRepo).compare(prRepo, prevSha, currentHeadSha);
-            if (Array.isArray(cmp?.files)) {
+            if (cmp?.commits?.some((cm) => Array.isArray(cm?.parents) && cm.parents.length > 1)) merged = true;
+            else if (Array.isArray(cmp?.files)) {
               deltaDiff = cmp.files
                 .filter((f): f is { filename: string; patch: string } => !!(f?.filename && f?.patch))
                 .map((f) => `diff --git a/${f.filename} b/${f.filename}\n--- a/${f.filename}\n+++ b/${f.filename}\n${f.patch}`)
                 .join("\n\n");
             }
           } catch {}
-          deltaDiff = filterDiff(deltaDiff, rc).diff;
+          deltaDiff = merged ? "" : filterDiff(deltaDiff, rc).diff;
         }
+        const full = rewritten || merged;
         const shortPrev = (prevSha || currentHeadSha || "prev").slice(0, 7);
         const shortHead = (currentHeadSha || prevSha || "head").slice(0, 7);
         const promptParts = [
           rewritten
             ? `Re-review after the branch was rewritten (rebase or force push) since ${shortPrev}; ${shortPrev} is not in the new history, so there is no incremental delta. Review the full pull request diff.`
+            : merged
+            ? `Re-review after a merge commit since ${shortPrev}; a merge can bring in base-branch changes that are not part of this pull request, so there is no incremental delta. Review the full pull request diff.`
             : `Incremental Review Delta: Reviewing new commits since ${shortPrev} -> ${shortHead} (${newCommits.length} new commit(s)).`,
           ...(newCommits.length
             ? [`${rewritten ? "Pull request commits" : `New commits since ${shortPrev}`}:\n${newCommits.map((cm) => `- ${cm.sha} ${cm.message}`).join("\n")}`]
@@ -384,13 +390,14 @@ export async function startOrPollReview(ref: string, force: boolean, repo?: stri
           headSha: shortHead,
           newCommits: newCommits.map((cm) => ({ sha: cm.sha, message: cm.message, ...(cm.author ? { author: cm.author } : {}) })),
           ...(rewritten ? { rewritten } : {}),
+          ...(merged ? { merged } : {}),
         };
         incrementalCtx = {
           ...delta,
           prevFindings,
           deltaDiff,
-          summaryText: rewritten
-            ? `Re-review after rebase: ${shortPrev} -> ${shortHead} (full diff, ${prevFindings.length} prior findings checked)`
+          summaryText: full
+            ? `Re-review after ${rewritten ? "rebase" : "merge"}: ${shortPrev} -> ${shortHead} (full diff, ${prevFindings.length} prior findings checked)`
             : `Incremental Review Delta: ${shortPrev} -> ${shortHead} (${newCommits.length} new commits, ${prevFindings.length} prior findings checked)`,
           promptBlock: promptParts.join("\n\n"),
         };
