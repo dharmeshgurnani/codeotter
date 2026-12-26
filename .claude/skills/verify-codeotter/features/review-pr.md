@@ -49,3 +49,4 @@ Preconditions:
 - The scores are System One's. 55 is the language model's quality score; seeing it means the wrong engine scored.
 - Webhook and comment-triggered reviews are listed as entry points but not driven by this journey. Report them as not covered.
 - A re-review compares the stored head with the new one. After a rebase or force push the stored head is missing from the pull request's commits, so there is no delta and the comment reads `Re-review after rebase`. The journey does not rebase; report it as not covered.
+- GitHub inline comments go out as one review, a JSON body through `ghApi` (`--input`). Repeated `-f comments[][key]=` flags break on gh 2.92 and every batch fell back to one review per comment. The journey posts to Gitea, so GitHub batching is covered by `test/inline-fallback.test.ts` only.

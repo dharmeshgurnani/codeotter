@@ -2,11 +2,14 @@
 import assert from "node:assert/strict";
 import childProcess from "node:child_process";
 import { EventEmitter } from "node:events";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+
+type Sent = { comments?: { path: string }[] };
+const sentBody = (args: string[]): Sent => (args.includes("--input") ? JSON.parse(readFileSync(args[args.indexOf("--input") + 1], "utf8")) : {});
 
 test("inline suggestions already posted are skipped and the fallback comment is updated in place", async (ctx) => {
   const home = mkdtempSync(join(tmpdir(), "codeotter-inline-dedupe-"));
@@ -23,14 +26,14 @@ test("inline suggestions already posted are skipped and the fallback comment is 
   const calls: string[][] = [];
   childProcess.spawn = ((bin: string, args: string[]) => {
     assert.equal(bin, "gh", "only gh is spawned");
-    calls.push(args);
+    calls.push([...args, JSON.stringify(sentBody(args))]);
     const p = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), stderr: new EventEmitter(), kill: () => true });
     const path = args.find((a) => a.startsWith("repos/")) || "";
     const out = args[1] === "user" ? { login: "Otter-Bot" }
       : path.includes("/pulls/3/comments") ? [reviewComments]
       : path.includes("/issues/3/comments") && !args.includes("PATCH") ? [issueComments]
       : {};
-    const error = args.some((a) => a.endsWith("/reviews")) && args.includes("comments[][path]=bad.js") ? "HTTP 422: Unprocessable Entity" : "";
+    const error = args.some((a) => a.endsWith("/reviews")) && (sentBody(args).comments || []).some((c) => c.path === "bad.js") ? "HTTP 422: Unprocessable Entity" : "";
     process.nextTick(() => {
       if (error) { p.stderr.emit("data", error); p.emit("close", 1); }
       else { p.stdout.emit("data", JSON.stringify(out)); p.emit("close", 0); }
@@ -57,7 +60,7 @@ test("inline suggestions already posted are skipped and the fallback comment is 
   }) as unknown as Target;
   const gh = (files: string[]) => postInlineSuggestionsOnPr(target("https://github.com/acme/shop/pull/3", files), "acme/shop", { agentPrompts: false });
   const reviews = () => calls.filter((a) => a.some((x) => x.endsWith("/reviews")));
-  const paths = (a: string[]) => a.filter((x) => x.startsWith("comments[][path]=")).map((x) => x.slice(17));
+  const paths = (a: string[]) => ((JSON.parse(a.at(-1) || "{}") as Sent).comments || []).map((c) => c.path);
 
   let res = await gh(["a.js", "b.js"]);
   assert.equal(res.posted, 1);
