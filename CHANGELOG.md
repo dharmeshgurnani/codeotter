@@ -6,6 +6,7 @@
 
 - **Inline suggestions on GitHub post as one review again.** A review with two or more inline comments was refused by GitHub (HTTP 422), so CodeOtter retried it twice and then posted one review per comment. The comments now go out together as one JSON request (#457).
 - **sarvam-105b finishes reviews it used to cut off.** CodeOtter gave Sarvam models 16,000 output tokens, and `sarvam-105b` can spend all of them reasoning over a medium diff in one turn, so `codeotter pr` failed with "cut off at its output limit". Sarvam models now get 32,000 (#467).
+- **Saaras captions no longer repeat a long cue without spaces.** `marketing/sarvam/captions.ts` wrote a cue over 42 characters with no space, such as a URL, twice; it now stays on one line (#464).
 
 ## 0.17.0 (2026-12-26)
 
