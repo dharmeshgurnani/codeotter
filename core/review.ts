@@ -18,8 +18,9 @@ import { fetchRepoFiles } from "./repo-files.ts";
 import type { RepoFiles } from "./repo-files.ts";
 import { formatReviewComment, formatScoresComment } from "./comments.ts";
 import { fence, findingPrompt, hunkAt, promptDetails } from "./fix.ts";
-import { ENGLISH, requireLanguage, shownFinding, translateReview } from "./language.ts";
-import type { ReviewTranslation } from "./language.ts";
+import { ENGLISH, requireLanguage, sayer, shownFinding, translateReview } from "./language.ts";
+import type { ReviewLanguage, ReviewTranslation, Say } from "./language.ts";
+import { INLINE_MARK } from "./forges.forge.ts";
 import { repoOf } from "./views.ts";
 import { filterDiff } from "./repo-rules.ts";
 import { analysisFailed, ANALYZER_IDS, changedLines, redactDeep, runAnalyzers } from "./analyzers.ts";
@@ -73,7 +74,7 @@ export interface ActiveReview { state: ReviewRecord; log: AgentLog; error: strin
 interface TriageBase { url: string; repo: string; number: number; title: string; headSha: string; at: string; }
 export interface TriageResult extends TriageBase { risk: number; blast: number; verdict: "attention" | "ok"; stopAt: number; model: string; seconds: number; }
 export type TriageEntry = TriageResult | (TriageBase & { error: string });
-export interface InlineTarget { pr: Pick<PullRequest, "url" | "number"> & Partial<PullRequest>; review?: { findings?: Finding[] }; headSha?: string; guide?: string | null; }
+export interface InlineTarget { pr: Pick<PullRequest, "url" | "number"> & Partial<PullRequest>; review?: { findings?: Finding[]; translation?: ReviewTranslation }; headSha?: string; guide?: string | null; }
 export type CommentTarget = InlineTarget & Partial<Omit<ReviewRecord, "review" | "pr">> & { review?: Partial<ReviewBody> };
 export interface InlineComment { path: string; line: number; startLine?: number; side: "RIGHT"; body: string; finding: Finding; }
 export interface InlineResult { posted: number; mode: "none" | "inline_review" | "pr_comment_fallback" | "mixed"; comments: { path: string; line: number }[]; }
@@ -83,16 +84,27 @@ export const TRIAGE_STOP = { min: 25, max: 100, step: 25, default: 75 };
 export const triageConfig = async (): Promise<TriageSetting> => ({ auto: false, stopAt: TRIAGE_STOP.default, ...((await store.getSetting("triage")) || {}) });
 const triageRuns = new Map<string, Promise<TriageResult>>();
 const postTriageStatus = (repo: string, sha: string, state: StatusState, description: string, url: string): Promise<unknown> => postCommitStatus(repo, sha, TRIAGE_CONTEXT, state, description, url);
-export function formatTriageComment(t: TriageResult): string {
+const verdictText = (t: Pick<TriageResult, "verdict">): string => (t.verdict === "attention" ? "Needs attention" : "OK to continue");
+export function formatTriageComment(t: TriageResult, say: Say = sayer()): string {
   const level = S1_SCORES.correctness_risk[Math.min(4, Math.round(t.risk / 25))];
   return [
     "<!-- codeotter:triage -->",
-    "### 🦦 CodeOtter triage",
+    `### 🦦 CodeOtter — ${say("Triage")}`,
     "",
-    `**${t.verdict === "attention" ? "⚠️ Needs attention" : "✅ OK to continue"}**: correctness risk **${t.risk}/100** (${level}), blast radius ${t.blast}/100. Stops at risk ${t.stopAt}.`,
+    `**${t.verdict === "attention" ? "⚠️" : "✅"} ${say(verdictText(t))}** · ${say("Correctness risk")} **${t.risk}/100** (${say(level)}) · ${say("Blast radius")} ${t.blast}/100 · ${say("Stops at risk")} ${t.stopAt}`,
     "",
-    `System One \`${t.model}\` · ${t.seconds}s · commit \`${t.headSha.slice(0, 7)}\` · [Full review](${APP_URL}/review?pr=${encodeURIComponent(t.url)})${attribution()}`,
+    `System One \`${t.model}\` · ${t.seconds}s · ${say("Commit")} \`${t.headSha.slice(0, 7)}\` · [${say("Full review")}](${APP_URL}/review?pr=${encodeURIComponent(t.url)})${attribution()}`,
   ].join("\n");
+}
+const labelsKey = (repo: string) => `labels:${repo}` as const;
+/** The fixed texts of the repository's last review in `language`, for what posts before this review has its own translation. */
+async function earlyTranslation(repo: string, language: ReviewLanguage): Promise<ReviewTranslation | undefined> {
+  if (language === ENGLISH) return undefined;
+  const saved = await store.getSetting(labelsKey(repo)).catch(() => null);
+  return saved?.language === language && saved.labels && typeof saved.labels === "object" ? { language, summary: "", labels: saved.labels } : undefined;
+}
+async function keepLabels(repo: string, translation: ReviewTranslation | undefined): Promise<void> {
+  if (translation?.labels) await store.setSetting(labelsKey(repo), { language: translation.language, summary: "", labels: translation.labels }).catch((e: Error) => console.warn(`[language] ${repo}: ${e.message}`));
 }
 const TRIAGE_KEEP_BYTES = 90_000;
 /** Newest triage results whose JSON fits under the PocketBase settings value limit. */
@@ -122,18 +134,21 @@ export async function triagePr(ref: string, repoHint = ""): Promise<TriageResult
     const repo = repoOf(pr);
     const sha = SHA_RE.test(pr.headRefOid || "") ? pr.headRefOid || "" : "";
     const base = { url: pr.url, repo, number: pr.number, title: pr.title, headSha: sha };
+    let say = sayer();
     try {
-      const [cfg, s1] = await Promise.all([triageConfig(), s1Config()]);
+      const [cfg, s1, rc] = await Promise.all([triageConfig(), s1Config(), reviewConfig(repo)]);
+      const translation = await earlyTranslation(repo, rc.language);
+      say = sayer({ translation });
       if (!s1.enabled) throw new Error(s1.provider === "none" ? "No System One model configured: open Admin / Model provider" : `${s1.local?.label || s1.provider} is not ready: open Admin / Local models`);
-      await postTriageStatus(repo, sha, "pending", `System One triage running (${s1.provider})`, pr.url);
+      await postTriageStatus(repo, sha, "pending", `${say("System One triage running")} (${s1.provider})`, pr.url);
       const diff = await readPr(urlGuess, spec, true);
       const { risk, blast } = await scoreTriage(pr, diff, s1);
       const entry: TriageResult = { ...base, risk, blast, verdict: risk >= cfg.stopAt ? "attention" : "ok", stopAt: cfg.stopAt, model: `${s1.provider}/${s1.model}`, seconds: Math.round((Date.now() - started) / 1000), at: new Date().toISOString() };
-      await postTriageStatus(repo, sha, entry.verdict === "attention" ? "failure" : "success", `Risk ${risk}/100: ${entry.verdict === "attention" ? "needs attention" : "ok to continue"} (${entry.seconds}s)`, pr.url);
-      if ((await reviewConfig(repo)).postScores) await syncPrComments({ pr }, repo, { triage: entry });
+      await postTriageStatus(repo, sha, entry.verdict === "attention" ? "failure" : "success", `${say("Risk")} ${risk}/100: ${say(verdictText(entry))} (${entry.seconds}s)`, pr.url);
+      if (rc.postScores) await syncPrComments({ pr, review: { translation } }, repo, { triage: entry });
       return saveTriage(entry);
     } catch (e) {
-      await postTriageStatus(repo, sha, "error", `Triage failed: ${(e as Error).message}`, pr.url).catch(() => {});
+      await postTriageStatus(repo, sha, "error", `${say("Triage failed")}: ${(e as Error).message}`, pr.url).catch(() => {});
       await saveTriage({ ...base, error: (e as Error).message.slice(0, 500), at: new Date().toISOString() });
       throw e;
     }
@@ -263,13 +278,15 @@ export async function startOrPollReview(ref: string, force: boolean, repo?: stri
   const usage = newUsage();
   entry.promise = metered(usage, async () => {
     let closeFiles = () => {};
+    let early = sayer();
     try {
       if (cached?.pr) live.pr = JSON.parse(await readPr(urlGuess, spec));
       const atHead = await readPrDiffAtHead(urlGuess, spec, live.pr);
       live.pr = atHead.pr;
       const prRepo = repoOf(live.pr);
       const rawDiff = atHead.diff;
-      if (publish) await checksStarted(prRepo, live.pr.headRefOid || "", live.pr.url, checksRun ? customCount(checks) : 0).catch((e) => console.warn(`[checks] ${(e as Error).message}`));
+      early = sayer({ translation: await earlyTranslation(prRepo, rc.language) });
+      if (publish) await checksStarted(prRepo, live.pr.headRefOid || "", live.pr.url, checksRun ? customCount(checks) : 0, early).catch((e) => console.warn(`[checks] ${(e as Error).message}`));
       const [guides, learnings, fileRules] = await Promise.all([
         prGuide(prRepo, live.pr, rc.rulesSource),
         getRepoLearnings(repoOf(pr)),
@@ -473,6 +490,7 @@ export async function startOrPollReview(ref: string, force: boolean, repo?: stri
         live.pending.narrative = true;
         review = await translateReview(review, rc.language, stored);
         live.pending.narrative = false;
+        await keepLabels(prRepo, review.translation);
       }
       const finalGates = typed?.gates || (live.gates?.length ? live.gates : cached?.gates) || [];
       const finalIncremental = incrementalCtx && live.incremental && runLlm
@@ -539,7 +557,7 @@ export async function startOrPollReview(ref: string, force: boolean, repo?: stri
     } catch (e) {
       entry.error = (e as Error).message;
       entry.done = true;
-      if (publish) await checksFailed(repoOf(live.pr), live.pr.headRefOid || "", live.pr.url, entry.error, checksRun).catch((err: Error) => console.warn(`[checks] ${err.message}`));
+      if (publish) await checksFailed(repoOf(live.pr), live.pr.headRefOid || "", live.pr.url, entry.error, checksRun, undefined, early).catch((err: Error) => console.warn(`[checks] ${err.message}`));
       setTimeout(() => { if (activeReviews.get(live.pr.url) === entry) activeReviews.delete(live.pr.url); }, 120000).unref?.();
       throw e;
     } finally {
@@ -558,11 +576,11 @@ export function inlineAnchor(f: Finding): { line: number; marker: string; headin
 }
 const THREADS_QUERY = "query($owner:String!,$name:String!,$number:Int!,$cursor:String){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100,after:$cursor){pageInfo{hasNextPage endCursor}nodes{id isResolved viewerCanResolve viewerCanReply comments(first:1){nodes{body viewerDidAuthor}}}}}}}";
 interface GhThread { id?: unknown; isResolved?: unknown; viewerCanResolve?: unknown; viewerCanReply?: unknown; comments?: { nodes?: ({ body?: unknown; viewerDidAuthor?: unknown } | null)[] } }
-export async function resolveFixedComments(pr: Pick<PullRequest, "url" | "number">, repo: string, fixed: Finding[], sha: string): Promise<number> {
+export async function resolveFixedComments(pr: Pick<PullRequest, "url" | "number">, repo: string, fixed: Finding[], sha: string, t = sayer()): Promise<number> {
   const anchors = fixed.filter((f) => f.file).map((f) => inlineAnchor(deriveSuggestionFromDetail(f, "")));
   if (!anchors.length) return 0;
   const ours = (body: string) => anchors.some((a) => body.includes(a.marker) && body.includes(a.heading));
-  const note = `✅ Resolved in \`${String(sha).slice(0, 7)}\``;
+  const note = `✅ ${t("Resolved in")} \`${String(sha).slice(0, 7)}\``;
   if (isForgeRepo(repo)) return forgeOf(repo).resolveInline(repo, pr.number, ours, note);
   if (!REPO_RE.test(repo)) throw new Error("Invalid repository");
   const [owner, name] = repo.split("/");
@@ -627,6 +645,7 @@ async function postFallback(r: InlineTarget, repo: string, own: OwnComments, bod
 export async function postInlineSuggestionsOnPr(r: InlineTarget, repo = repoOf(r.pr), { findingIdx = null, agentPrompts }: { findingIdx?: number | string | null; agentPrompts?: boolean } = {}): Promise<InlineResult> {
   if (!r?.pr?.number || !repo || !REPO_RE.test(repo)) throw new Error("Invalid PR or repository");
   const withPrompts = agentPrompts ?? (await reviewConfig(repo)).agentPrompts;
+  const t = sayer(r.review);
   const allFindings = Array.isArray(r.review?.findings) ? r.review.findings : [];
   const candidates =
     findingIdx !== null && findingIdx !== undefined
@@ -651,10 +670,10 @@ export async function postInlineSuggestionsOnPr(r: InlineTarget, repo = repoOf(r
       const explanation = beforeHunk(shownFinding(f).detail).trim();
       const bodyLines = [
         marker,
-        `🦦 **CodeOtter [${f.severity.toUpperCase()}]**${f.analyzer ? ` · ${f.analyzer}` : ""} — ${heading} (\`${f.file}:L${targetLine}\`)`,
+        `🦦 **CodeOtter [${t(f.severity.toUpperCase())}]**${f.analyzer ? ` · ${f.analyzer}` : ""} — ${heading} (\`${f.file}:L${targetLine}\`)`,
         ...(explanation ? ["", explanation] : []),
         ...(f.suggestion
-          ? ["", f.startLine && isForgeRepo(repo) && !forgeOf(repo).multiLineSuggestions ? `Replaces lines ${f.startLine}-${targetLine}:\n${fence(f.suggestion)}` : fence(f.suggestion, "suggestion")]
+          ? ["", f.startLine && isForgeRepo(repo) && !forgeOf(repo).multiLineSuggestions ? `${t("Replaces lines")} ${f.startLine}-${targetLine}:\n${fence(f.suggestion)}` : fence(f.suggestion, "suggestion")]
           : []),
         ...(withPrompts ? ["", promptDetails(findingPrompt({ repo, pr: r.pr, guide: r.guide }, { ...f, hunk: rawF.hunk }))] : []),
       ];
@@ -683,9 +702,10 @@ export async function postInlineSuggestionsOnPr(r: InlineTarget, repo = repoOf(r
     comments: comments.map((c) => ({ path: c.path, line: c.line })),
   });
 
+  const wrapper = (n: number) => `${INLINE_MARK}\n🦦 **CodeOtter ${t(n === 1 ? "Inline Suggestion" : "Inline Suggestions")}** (${n} ${t(n === 1 ? "committable fix" : "committable fixes")})`;
   if (isForgeRepo(repo)) {
     if (!validPrUrl(r.pr.url) || repoOf(r.pr) !== repo || Number(r.pr.url.split("/").at(-1)) !== Number(r.pr.number)) throw new Error("PR and repository mismatch");
-    const failed = await forgeOf(repo).inline(repo, r.pr.number, comments, rawHeadSha);
+    const failed = await forgeOf(repo).inline(repo, r.pr.number, comments, rawHeadSha, wrapper(comments.length));
     const sections = failed.map((c) => c.body).join("\n\n");
     if (failed.length) await postFallback(r, repo, own, `${FALLBACK_MARK}\n${sections}`, sections);
     return outcome(failed);
@@ -693,7 +713,7 @@ export async function postInlineSuggestionsOnPr(r: InlineTarget, repo = repoOf(r
 
   const reviewBody = (batch: InlineComment[], includeCommitId: boolean) => ({
     event: "COMMENT",
-    body: `🦦 **CodeOtter Inline Suggestion${batch.length === 1 ? "" : "s"}** (${batch.length} committable fix${batch.length === 1 ? "" : "es"})`,
+    body: wrapper(batch.length),
     ...(includeCommitId && rawHeadSha ? { commit_id: rawHeadSha } : {}),
     comments: batch.map((c) => ({
       path: c.path, line: c.line, side: c.side,
@@ -735,11 +755,11 @@ export async function postInlineSuggestionsOnPr(r: InlineTarget, repo = repoOf(r
     const sections = failed.map((c) => ({ ...c, finding: shownFinding(c.finding) })).flatMap((c) => [
       "",
       inlineAnchor(c.finding).marker,
-      `#### \`${c.path}:L${c.line}\` — **${c.finding.title || "Suggested fix"}** (\`${c.finding.severity.toUpperCase()}\`)`,
+      `#### \`${c.path}:L${c.line}\` — **${c.finding.title || "Suggested fix"}** (\`${t(c.finding.severity.toUpperCase())}\`)`,
       ...(c.finding.detail ? [beforeHunk(c.finding.detail).trim()] : []),
       ...(c.finding.suggestion ? [fence(c.finding.suggestion, "suggestion")] : []),
     ]).join("\n").replace(/^\n/, "");
-    await postFallback(r, repo, own, [FALLBACK_MARK, `### 🦦 CodeOtter — Inline Suggestion${failed.length === 1 ? "" : "s"}`, "", sections].join("\n"), sections);
+    await postFallback(r, repo, own, [FALLBACK_MARK, `### 🦦 CodeOtter — ${t(failed.length === 1 ? "Inline Suggestion" : "Inline Suggestions")}`, "", sections].join("\n"), sections);
   }
   return outcome(failed);
 }
@@ -770,7 +790,7 @@ export async function syncPrComments(r: CommentTarget, repo = repoOf(r.pr), { po
   const out: CommentTarget = minSeverity !== "nit" && Array.isArray(r.review?.findings) ? { ...r, review: { ...r.review, findings: postable(r.review.findings, minSeverity) } } : r;
   const posted: string[] = [];
   const agentPrompts = rc ? rc.agentPrompts : false;
-  if (triage) posted.push(await upsert("<!-- codeotter:triage -->", formatTriageComment(triage), "triage"));
+  if (triage) posted.push(await upsert("<!-- codeotter:triage -->", formatTriageComment(triage, sayer(r.review)), "triage"));
   for (const [marker, body, label] of extra) posted.push(await upsert(marker, body, label));
   const attempt = async (label: string, fn: () => Promise<string>): Promise<void> => {
     try {
@@ -787,7 +807,7 @@ export async function syncPrComments(r: CommentTarget, repo = repoOf(r.pr), { po
     return n > 0 ? `inline suggestions (${n})` : "";
   });
   if (resolveFixed.length) await attempt("Resolving fixed comments: ", async () => {
-    const n = await resolveFixedComments(r.pr, repo, resolveFixed, String(r.headSha || r.pr.headRefOid || r.pr.headSha || ""));
+    const n = await resolveFixedComments(r.pr, repo, resolveFixed, String(r.headSha || r.pr.headRefOid || r.pr.headSha || ""), sayer(r.review));
     return n > 0 ? `resolved fixed comments (${n})` : "";
   });
   if (posted.length) r.commentsPosted = posted;

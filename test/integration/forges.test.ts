@@ -256,7 +256,7 @@ const spawn=cp.spawn; cp.spawn=(bin,args,opts)=>{if(bin!=='gh')return spawn(bin,
   const suggestion = await api<{ mode: string }>(`/api/review-suggestions?org=${scope}`, { prUrl, findingIdx: 0 });
   assert.equal(suggestion.mode, "inline_review");
   const reviews = await fj<Comment[]>(`repos/reviewer/sample/pulls/${pr.number}/reviews`);
-  assert(reviews.some((r) => r.body === "CodeOtter inline suggestions"));
+  assert(reviews.some((r) => r.body.includes("CodeOtter Inline Suggestion")));
   await api(`/api/score?pr=${encodeURIComponent(prUrl)}&org=${scope}&force=1`);
   const comments = await fj<Comment[]>(`repos/reviewer/sample/issues/${pr.number}/comments?limit=50`);
   assert.equal(comments.filter((c) => c.body.includes("<!-- codeotter:scores -->")).length, 1);

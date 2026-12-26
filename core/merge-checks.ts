@@ -4,7 +4,8 @@ import { store } from "./store.net.ts";
 import { appApi, appInstallationToken, forgeOf, ghAsApp, githubGet, isForgeRepo, parsePrUrl, prUrlFor } from "./git.ts";
 import { reviewConfig } from "./context.ts";
 import { audit, currentActor, orgOfRepo } from "./audit.ts";
-import { shownFinding } from "./language.ts";
+import { sayer, shownFinding } from "./language.ts";
+import type { Say } from "./language.ts";
 import type { Finding, Gate, ReviewScoreKey } from "./engines.ts";
 import type { ForgeComment } from "./forges.forge.ts";
 import type { ReviewRecord } from "./review.ts";
@@ -26,18 +27,17 @@ export const detailsUrl = (prUrl: string) => `${APP_URL}/review?pr=${encodeURICo
 const isOverridden = (g: Pick<Gate, "id">, overrides: CheckOverride[] = []) => overrides.some((o) => o.check === g.id);
 const failing = (g: Gate, overrides?: CheckOverride[]) => !g.pass && !isOverridden(g, overrides);
 
-export function checksStatus(gates: Gate[], overrides: CheckOverride[] = []): { state: "success" | "failure"; description: string } | null {
+export function checksStatus(gates: Gate[], overrides: CheckOverride[] = [], t: Say = sayer()): { state: "success" | "failure"; description: string } | null {
   const custom = gates.filter((g) => g.mode);
   if (!custom.length) return null;
   const names = (list: Gate[]) => list.map((g) => g.label).join(", ");
   const over = custom.filter((g) => !g.pass && isOverridden(g, overrides));
   const blocked = custom.filter((g) => failing(g, overrides) && g.mode === "block");
   const warned = custom.filter((g) => failing(g, overrides) && g.mode === "warn");
-  const note = over.length ? `; overridden: ${names(over)}` : "";
-  if (blocked.length) return { state: "failure", description: `Failed: ${names(blocked)}${warned.length ? `; warning: ${names(warned)}` : ""}${note}` };
-  if (warned.length) return { state: "success", description: `${custom.length - warned.length - over.length}/${custom.length} passed; warning: ${names(warned)}${note}` };
-  if (over.length) return { state: "success", description: `${custom.length - over.length}/${custom.length} passed${note}` };
-  return { state: "success", description: `All ${custom.length} check${custom.length === 1 ? "" : "s"} passed` };
+  const note = over.length ? `; ${t("overridden")}: ${names(over)}` : "";
+  const warning = warned.length ? `; ${t("warning")}: ${names(warned)}` : "";
+  if (blocked.length) return { state: "failure", description: `${t("Failed")}: ${names(blocked)}${warning}${note}` };
+  return { state: "success", description: `${custom.length - warned.length - over.length}/${custom.length} ${t("passed")}${warning}${note}` };
 }
 
 export async function postCommitStatus(repo: string, sha: string, context: string, state: StatusState, description: string, url: string): Promise<unknown> {
@@ -77,31 +77,32 @@ export function annotationBatches<T>(list: T[]): T[][] {
   return out;
 }
 export const SCORE_ROWS: [ReviewScoreKey, string][] = [["quality", "Quality"], ["correctness_risk", "Correctness risk"], ["test_coverage", "Test coverage"], ["readability", "Readability"], ["pr_hygiene", "PR hygiene"]];
-export const gateRow = (g: Gate, status: string) => `| ${cell(g.label)}${g.mode === "block" ? " (blocking)" : ""} | ${status} |`;
+export const gateRow = (g: Gate, status: string, t: Say = (s) => s) => `| ${cell(g.label)}${g.mode === "block" ? ` (${t("blocking")})` : ""} | ${status} |`;
 const VERDICT_TEXT: Record<string, string> = { approve: "Approved", comment: "Commented", request_changes: "Changes requested" };
 function checkSummary(r: Publishable, annotated: number): CheckOutput {
   const conclusion = checkConclusion(r);
   const gates = r.gates || [];
   const blocked = gates.filter((g) => g.mode === "block" && failing(g, r.overrides));
   const overrides = (r.overrides || []).filter((o) => gates.some((g) => g.id === o.check && !g.pass));
-  const verdict = VERDICT_TEXT[r.review?.verdict || ""] || "Reviewed";
-  const title = clip(conclusion === "failure" ? `Failed: ${blocked.map((g) => g.label).join(", ")}` : `${verdict}${overrides.length ? ` · ${overrides.length} overridden` : ""}`, 200);
+  const t = sayer(r.review);
+  const verdict = t(VERDICT_TEXT[r.review?.verdict || ""] || "Reviewed");
+  const title = clip(conclusion === "failure" ? `${t("Failed")}: ${blocked.map((g) => g.label).join(", ")}` : `${verdict}${overrides.length ? ` · ${overrides.length} ${t("overridden")}` : ""}`, 200);
   const findings = (r.review?.findings || []).filter((f) => !f.dismissed).length;
   const statusOfGate = (g: Gate) => {
     const o = (r.overrides || []).find((x) => x.check === g.id);
-    return g.pass ? "Passed" : o ? `Overridden by ${cell(o.by)}` : g.mode === "block" ? "Failed" : "Warning";
+    return t(g.pass ? "Passed" : o ? "Overridden by" : g.mode === "block" ? "Failed" : "Warning") + (!g.pass && o ? ` ${cell(o.by)}` : "");
   };
   const summary = [
     `**${verdict}** · ${cell(r.model) || "CodeOtter"}`,
     "",
-    "| Score | Value |",
+    `| ${t("Score")} | ${t("Value")} |`,
     "| :--- | ---: |",
-    ...SCORE_ROWS.map(([k, label]) => `| ${label} | ${Math.round(Number(r.review?.scores?.[k]) || 0)}/100 |`),
-    `| Blast radius | ${Math.round(Number(r.blast?.score) || 0)}/100 |`,
-    ...(gates.length ? ["", "| Gate | Status |", "| :--- | :--- |", ...gates.map((g) => gateRow(g, statusOfGate(g)))] : []),
-    ...(overrides.length ? ["", "**Overrides**", ...overrides.map((o) => `- ${cell(o.label)}: ${cell(o.by)}, ${cell(o.reason)}`)] : []),
+    ...SCORE_ROWS.map(([k, label]) => `| ${t(label)} | ${Math.round(Number(r.review?.scores?.[k]) || 0)}/100 |`),
+    `| ${t("Blast radius")} | ${Math.round(Number(r.blast?.score) || 0)}/100 |`,
+    ...(gates.length ? ["", `| ${t("Gate")} | ${t("Status")} |`, "| :--- | :--- |", ...gates.map((g) => gateRow(g, statusOfGate(g), t))] : []),
+    ...(overrides.length ? ["", `**${t("Overrides")}**`, ...overrides.map((o) => `- ${cell(o.label)}: ${cell(o.by)}, ${cell(o.reason)}`)] : []),
     "",
-    `${findings} finding${findings === 1 ? "" : "s"}${annotated ? `, ${annotated} annotated` : ""} · [Full review](${detailsUrl(r.pr.url)})`,
+    `${findings} ${t(findings === 1 ? "finding" : "findings")}${annotated ? `, ${annotated} ${t("annotated")}` : ""} · [${t("Full review")}](${detailsUrl(r.pr.url)})`,
   ].join("\n");
   return { title, summary: clip(summary, 60000) };
 }
@@ -114,10 +115,10 @@ export function completedRunBodies(r: Publishable, now = new Date().toISOString(
     output: { ...output, ...(batch.length ? { annotations: batch } : {}) },
   }));
 }
-const inProgressRunBody = (prUrl: string): CheckRunBody =>
-  ({ status: "in_progress", started_at: new Date().toISOString(), details_url: detailsUrl(prUrl), output: { title: "Review running", summary: `CodeOtter is reviewing this commit. [Open](${detailsUrl(prUrl)})` } });
-const failedRunBody = (prUrl: string, error: string): CheckRunBody =>
-  ({ status: "completed", conclusion: "failure", completed_at: new Date().toISOString(), details_url: detailsUrl(prUrl), output: { title: "Review failed", summary: clip(`The review did not finish:\n\n${String(error || "unknown error").replace(/<!--[\s\S]*?(-->|$)/g, "")}`, 60000) } });
+const inProgressRunBody = (prUrl: string, t: Say = sayer()): CheckRunBody =>
+  ({ status: "in_progress", started_at: new Date().toISOString(), details_url: detailsUrl(prUrl), output: { title: t("Review running"), summary: `${t("CodeOtter is reviewing this commit.")} [${t("Open")}](${detailsUrl(prUrl)})` } });
+const failedRunBody = (prUrl: string, error: string, t: Say): CheckRunBody =>
+  ({ status: "completed", conclusion: "failure", completed_at: new Date().toISOString(), details_url: detailsUrl(prUrl), output: { title: t("Review failed"), summary: clip(`${t("The review did not finish")}:\n\n${String(error || "unknown error").replace(/<!--[\s\S]*?(-->|$)/g, "")}`, 60000) } });
 
 export async function checkRunsAvailable(repo: string): Promise<boolean> {
   if (isForgeRepo(repo)) return false;
@@ -197,29 +198,29 @@ export async function closeInterruptedChecks(list: InFlightCheck[]): Promise<num
   }
   return closed;
 }
-export async function checksStarted(repo: string, sha: string, prUrl: string, checks: number): Promise<void> {
+export async function checksStarted(repo: string, sha: string, prUrl: string, checks: number, t: Say = sayer()): Promise<void> {
   if (SHA_RE.test(sha) && (checks > 0 || !isForgeRepo(repo))) {
     inFlight.set(flightKey(repo, sha), { repo, sha, prUrl, checks: checks > 0, at: new Date().toISOString() });
     await saveInFlight();
   }
-  await viaRunOrStatus(repo, () => publishCheckRun(repo, sha, [inProgressRunBody(prUrl)], true),
-    async () => { if (checks) await postCommitStatus(repo, sha, CHECKS_CONTEXT, "pending", `Running ${checks} check(s)`, prUrl); });
+  await viaRunOrStatus(repo, () => publishCheckRun(repo, sha, [inProgressRunBody(prUrl, t)], true),
+    async () => { if (checks) await postCommitStatus(repo, sha, CHECKS_CONTEXT, "pending", `${t("Running checks")}: ${checks}`, prUrl); });
 }
 export async function checksFinished(repo: string, r: Publishable, checksRan: boolean): Promise<void> {
   const sha = headOf(r);
   try {
     await viaRunOrStatus(repo, () => publishCheckRun(repo, sha, completedRunBodies(r)), async () => {
-      const st = checksRan ? checksStatus(r.gates || [], r.overrides) : null;
+      const st = checksRan ? checksStatus(r.gates || [], r.overrides, sayer(r.review)) : null;
       if (st) await postCommitStatus(repo, sha, CHECKS_CONTEXT, st.state, st.description, r.pr.url);
     });
   } finally {
     await landed(repo, sha);
   }
 }
-export async function checksFailed(repo: string, sha: string, prUrl: string, error: string, checks: boolean, only?: InFlightCheck): Promise<void> {
+export async function checksFailed(repo: string, sha: string, prUrl: string, error: string, checks: boolean, only?: InFlightCheck, t: Say = sayer()): Promise<void> {
   try {
-    await viaRunOrStatus(repo, () => publishCheckRun(repo, sha, [failedRunBody(prUrl, error)]),
-      async () => { if (checks) await postCommitStatus(repo, sha, CHECKS_CONTEXT, "error", `Checks not run: ${error}`, prUrl); });
+    await viaRunOrStatus(repo, () => publishCheckRun(repo, sha, [failedRunBody(prUrl, error, t)]),
+      async () => { if (checks) await postCommitStatus(repo, sha, CHECKS_CONTEXT, "error", `${t("Checks not run")}: ${error}`, prUrl); });
   } finally {
     await landed(repo, sha, only);
   }

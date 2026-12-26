@@ -11,14 +11,15 @@ const home = mkdtempSync(join(tmpdir(), "codeotter-language-"));
 Object.assign(process.env, { CODEOTTER_HOME: home, CODEOTTER_UPDATE_CHECK: "0" });
 for (const name of ["PB_URL", "PR_SCORER_DATA", "SARVAM_API_KEY"]) delete process.env[name];
 
-const { cut, isLanguage, languageConfig, proseLines, translateReview, translateTexts } = await import("../core/language.ts");
+const { cut, isLanguage, languageConfig, POSTED, proseLines, sayer, translateReview, translateTexts } = await import("../core/language.ts");
 const { SARVAM_LANGUAGE } = await import("../core/provider-defs.ts");
 const { resetOutbound, setLimit } = await import("../core/outbound.net.ts");
 const { store } = await import("../core/store.net.ts");
 const { app } = await import("../core/app.http.ts");
-const { formatReviewComment } = await import("../core/comments.ts");
-const { checkAnnotations } = await import("../core/merge-checks.ts");
-const { deriveSuggestionFromDetail } = await import("../core/engines.ts");
+const { formatReviewComment, formatScoresComment } = await import("../core/comments.ts");
+const { checkAnnotations, completedRunBodies, SCORE_ROWS } = await import("../core/merge-checks.ts");
+const { deriveSuggestionFromDetail, S1_SCORES } = await import("../core/engines.ts");
+const { effort, VERDICT } = await import("../core/views.ts");
 const { inlineAnchor } = await import("../core/review.ts");
 setLimit("sarvam", { minGapMs: 0, failures: 10 });
 await store.init();
@@ -122,7 +123,9 @@ test("a translated review keeps its English text; posts show the translation", a
   assert.equal(calls.length, 0);
   const done = await translateReview(review, "hi-IN");
   assert.deepEqual([done.summary, done.findings[0].title, done.walkthrough[0].change], [review.summary, finding.title, review.walkthrough[0].change]);
-  assert.deepEqual(done.translation, { language: "hi-IN", summary: "[hi] The discount in `total()` is wrong." });
+  assert.deepEqual([done.translation?.language, done.translation?.summary], ["hi-IN", "[hi] The discount in `total()` is wrong."]);
+  assert.deepEqual(Object.keys(done.translation?.labels || {}), [...POSTED]);
+  assert.equal(done.translation?.labels?.["Actionable Findings"], "[hi] Actionable Findings");
   assert.deepEqual(done.findings[0].translation, { title: "[hi] Discount divides by 10", detail: "[hi] Divide by `100`.\n\n@@ -1 +1 @@\n-a\n+b" });
   assert.ok(!calls.some((c) => String(c.body.input).includes("@@")));
   ctx.diagnostic("stored side by side, the hunk is not sent");
@@ -201,4 +204,35 @@ test("review language setting", async (ctx) => {
   assert.equal((await reviewConfig("acme/shop")).language, "hi-IN");
   assert.equal((await reviewConfig("acme/docs")).language, "en-IN");
   ctx.diagnostic("per repository, English by default, refused without a key");
+});
+
+test("every fixed text a review posts is translated; English reviews post the English", async (ctx) => {
+  const values = [...Object.values(VERDICT).map(([v]) => v), ...Object.values(S1_SCORES).flat(), ...SCORE_ROWS.map(([, l]) => l), ...[0, 20, 40, 60, 80].map((score) => effort({ score, lines: 1 }).label), "HIGH", "MEDIUM", "LOW", "NIT"];
+  assert.deepEqual(values.filter((v) => !(POSTED as readonly string[]).includes(v)), []);
+  ctx.diagnostic("verdicts, assessments, score names, effort and severities are in the list");
+
+  const asked = new Set<string>();
+  const labels = new Proxy<Record<string, string>>({}, { getOwnPropertyDescriptor: (_, k) => { asked.add(String(k)); return { value: `«${String(k)}»`, configurable: true, enumerable: true, writable: true }; }, get: (_, k) => `«${String(k)}»` });
+  const gates = [{ id: "docs", label: "Docs", yes: 0.2, pass: false, mode: "block" as const }, { id: "q", label: "Quality gate", yes: 0.9, pass: true }];
+  const full: ReviewRecord = {
+    ...record({ ...review, translation: { language: "hi-IN", summary: "[hi] s", labels } }),
+    gates, headSha: "a1b2c3d4e5f6", linkedIssues: [{ number: 3, title: "Fix totals", url: "https://github.com/acme/shop/issues/3", body: "Totals are wrong" }],
+    incremental: { prevSha: "aaaaaaa1", headSha: "bbbbbbb2", newCommits: [{ sha: "c", message: "m" }], resolvedFindings: [{ ...finding, title: "Old one" }] },
+    rulesFromHead: { ref: "abcdef1234", files: ["AGENTS.md"], ignored: ["checks"] },
+    outsideDiffImpact: { symbols: ["total"], callers: [{ symbol: "total", file: "src/cart.ts", line: 4, snippet: "total(x)" }], outsideCallers: 1, uniqueFiles: 1, formatted: "", related: [{ repo: "acme/api", status: "ok", callers: 2, files: 1 }] },
+  } as ReviewRecord;
+  const posted = [formatReviewComment(full), formatScoresComment(full), ...completedRunBodies(full).map((b) => `${b.output.title}\n${b.output.summary}`)].join("\n");
+  assert.deepEqual([...asked].filter((k) => !(POSTED as readonly string[]).includes(k)), []);
+  for (const text of ["PR Review Summary", "Review Scores", "Actionable Findings", "Verdict", "Changes requested", "Pre-merge checks", "blocking", "Failed", "Resolved since", "Outside-Diff Call Graph Impact", "Related Repositories", "View full review details on CodeOtter", "Full review", "Acceptable", "Simple", "HIGH", "new commit", "Linked issue(s)"]) {
+    assert.ok(posted.includes(`«${text}»`), `${text} is posted translated`);
+  }
+  assert.ok(posted.includes("`src/cart.ts:4`") && posted.includes("`AGENTS.md`") && posted.includes("return 1;") && posted.includes("Docs"));
+  ctx.diagnostic("every label asked for is a listed one; code, paths and suggestions stay as written");
+
+  const english = record(review);
+  assert.equal(sayer(english.review)("Summary"), "Summary");
+  assert.equal(sayer({ translation: { language: "hi-IN", summary: "", labels: { Summary: "  " } } })("Summary"), "Summary");
+  const plain = formatReviewComment(english);
+  assert.ok(plain.includes("### 🦦 CodeOtter — PR Review Summary") && plain.includes("**Verdict:** Changes requested") && plain.includes("#### Actionable Findings (1)") && !plain.includes("«"));
+  ctx.diagnostic("no labels, or an empty one, posts the English");
 });

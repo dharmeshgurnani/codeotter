@@ -133,7 +133,7 @@ function shapeRequest(payload: unknown, c: LlmConfig, seen: Signatures): unknown
   if (c.api === "anthropic") return { ...payload, ...(/^claude-(opus|sonnet|fable)-5/.test(c.model) ? { output_config: { effort: "high" } } : {}) };
   const { max_completion_tokens: _a, max_tokens: _b, store: _c, ...rest } = payload;
   if (Array.isArray(rest.messages)) rest.messages = withSignatures(rest.messages, seen).map((m: unknown) => (isRecord(m) && Array.isArray(m.content) && m.content.every((p: unknown) => isRecord(p) && p.type === "text") ? { ...m, content: m.content.map((p: { text?: unknown }) => String(p.text ?? "")).join("\n") } : m));
-  const max = CLAUDE_4_PLUS.test(c.model) || PROVIDERS[c.provider]?.maxTokens ? OUTPUT_TOKENS : c.local ? LOCAL_OUTPUT_TOKENS : 0;
+  const max = PROVIDERS[c.provider]?.maxTokens || (CLAUDE_4_PLUS.test(c.model) ? OUTPUT_TOKENS : c.local ? LOCAL_OUTPUT_TOKENS : 0);
   return { ...rest, ...(max ? { max_tokens: max } : {}), ...(c.local ? { dry_multiplier: 0.8 } : {}) };
 }
 

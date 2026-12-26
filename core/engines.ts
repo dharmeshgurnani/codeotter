@@ -486,6 +486,31 @@ ${compressDiff(diff, Math.max(0, Math.min(r.diffChars, c.contextChars ? c.contex
     .filter((f) => f.confidence * 10 >= r.reflectMin)
     .sort((a, b) => b.confidence - a.confidence);
 }
+export async function restateReview(pr: Pick<PullRequest, "number" | "title">, c: LlmConfig, review: { summary: string; verdict?: Verdict }, kept: Finding[], dropped: Finding[]): Promise<{ summary: string; verdict: Verdict }> {
+  const list = (fs: Finding[]) => (fs.length ? fs.map((f) => `- [${f.severity}] ${f.file}${f.line ? `:${f.line}` : ""}: ${f.title}`).join("\n") : "(none)");
+  const text = await askModel(`You reviewed pull request #${pr.number} (${pr.title}) and wrote the summary and verdict below. A second check rejected some of your findings as wrong or unproven. Rewrite the summary so it no longer reports the rejected findings as problems, and keep everything else it says. Then give the verdict that the remaining findings support. Reply with ONLY a JSON object: {"summary":"…","verdict":"approve|comment|request_changes"}
+
+Summary:
+${review.summary}
+
+Verdict: ${review.verdict || "comment"}
+
+Rejected findings:
+${list(dropped)}
+
+Remaining findings:
+${list(kept)}`, { ...c, temperature: 0 });
+  let out: Record<string, unknown>;
+  try {
+    out = parseJsonReply(text);
+  } catch {
+    throw new Error(`${c.provider}/${c.model} did not return valid JSON when restating its review`);
+  }
+  const summary = typeof out.summary === "string" ? out.summary.trim() : "";
+  const verdict = out.verdict;
+  if (!/[\p{L}\p{N}]/u.test(summary) || (verdict !== "approve" && verdict !== "comment" && verdict !== "request_changes")) throw new Error(`${c.provider}/${c.model} did not return a summary and verdict when restating its review`);
+  return { summary, verdict };
+}
 // </reflect>
 
 export interface AgentAccess { files?: RepoFiles | null; note?: string; log?: AgentLog | null; secrets?: string[] }
@@ -534,7 +559,9 @@ export async function judge(pr: PullRequest, diff: string, c: LlmConfig, r: Revi
   });
   if (perHunk || !(r.reflectMin > 0) || !review.findings.length) return review;
   const findings = await reflectFindings(pr, diff, c, r, review.findings);
+  const dropped = review.findings.filter((f) => !findings.some((k) => k.file === f.file && k.line === f.line && k.title === f.title));
+  const { summary, verdict } = dropped.length ? await restateReview(pr, c, review, findings, dropped) : review;
   const reflected = ` Self-check kept ${findings.length} of ${review.findings.length} finding(s).`;
-  return { ...review, findings, summary: review.summary.slice(0, 2500 - reflected.length) + reflected };
+  return { ...review, findings, ...(verdict ? { verdict } : {}), summary: summary.slice(0, 2500 - reflected.length) + reflected };
 }
 const isVerdict = (v: unknown): v is Verdict => v === "approve" || v === "comment" || v === "request_changes";

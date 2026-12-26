@@ -118,7 +118,7 @@ export interface Forge {
   comments(repo: string, n: number): Promise<ForgeComment[]>;
   comment(repo: string, n: number, body: string): Promise<unknown>;
   editComment(repo: string, n: number, cid: number | string, body: string): Promise<unknown>;
-  inline<C extends InlineComment>(repo: string, n: number, comments: C[], sha?: string): Promise<C[]>;
+  inline<C extends InlineComment>(repo: string, n: number, comments: C[], sha?: string, title?: string): Promise<C[]>;
   resolveInline(repo: string, n: number, ours: (body: string) => boolean, note: string): Promise<number>;
   multiLineSuggestions?: boolean;
   setBody(repo: string, n: number, body: string): Promise<unknown>;
@@ -362,7 +362,8 @@ const pullRequest = (o: PullRequestInput): PullRequest => ({
 });
 const names = (xs: unknown[]): string[] => [...new Set(xs.map((x) => (typeof x === "string" ? x.trim() : "")).filter(Boolean))];
 export const MERGED_MAX = 50;
-export const ownReview = (body: unknown) => /CodeOtter inline suggestion/i.test(String(body || "").replace(/\*/g, ""));
+export const INLINE_MARK = "<!-- codeotter:inline -->";
+export const ownReview = (body: unknown) => String(body || "").includes(INLINE_MARK) || /CodeOtter inline suggestion/i.test(String(body || "").replace(/\*/g, ""));
 const commit = (oid: string, message: string | undefined, login: string | undefined, date: string | undefined): PrCommit => ({ oid, messageHeadline: firstLine(message), messageBody: restLines(message), authors: [{ login: login || "" }], committedDate: date || "" });
 const comment = (o: CommentInput): ForgeComment => ({ id: o.id, body: o.body || "", created_at: o.created_at || "", prNumber: o.prNumber || 0, user: { id: o.userId ?? "", login: o.login || "" } });
 const STATE: Record<string, Record<string, string>> = {
@@ -467,10 +468,10 @@ function gitea(id: string, f: AuthedConfig): Forge {
     comments: async (repo, n) => (await api<GiteaComment[] | null>(`${r(repo)}/issues/${n}/comments`) || []).map(toComment),
     comment: (repo, n, body) => api(`${r(repo)}/issues/${n}/comments`, { method: "POST", body: { body } }),
     editComment: (repo, _n, cid, body) => api(`${r(repo)}/issues/comments/${Number(cid)}`, { method: "PATCH", body: { body } }),
-    async inline(repo, n, list0, sha) {
+    async inline(repo, n, list0, sha, title = "CodeOtter inline suggestions") {
       try {
         await api(`${r(repo)}/pulls/${n}/reviews`, { method: "POST", body: {
-          event: "COMMENT", body: "CodeOtter inline suggestions", ...(sha ? { commit_id: sha } : {}),
+          event: "COMMENT", body: title, ...(sha ? { commit_id: sha } : {}),
           comments: list0.map((c) => ({ path: c.path, new_position: c.line, old_position: 0, body: c.body })),
         } });
         return [];

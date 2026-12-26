@@ -33,7 +33,7 @@ const server = createServer(async (req, res) => {
   const prompt = JSON.parse(body).messages[0].content;
   requests.push(prompt);
   if (responseMode === 'slow') return;
-  const content = responseMode === 'invalid' ? '{}' : prompt.includes('checking another reviewer') ? '{"scores":[{"index":0,"score":0}]}' : prompt.includes('senior staff code reviewer') ? JSON.stringify(fixture) : '# Draft\nFixture answer';
+  const content = responseMode === 'invalid' ? '{}' : prompt.includes('checking another reviewer') ? '{"scores":[{"index":0,"score":0}]}' : prompt.includes('A second check rejected') ? '{"summary":"A fixture review.","verdict":"approve"}' : prompt.includes('senior staff code reviewer') ? JSON.stringify(fixture) : '# Draft\nFixture answer';
   res.setHeader('content-type', 'application/json');
   res.end(JSON.stringify({ choices: [{ message: { content } }] }));
 });

@@ -200,8 +200,43 @@ export async function translateTexts(texts: string[], language: ReviewLanguage, 
   return docs.map((lines) => lines.map((l) => l.lead + unmask(l.parts.map((p) => p.out).join(" "))).join("\n"));
 }
 
-export interface ReviewTranslation { language: ReviewLanguage; summary: string }
+/** Every fixed text a posted review carries: comment headings, table columns, verdicts, statuses, score assessments and counts. */
+export const POSTED = [
+  "PR Review Summary", "Review Scores", "Summary", "Verdict", "Approved", "Commented", "Changes requested", "Reviewed",
+  "Review effort", "Trivial", "Simple", "Moderate", "Complex", "Critical", "min", "Actionable findings", "Actionable Findings", "Commit", "Reviewed commit",
+  "Re-review after rebase", "full diff", "Incremental delta", "new commit", "new commits", "prior finding resolved", "prior findings resolved", "Resolved since",
+  "Rules from head", "ignored from head, base applies", "Linked Issues & Requirements", "Linked issue(s)",
+  "Pre-merge checks", "Check", "Gate", "Status", "blocking", "Passed", "Failed", "Warning", "yes", "Overridden by", "overridden", "Overrides",
+  "Metric", "Score", "Value", "Assessment", "Quality", "Correctness risk", "Test coverage", "Readability", "PR hygiene", "Blast radius",
+  "Broken or wrong", "Works but sloppy", "Acceptable", "Clean and idiomatic", "Exemplary",
+  "No realistic way to break anything", "Low risk", "Moderate risk of regressions", "High risk of regressions", "Very likely to break production",
+  "No tests for the change", "Minimal tests", "Partial coverage", "Good coverage", "Thorough coverage",
+  "Hard to follow", "Below average", "Readable", "Clear", "Very clear",
+  "Unclear title and description, mixed concerns", "Weak description or scope", "Adequate", "Well described and focused", "Exemplary title, description and scope",
+  "Isolated change with no downstream effect", "Small local impact", "Moderate impact on nearby modules", "Wide impact across several areas", "System-wide or critical-path impact (auth, payments, migrations, deploy)",
+  "HIGH", "MEDIUM", "LOW", "NIT",
+  "Outside-Diff Call Graph Impact", "callers", "un-modified files", "The following un-modified files in the repository depend on symbols altered in this diff (verified for contract and exception safety)", "calls",
+  "Related Repositories", "usages of changed symbols", "related repositories", "details on CodeOtter", "Architecture & Blast Radius Graph",
+  "View full review details on CodeOtter", "Full review", "finding", "findings", "annotated",
+  "Inline Suggestion", "Inline Suggestions", "committable fix", "committable fixes", "Replaces lines", "Resolved in",
+  "Triage", "Needs attention", "OK to continue", "Stops at risk", "Risk", "System One triage running", "Triage failed",
+  "Review running", "CodeOtter is reviewing this commit.", "Open", "Review failed", "The review did not finish",
+  "passed", "warning", "Running checks", "Checks not run",
+  "files", "more modified files", "Cohorts", "Hotspot", "Blast radius impact", "Test files", "Verifying cohort changes", "No test coverage in diff",
+  "Outside", "uses", "used by", "usages in repositories not assigned to you",
+] as const;
+export type Say = (text: string) => string;
+export interface ReviewTranslation { language: ReviewLanguage; summary: string; labels?: Record<string, string> }
 export const shownFinding = <F extends Finding>(f: F): F => (f.translation ? { ...f, ...f.translation } : f);
+/** The posted form of a fixed text: its translation when the review has one, else the English. */
+export function sayer(review?: { translation?: ReviewTranslation } | null): Say {
+  const labels = review?.translation?.labels;
+  return (text) => {
+    const out = labels && Object.hasOwn(labels, text) ? labels[text] : "";
+    return typeof out === "string" && out.trim() ? out : text;
+  };
+}
+const oneLine = (s: string): string => s.replace(/[|<>`\s]+/g, " ").trim();
 
 /** Adds the translation next to the English text of a review. Text that `prev` already translated is reused, so a posted comment keeps its heading. */
 export async function translateReview<R extends ReviewBody>(review: R, language: ReviewLanguage, prev: ReviewRecord | null = null): Promise<R> {
@@ -213,16 +248,17 @@ export async function translateReview<R extends ReviewBody>(review: R, language:
     known.set(last.summary, last.translation.summary);
     for (const w of last.walkthrough || []) if (w.translation) known.set(w.change, w.translation);
     for (const f of [...(prev?.incremental?.resolvedFindings || []), ...(last.findings || [])]) if (f.translation) known.set(f.title, f.translation.title).set(f.detail, f.translation.detail);
+    for (const text of POSTED) { const was = last.translation.labels?.[text]; if (typeof was === "string" && oneLine(was)) known.set(text, was); }
   }
   const prose = (detail: string): [string, string] => { const at = detail.indexOf("\n\n@@"); return at < 0 ? [detail, ""] : [detail.slice(0, at), detail.slice(at)]; };
-  const wanted = [review.summary, ...review.walkthrough.map((w) => w.change), ...review.findings.flatMap((f) => [f.title, f.detail])];
+  const wanted = [review.summary, ...review.walkthrough.map((w) => w.change), ...review.findings.flatMap((f) => [f.title, f.detail]), ...POSTED];
   const missing = [...new Set(wanted)].filter((t) => t.trim() && !known.has(t));
   const done = await translateTexts(missing.map((t) => prose(t)[0]), language, c);
   missing.forEach((t, i) => known.set(t, done[i] + prose(t)[1]));
   const of = (t: string) => known.get(t) ?? t;
   return {
     ...review,
-    translation: { language, summary: of(review.summary) },
+    translation: { language, summary: of(review.summary), labels: Object.fromEntries(POSTED.map((text) => [text, oneLine(of(text)) || text])) },
     walkthrough: review.walkthrough.map((w) => ({ ...w, translation: of(w.change) })),
     findings: review.findings.map((f) => ({ ...f, translation: { title: of(f.title), detail: of(f.detail) } })),
   };

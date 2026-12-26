@@ -140,6 +140,8 @@ try {
   assert.match(prNoGhJson.stderr, /GitHub CLI/, 'codeotter pr --json without gh names the GitHub CLI on stderr');
   const prFlagFirst = spawnSync(process.execPath, [cli, 'pr', '--model', 'qwen2.5-coder', '42'], { cwd: temp, env: { ...env, PATH: emptyPath }, encoding: 'utf8', timeout: 10000 });
   assert.match(prFlagFirst.stdout, /Fetching PR #42\.\.\./, 'pr reads its argument after a flag');
+  const prUrl = spawnSync(process.execPath, [cli, 'pr', 'https://github.com/acme/app/pull/42'], { cwd: temp, env: { ...env, PATH: emptyPath }, encoding: 'utf8', timeout: 10000 });
+  assert.match(prUrl.stdout, /Fetching PR https:\/\/github\.com\/acme\/app\/pull\/42\.\.\./, 'a pull request URL is printed without a # in front');
   ctx.diagnostic('CLI argument validation: missing/invalid flag values and unknown commands exit 2.');
 
   for (const command of ['review', 'ci']) {

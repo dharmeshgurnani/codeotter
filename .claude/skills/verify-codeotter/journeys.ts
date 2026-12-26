@@ -254,6 +254,8 @@ async function reviewLanguage({ run, step, shot, keep }: Journey) {
   const url = `${run.stub}/${PR.repo}/pulls/${PR.number}`;
   const reviewUrl = `/review?pr=${encodeURIComponent(url)}`;
   const comments = () => writes(run).filter((r) => /\/(comments|reviews)(\/\d+)?$/.test(r.path));
+  const sent = (r: { body?: string }) => JSON.parse(r.body || "{}") as Record<string, unknown>;
+  const statuses = (context: string) => writes(run).filter((r) => r.path.includes("/statuses/")).map(sent).filter((b) => b.context === context).map((b) => `${String(b.state)} ${String(b.description)}`);
   const rerun = (page: Page) => page.getByRole("button", { name: "Re-run AI review" });
   await withPage(run, async (page) => {
     await step("Choose Hindi for a repository before a Sarvam key is saved", async () => {
@@ -288,6 +290,7 @@ async function reviewLanguage({ run, step, shot, keep }: Journey) {
       return `Hindi kept after a reload (${await shot(page, "3-language")})`;
     });
     await step("Review the pull request", async () => {
+      await call(run, "POST", `/api/settings/repo?org=gitea~acme&repo=${REPO}`, { repo: { checks: [{ name: "Changelog", instructions: "Does the change come with a CHANGELOG entry?", mode: "block" }] } });
       await page.goto(reviewUrl);
       await visible(page, inHindi(SUMMARY));
       await rerun(page).and(page.locator(":enabled")).waitFor();
@@ -306,7 +309,26 @@ async function reviewLanguage({ run, step, shot, keep }: Journey) {
       assert(posted.some((b) => b.includes("codeotter:review") && b.includes(inHindi(SUMMARY))), "no translated review comment");
       const inline = posted.find((b) => b.includes("codeotter:suggestion")) || "";
       assert(inline.includes(inHindi(FINDING.title)) && inline.includes(FINDING.suggestion.trim()), "no translated inline comment");
-      return `English and Hindi stored side by side; review and inline comments posted in Hindi (${keep("stored.json", review)}, ${keep("posted.json", posted)})`;
+      const summary = posted.find((b) => b.includes("codeotter:review")) || "";
+      for (const label of ["PR Review Summary", "Actionable Findings", "Summary", "Verdict", "Changes requested", "View full review details on CodeOtter"]) assert(summary.includes(inHindi(label)), `${label} is posted in English`);
+      assert.match(inline, /CodeOtter \[\[hi-IN\] [A-Z]+\]/, "the inline header is in English");
+      const wrapper = String(sent(comments().find((r) => r.path.endsWith("/reviews"))!).body);
+      assert.match(wrapper, /^<!-- codeotter:inline -->\n🦦 \*\*CodeOtter \[hi-IN\] Inline Suggestion\*\* \(1 \[hi-IN\] committable fix\)$/, "the Gitea review wrapper is in English");
+      const graph = /```mermaid\n([\s\S]*?)\n```/.exec(comments().map(sent).map((b) => String(b.body)).find((b) => b.includes("codeotter:review")) || "")?.[1] || "";
+      for (const label of ["Blast radius", "files", "Test files", "No test coverage in diff"]) assert(graph.includes(`hi-IN ${label}`), `${label} is drawn in English`);
+      assert.deepEqual(statuses("codeotter/checks"), ["pending Running checks: 1", "success 1/1 [hi-IN] passed"]);
+      return `English and Hindi stored side by side; review and inline comments, the Gitea review wrapper, the graph labels and the final commit status posted in Hindi; the first pending status is English, no Hindi labels existed yet (${keep("stored.json", review)}, ${keep("posted.json", posted)}, ${keep("graph.mmd", graph)})`;
+    });
+    await step("Triage, then review again: what posts before the translation uses the last Hindi review's labels", async () => {
+      const before = statuses("codeotter/checks").length;
+      await call(run, "POST", `/api/triage?org=gitea~acme&pr=${encodeURIComponent(url)}`);
+      const triage = comments().map(sent).map((b) => String(b.body)).find((b) => b.includes("codeotter:triage")) || "";
+      assert(triage.includes("### 🦦 CodeOtter — [hi-IN] Triage") && triage.includes("[hi-IN] Correctness risk") && triage.includes("System One `custom/stub-s1`"), "the triage comment is in English");
+      assert.match(statuses("codeotter/triage").join("\n"), /^pending \[hi-IN\] System One triage running \(custom\)\n(success|failure) \[hi-IN\] Risk \d+\/100: \[hi-IN\] (Needs attention|OK to continue) \(\d+s\)$/);
+      await call(run, "GET", `/api/score?org=gitea~acme&pr=${encodeURIComponent(url)}&force=1`);
+      for (let i = 0; i < 120 && (await call<{ pending?: unknown }>(run, "GET", `/api/score?org=gitea~acme&pr=${encodeURIComponent(url)}`)).pending; i++) await new Promise((r) => setTimeout(r, 500));
+      assert.deepEqual(statuses("codeotter/checks").slice(before), ["pending [hi-IN] Running checks: 1", "success 1/1 [hi-IN] passed"]);
+      return `triage comment and both triage statuses in Hindi; the second review's pending status is in Hindi too (${keep("triage.md", triage)}, ${keep("statuses.json", { checks: statuses("codeotter/checks"), triage: statuses("codeotter/triage") })})`;
     });
     await step("Choose Tamil, then re-run the AI review while Sarvam refuses requests", async () => {
       await call(run, "POST", `/api/settings/repo?org=gitea~acme&repo=${REPO}`, { repo: { language: "ta-IN" } });

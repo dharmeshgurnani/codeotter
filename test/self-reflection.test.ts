@@ -39,4 +39,19 @@ const clamped = await load(async () => '{"scores":[{"index":0,"score":42},{"inde
 assert.deepStrictEqual(clamped.map((f) => f.confidence), [1, 0.7]);
 ctx.diagnostic("scores clamped to 0-10");
 
+type Restate = (pr: object, c: object, review: { summary: string; verdict?: string }, kept: Finding[], dropped: Finding[]) => Promise<{ summary: string; verdict: string }>;
+const restate = (askModel: AskModel): Restate => new Function("askModel", "parseJsonReply", `${serverBlocks("diff-parse", "dynamic-context", "diff-compression", "reflect")}; return restateReview;`)(askModel, parseJsonReply);
+const written = { summary: "Adds totals. However, a.js:2 drops tax.", verdict: "request_changes" };
+let asked = "";
+const restated = await restate(async (prompt, cfg) => {
+  asked = prompt;
+  assert.strictEqual(cfg.temperature, 0);
+  return '{"summary":"Adds totals.","verdict":"approve"}';
+})(pr, c, written, [findings[0]], [findings[1]]);
+assert.deepStrictEqual(restated, { summary: "Adds totals.", verdict: "approve" });
+assert(asked.includes(written.summary) && asked.includes("Verdict: request_changes") && asked.includes("Rejected findings:\n- [high] a.js:2: Wrong total") && asked.includes("Remaining findings:\n- [low] a.js:2: Style nit"), "prompt has the summary, the verdict and both lists");
+await assert.rejects(restate(async () => '{"summary":"Adds totals.","verdict":"merge"}')(pr, c, written, [], [findings[1]]), /did not return a summary and verdict/);
+await assert.rejects(restate(async () => "no json")(pr, c, written, [], [findings[1]]), /did not return valid JSON when restating/);
+ctx.diagnostic("a dropped finding makes the model restate its summary and verdict; a bad answer fails loudly");
+
 });

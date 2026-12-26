@@ -33,19 +33,20 @@ The profile sets the default **Max findings** and **Self-check** and the model's
 
 ## Review language
 
-**Repository settings → Review → Review language** sets the language of a repository's reviews: English (default), Hindi, Bengali, Tamil, Telugu, Kannada, Malayalam, Marathi, Gujarati, Punjabi or Odia. The language model reviews in English as before. [Sarvam](https://docs.sarvam.ai) then translates the summary, the walkthrough and each finding, and the review page, the posted comments and the check annotations show the translation. It needs a Sarvam key ([Translation](/docs/byok-config#translation)), and applies from the next review.
+**Repository settings → Review → Review language** sets the language of a repository's reviews: English (default), Hindi, Bengali, Tamil, Telugu, Kannada, Malayalam, Marathi, Gujarati, Punjabi or Odia. The language model reviews in English as before. [Sarvam](https://docs.sarvam.ai) then translates the summary, the walkthrough and each finding, and the review page, the CLI's repositories view, the posted comments and the check run show the translation. Everything CodeOtter posts on the pull request is in the chosen language, including headings, table columns, the verdict, score assessments, gate statuses, inline comment headers, the labels of the blast radius graph, the commit status line and the "Resolved in" reply. These fixed texts are translated with the review and reused on the next review in the same language. The triage comment, the "Review running" check run and the first commit status post before a review has its translation, so they use the fixed texts of the repository's last review in that language, and are English until the first one finishes. It needs a Sarvam key ([Translation](/docs/byok-config#translation)), and applies from the next review.
 
 | Translated | Stays as written |
 | --- | --- |
 | Summary, walkthrough, finding titles and explanations | Code blocks, inline code, file paths, identifiers, links and suggested changes |
+| Every fixed text of the review comment, the scores comment, the triage comment, inline comments, the blast radius graph, the check run, the commit status line and the "Resolved in" reply | Gate names, which are the admin's own, commit SHAs and model names |
 | | The "Prompt for AI agents" blocks, the [MCP server](/docs/mcp), learned rules and `/fix`, which use the English original |
-| | The agent transcript, labels, [PR tools](#pr-tools), comment replies and the CLI |
+| | The agent transcript, the app's own labels, [PR tools](#pr-tools) and comment replies |
 
 The English original is stored with the translation. When Sarvam refuses or fails, the review fails with its message and nothing is posted: CodeOtter does not fall back to English.
 
 ## Self-check
 
-After a language model review, a second pass of the same model scores each finding 0–10 against the diff (wrong or unsupported, plausible, certain defect; a wrong suggested fix lowers the score). Findings below the minimum are dropped and the rest are ordered by score, which is shown on each finding. Setting: **Repository settings → Review → Self-check** (Off, 3, 5, 7; the default follows the [profile](#review-profile-and-minimum-severity): 5 with Balanced).
+After a language model review, a second pass of the same model scores each finding 0–10 against the diff (wrong or unsupported, plausible, certain defect; a wrong suggested fix lowers the score). Findings below the minimum are dropped and the rest are ordered by score, which is shown on each finding. When a finding is dropped, the same model rewrites its summary and verdict to match the findings that remain. Setting: **Repository settings → Review → Self-check** (Off, 3, 5, 7; the default follows the [profile](#review-profile-and-minimum-severity): 5 with Balanced).
 
 ## PR tools
 
