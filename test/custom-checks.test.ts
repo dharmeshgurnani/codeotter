@@ -103,7 +103,7 @@ test("custom pre-merge checks", async (ctx) => {
 
   const g = (id: string, pass: boolean, mode?: "warn" | "block"): Gate => ({ id, label: id, yes: pass ? 1 : 0, pass, ...(mode ? { mode } : {}) });
   assert.equal(checksStatus([g("security", false)]), null);
-  assert.deepEqual(checksStatus([g("security", false), g("A", true, "block"), g("B", true, "warn")]), { state: "success", description: "All 2 checks passed" });
+  assert.deepEqual(checksStatus([g("security", false), g("A", true, "block"), g("B", true, "warn")]), { state: "success", description: "2/2 passed" });
   assert.deepEqual(checksStatus([g("A", true, "block"), g("B", false, "warn")]), { state: "success", description: "1/2 passed; warning: B" });
   assert.deepEqual(checksStatus([g("A", false, "block"), g("B", false, "warn")]), { state: "failure", description: "Failed: A; warning: B" });
   ctx.diagnostic("status: failure only for failed block checks");

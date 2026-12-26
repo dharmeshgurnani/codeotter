@@ -16,6 +16,7 @@ import type { LearnedState } from "./learned.ts";
 import type { SandboxSettings } from "./sandbox.ts";
 import type { McpToken } from "./mcp-tokens.ts";
 import type { InFlightCheck } from "./merge-checks.ts";
+import type { ReviewTranslation } from "./language.ts";
 
 export interface Invite { id: string; provider: string; pb: string; login: string; role: Role; repos?: string[]; at?: string }
 export interface GithubAppSetting { id?: number | string; slug?: string; owner?: string; pem?: string; clientId?: string; clientSecret?: string; webhookSecret?: string; forwardSecret?: string; actionSecret?: string }
@@ -61,6 +62,7 @@ interface SettingsMap {
   [webhook: `${string}Webhook`]: { secret?: string };
   [origin: `${string}Origin`]: string;
   [learned: `learned:${string}`]: LearnedState;
+  [labels: `labels:${string}`]: ReviewTranslation;
 }
 type SettingKey = keyof SettingsMap;
 type SettingValue<K extends string> = K extends SettingKey ? SettingsMap[K] : unknown;

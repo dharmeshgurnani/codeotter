@@ -176,12 +176,12 @@ test("http routes", async (ctx) => {
     assert.equal(status, 200, JSON.stringify(body));
     const graph = String(body.blastGraph);
     assert.match(graph, /^flowchart LR\n/);
-    assert.match(graph, /Blast 42\/100/);
+    assert.match(graph, /Blast radius 42\/100/);
     assert.match(graph, /F0\["latest\.ts<br\/>\+3 \/ -1 · Adds tax"\]:::file/, "a name that only contains 'test' is not a test file");
     assert.match(graph, /C0 -\.-> H0/);
     assert.match(graph, /RC0\["🔗 acme\/web<br\/>cart\.ts:7 uses total"\]:::related/);
     const comment = formatReviewComment(record);
-    assert.match(comment, /1 usage\(s\) in 1 repository/);
+    assert.match(comment, /RR0\["🔗 Related Repositories<br\/>usages of changed symbols: 1 · related repositories: 1"\]:::related/);
     assert.ok(!comment.includes("acme/web") && !comment.includes("cart.ts"), "a posted comment names no related repository");
     assert.ok(!("blastGraph" in ((await store.get(url)) ?? {})), "the graph is not stored");
   }

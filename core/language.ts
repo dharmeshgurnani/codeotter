@@ -219,6 +219,11 @@ export const POSTED = [
   "Related Repositories", "usages of changed symbols", "related repositories", "details on CodeOtter", "Architecture & Blast Radius Graph",
   "View full review details on CodeOtter", "Full review", "finding", "findings", "annotated",
   "Inline Suggestion", "Inline Suggestions", "committable fix", "committable fixes", "Replaces lines", "Resolved in",
+  "Triage", "Needs attention", "OK to continue", "Stops at risk", "Risk", "System One triage running", "Triage failed",
+  "Review running", "CodeOtter is reviewing this commit.", "Open", "Review failed", "The review did not finish",
+  "passed", "warning", "Running checks", "Checks not run",
+  "files", "more modified files", "Cohorts", "Hotspot", "Blast radius impact", "Test files", "Verifying cohort changes", "No test coverage in diff",
+  "Outside", "uses", "used by", "usages in repositories not assigned to you",
 ] as const;
 export type Say = (text: string) => string;
 export interface ReviewTranslation { language: ReviewLanguage; summary: string; labels?: Record<string, string> }

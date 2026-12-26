@@ -27,18 +27,17 @@ export const detailsUrl = (prUrl: string) => `${APP_URL}/review?pr=${encodeURICo
 const isOverridden = (g: Pick<Gate, "id">, overrides: CheckOverride[] = []) => overrides.some((o) => o.check === g.id);
 const failing = (g: Gate, overrides?: CheckOverride[]) => !g.pass && !isOverridden(g, overrides);
 
-export function checksStatus(gates: Gate[], overrides: CheckOverride[] = []): { state: "success" | "failure"; description: string } | null {
+export function checksStatus(gates: Gate[], overrides: CheckOverride[] = [], t: Say = sayer()): { state: "success" | "failure"; description: string } | null {
   const custom = gates.filter((g) => g.mode);
   if (!custom.length) return null;
   const names = (list: Gate[]) => list.map((g) => g.label).join(", ");
   const over = custom.filter((g) => !g.pass && isOverridden(g, overrides));
   const blocked = custom.filter((g) => failing(g, overrides) && g.mode === "block");
   const warned = custom.filter((g) => failing(g, overrides) && g.mode === "warn");
-  const note = over.length ? `; overridden: ${names(over)}` : "";
-  if (blocked.length) return { state: "failure", description: `Failed: ${names(blocked)}${warned.length ? `; warning: ${names(warned)}` : ""}${note}` };
-  if (warned.length) return { state: "success", description: `${custom.length - warned.length - over.length}/${custom.length} passed; warning: ${names(warned)}${note}` };
-  if (over.length) return { state: "success", description: `${custom.length - over.length}/${custom.length} passed${note}` };
-  return { state: "success", description: `All ${custom.length} check${custom.length === 1 ? "" : "s"} passed` };
+  const note = over.length ? `; ${t("overridden")}: ${names(over)}` : "";
+  const warning = warned.length ? `; ${t("warning")}: ${names(warned)}` : "";
+  if (blocked.length) return { state: "failure", description: `${t("Failed")}: ${names(blocked)}${warning}${note}` };
+  return { state: "success", description: `${custom.length - warned.length - over.length}/${custom.length} ${t("passed")}${warning}${note}` };
 }
 
 export async function postCommitStatus(repo: string, sha: string, context: string, state: StatusState, description: string, url: string): Promise<unknown> {
@@ -116,10 +115,10 @@ export function completedRunBodies(r: Publishable, now = new Date().toISOString(
     output: { ...output, ...(batch.length ? { annotations: batch } : {}) },
   }));
 }
-const inProgressRunBody = (prUrl: string): CheckRunBody =>
-  ({ status: "in_progress", started_at: new Date().toISOString(), details_url: detailsUrl(prUrl), output: { title: "Review running", summary: `CodeOtter is reviewing this commit. [Open](${detailsUrl(prUrl)})` } });
-const failedRunBody = (prUrl: string, error: string): CheckRunBody =>
-  ({ status: "completed", conclusion: "failure", completed_at: new Date().toISOString(), details_url: detailsUrl(prUrl), output: { title: "Review failed", summary: clip(`The review did not finish:\n\n${String(error || "unknown error").replace(/<!--[\s\S]*?(-->|$)/g, "")}`, 60000) } });
+const inProgressRunBody = (prUrl: string, t: Say = sayer()): CheckRunBody =>
+  ({ status: "in_progress", started_at: new Date().toISOString(), details_url: detailsUrl(prUrl), output: { title: t("Review running"), summary: `${t("CodeOtter is reviewing this commit.")} [${t("Open")}](${detailsUrl(prUrl)})` } });
+const failedRunBody = (prUrl: string, error: string, t: Say): CheckRunBody =>
+  ({ status: "completed", conclusion: "failure", completed_at: new Date().toISOString(), details_url: detailsUrl(prUrl), output: { title: t("Review failed"), summary: clip(`${t("The review did not finish")}:\n\n${String(error || "unknown error").replace(/<!--[\s\S]*?(-->|$)/g, "")}`, 60000) } });
 
 export async function checkRunsAvailable(repo: string): Promise<boolean> {
   if (isForgeRepo(repo)) return false;
@@ -199,29 +198,29 @@ export async function closeInterruptedChecks(list: InFlightCheck[]): Promise<num
   }
   return closed;
 }
-export async function checksStarted(repo: string, sha: string, prUrl: string, checks: number): Promise<void> {
+export async function checksStarted(repo: string, sha: string, prUrl: string, checks: number, t: Say = sayer()): Promise<void> {
   if (SHA_RE.test(sha) && (checks > 0 || !isForgeRepo(repo))) {
     inFlight.set(flightKey(repo, sha), { repo, sha, prUrl, checks: checks > 0, at: new Date().toISOString() });
     await saveInFlight();
   }
-  await viaRunOrStatus(repo, () => publishCheckRun(repo, sha, [inProgressRunBody(prUrl)], true),
-    async () => { if (checks) await postCommitStatus(repo, sha, CHECKS_CONTEXT, "pending", `Running ${checks} check(s)`, prUrl); });
+  await viaRunOrStatus(repo, () => publishCheckRun(repo, sha, [inProgressRunBody(prUrl, t)], true),
+    async () => { if (checks) await postCommitStatus(repo, sha, CHECKS_CONTEXT, "pending", `${t("Running checks")}: ${checks}`, prUrl); });
 }
 export async function checksFinished(repo: string, r: Publishable, checksRan: boolean): Promise<void> {
   const sha = headOf(r);
   try {
     await viaRunOrStatus(repo, () => publishCheckRun(repo, sha, completedRunBodies(r)), async () => {
-      const st = checksRan ? checksStatus(r.gates || [], r.overrides) : null;
+      const st = checksRan ? checksStatus(r.gates || [], r.overrides, sayer(r.review)) : null;
       if (st) await postCommitStatus(repo, sha, CHECKS_CONTEXT, st.state, st.description, r.pr.url);
     });
   } finally {
     await landed(repo, sha);
   }
 }
-export async function checksFailed(repo: string, sha: string, prUrl: string, error: string, checks: boolean, only?: InFlightCheck): Promise<void> {
+export async function checksFailed(repo: string, sha: string, prUrl: string, error: string, checks: boolean, only?: InFlightCheck, t: Say = sayer()): Promise<void> {
   try {
-    await viaRunOrStatus(repo, () => publishCheckRun(repo, sha, [failedRunBody(prUrl, error)]),
-      async () => { if (checks) await postCommitStatus(repo, sha, CHECKS_CONTEXT, "error", `Checks not run: ${error}`, prUrl); });
+    await viaRunOrStatus(repo, () => publishCheckRun(repo, sha, [failedRunBody(prUrl, error, t)]),
+      async () => { if (checks) await postCommitStatus(repo, sha, CHECKS_CONTEXT, "error", `${t("Checks not run")}: ${error}`, prUrl); });
   } finally {
     await landed(repo, sha, only);
   }

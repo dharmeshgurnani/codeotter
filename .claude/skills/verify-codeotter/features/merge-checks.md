@@ -6,7 +6,7 @@ A repository's pre-merge checks are yes/no questions asked on every review. Code
 
 - `checks-config` adds rows (`Name`, `Question (yes passes)`, `Mode`: Warn, Block or Off) under Repository settings `Pre-merge checks`. `.codeotter.json` can add more.
 - `checks-table` lists every gate under `Pre-merge checks` on the review page: `Passed`, `Warning` or `Failed`, a `blocking` badge, `Overridden by <login>`.
-- `checks-status` sends a commit status: `pending` `Running N check(s)`, then `success` (`All N checks passed`, or `n/N passed; warning: …`) or `failure` (`Failed: …`). A review that fails sends `error` `Checks not run: <error>`.
+- `checks-status` sends a commit status: `pending` `Running checks: N`, then `success` (`N/N passed`, or `n/N passed; warning: …`) or `failure` (`Failed: …`). With a review language, the words are translated ([review-language.md](./review-language.md)). A review that fails sends `error` `Checks not run: <error>`.
 - `checks-run` (GitHub App) shows `Review running`, then completes as success, neutral (changes requested or any failing gate) or failure (a failing Block check), with annotations in batches of 50. A review that fails shows `Review failed`.
 - `override` `/override <check name|all> <reason>` (a quoted name works too) records the override for the head commit, republishes `codeotter/checks` and replies on the PR with who overrode which check and why.
 - `override-refused` refuses the author, anyone who is not a requested reviewer, and a repository with overrides off. Logged in the audit log as `check.override.refused`.
@@ -40,7 +40,7 @@ Preconditions:
 
 - **Add a Block check.** Run `control api POST "api/settings/repo?org=gitea~acme&repo=gitea~acme/shop" '{"repo":{"checks":[{"name":"Changelog","instructions":"Does the change come with a CHANGELOG entry?","mode":"block"}]}}'`. HTTP 200. The audit log gets a `repository-settings.update` row.
 - **Review again.** Run `control api GET "api/score?org=gitea~acme&pr=<pr>&force=1"`. `gates` has `Changelog` with `mode` `block` and `pass` true.
-- **Status on the git server.** `stub-requests.jsonl` has two `POST /api/v1/repos/acme/shop/statuses/aaaa…` requests with `context` `codeotter/checks`: `pending` `Running 1 check(s)`, then `success` `All 1 check passed`.
+- **Status on the git server.** `stub-requests.jsonl` has two `POST /api/v1/repos/acme/shop/statuses/aaaa…` requests with `context` `codeotter/checks`: `pending` `Running checks: 1`, then `success` `1/1 passed`.
 - **No check, no status.** Save `{"repo":{"checks":[]}}` and review again. No new `statuses` request.
 
 ## Gotchas

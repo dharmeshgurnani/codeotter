@@ -56,7 +56,7 @@ export function formatScoresComment(r: ScoresCommentInput): string {
 
 function cleanMermaidText(s: string | undefined, max = 42): string {
   const clean = String(s || "")
-    .replace(/["[\]`<>]/g, "")
+    .replace(/["[\]`<>|]/g, "")
     .replace(/\s+/g, " ")
     .trim();
   return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean;
@@ -65,6 +65,8 @@ function cleanMermaidText(s: string | undefined, max = 42): string {
 /** `relatedUsages` names related repositories and their files: only for a record already passed through `forViewer()`, never for a posted comment. */
 export function buildBlastMermaid(r: MermaidInput, { relatedUsages = false }: { relatedUsages?: boolean } = {}): string {
   const { pr: p, blast: b = {}, review: v = {} } = r;
+  const say = sayer(v);
+  const t = (text: string) => cleanMermaidText(say(text), 60);
   const walkthrough = (Array.isArray(v.walkthrough) ? v.walkthrough : []).filter((w) => typeof w?.file === "string");
   const files: ChangedFile[] = p.files?.length
     ? p.files
@@ -86,7 +88,7 @@ export function buildBlastMermaid(r: MermaidInput, { relatedUsages = false }: { 
   const prHead = cleanMermaidText(p.headRefName || "head", 20);
   const prBase = cleanMermaidText(p.baseRefName || "main", 18);
   out.push(
-    `  PR["PR #${p.number}: ${prHead} -> ${prBase}<br/>${p.changedFiles} file(s) (+${p.additions} / -${p.deletions}) · Blast ${b.score ?? 0}/100"]:::pr`,
+    `  PR["PR #${p.number}: ${prHead} -> ${prBase}<br/>${t("files")}: ${p.changedFiles} (+${p.additions} / -${p.deletions}) · ${t("Blast radius")} ${b.score ?? 0}/100"]:::pr`,
   );
 
   const cohortMap = new Map<string, ChangedFile[]>();
@@ -138,14 +140,14 @@ export function buildBlastMermaid(r: MermaidInput, { relatedUsages = false }: { 
 
   if (files.length > maxFilesShown) {
     const rem = files.length - maxFilesShown;
-    out.push(`  FMORE["+${rem} more modified file(s)<br/>In ${cohortMap.size} cohort(s)"]:::file`);
+    out.push(`  FMORE["${t("more modified files")}: +${rem}<br/>${t("Cohorts")}: ${cohortMap.size}"]:::file`);
     out.push(`  ${firstCohort} --> FMORE`);
   }
 
   let hIdx = 0;
   for (const [hName, fromIds] of hotspotLinks.entries()) {
     const hid = `H${hIdx++}`;
-    out.push(`  ${hid}["⚠️ Hotspot: ${cleanMermaidText(hName, 24)}<br/>Blast radius impact"]:::hotspot`);
+    out.push(`  ${hid}["⚠️ ${t("Hotspot")}: ${cleanMermaidText(hName, 24)}<br/>${t("Blast radius impact")}"]:::hotspot`);
     if (fromIds.size) {
       for (const src of fromIds) out.push(`  ${src} -.-> ${hid}`);
     } else {
@@ -155,10 +157,10 @@ export function buildBlastMermaid(r: MermaidInput, { relatedUsages = false }: { 
 
   const testCount = b.testFiles ?? files.filter((f) => isTestFile(f.path)).length;
   if (testCount > 0) {
-    out.push(`  TVERIFY["🧪 ${testCount} Test File(s)<br/>Verifying cohort changes"]:::test`);
+    out.push(`  TVERIFY["🧪 ${t("Test files")}: ${testCount}<br/>${t("Verifying cohort changes")}"]:::test`);
     out.push(`  ${firstCohort} --> TVERIFY`);
   } else {
-    out.push(`  TNONE["⚠️ 0 Test Files<br/>No test coverage in diff"]:::hotspot`);
+    out.push(`  TNONE["⚠️ ${t("Test files")}: 0<br/>${t("No test coverage in diff")}"]:::hotspot`);
     out.push(`  PR -.-> TNONE`);
   }
 
@@ -168,8 +170,8 @@ export function buildBlastMermaid(r: MermaidInput, { relatedUsages = false }: { 
     topCallers.forEach((c, idx) => {
       const ocid = `OC${idx}`;
       const baseFile = c.file.split("/").pop() || c.file;
-      out.push(`  ${ocid}["🌐 Outside: ${cleanMermaidText(baseFile, 18)}:${c.line}<br/>calls ${cleanMermaidText(c.symbol, 16)}()"]:::outside`);
-      out.push(`  ${firstCohort} -.->|calls ${cleanMermaidText(c.symbol, 14)}| ${ocid}`);
+      out.push(`  ${ocid}["🌐 ${t("Outside")}: ${cleanMermaidText(baseFile, 18)}:${c.line}<br/>${t("calls")} ${cleanMermaidText(c.symbol, 16)}()"]:::outside`);
+      out.push(`  ${firstCohort} -.->|"${t("calls")} ${cleanMermaidText(c.symbol, 14)}"| ${ocid}`);
     });
   }
   const relatedClass = "  classDef related fill:#1e1033,stroke:#a855f7,stroke-width:1.5px,color:#f3e8ff";
@@ -180,17 +182,17 @@ export function buildBlastMermaid(r: MermaidInput, { relatedUsages = false }: { 
     out.push(relatedClass);
     usages.slice(0, 6).forEach((c, idx) => {
       const base = c.file.split("/").pop() || c.file;
-      out.push(`  RC${idx}["🔗 ${cleanMermaidText(repoLabel(c.repo || ""), 26)}<br/>${cleanMermaidText(base, 18)}${c.line ? `:${c.line}` : ""} uses ${cleanMermaidText(c.symbol, 16)}"]:::related`);
-      out.push(`  PR -.->|${cleanMermaidText(c.symbol, 14)}| RC${idx}`);
+      out.push(`  RC${idx}["🔗 ${cleanMermaidText(repoLabel(c.repo || ""), 26)}<br/>${cleanMermaidText(base, 18)}${c.line ? `:${c.line}` : ""} ${t("uses")} ${cleanMermaidText(c.symbol, 16)}"]:::related`);
+      out.push(`  PR -.->|"${cleanMermaidText(c.symbol, 14)}"| RC${idx}`);
     });
     if (hidden) {
-      out.push(`  RCH["🔗 ${hidden} usage(s) in repositories not assigned to you"]:::related`);
+      out.push(`  RCH["🔗 ${t("usages in repositories not assigned to you")}: ${hidden}"]:::related`);
       out.push("  PR -.-> RCH");
     }
   } else if (!relatedUsages && rel.usages) {
     out.push(relatedClass);
-    out.push(`  RR0["🔗 Related repositories<br/>${rel.usages} usage(s) in ${rel.repos} repositor${rel.repos === 1 ? "y" : "ies"}"]:::related`);
-    out.push("  PR -.->|used by| RR0");
+    out.push(`  RR0["🔗 ${t("Related Repositories")}<br/>${t("usages of changed symbols")}: ${rel.usages} · ${t("related repositories")}: ${rel.repos}"]:::related`);
+    out.push(`  PR -.->|"${t("used by")}"| RR0`);
   }
 
   return out.join("\n");

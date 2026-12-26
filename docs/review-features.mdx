@@ -33,14 +33,14 @@ The profile sets the default **Max findings** and **Self-check** and the model's
 
 ## Review language
 
-**Repository settings → Review → Review language** sets the language of a repository's reviews: English (default), Hindi, Bengali, Tamil, Telugu, Kannada, Malayalam, Marathi, Gujarati, Punjabi or Odia. The language model reviews in English as before. [Sarvam](https://docs.sarvam.ai) then translates the summary, the walkthrough and each finding, and the review page, the CLI's repositories view, the posted comments and the check run show the translation. Everything CodeOtter posts on the pull request is in the chosen language, including headings, table columns, the verdict, score assessments, gate statuses, inline comment headers and the "Resolved in" reply. These fixed texts are translated with the review and reused on the next review in the same language. It needs a Sarvam key ([Translation](/docs/byok-config#translation)), and applies from the next review.
+**Repository settings → Review → Review language** sets the language of a repository's reviews: English (default), Hindi, Bengali, Tamil, Telugu, Kannada, Malayalam, Marathi, Gujarati, Punjabi or Odia. The language model reviews in English as before. [Sarvam](https://docs.sarvam.ai) then translates the summary, the walkthrough and each finding, and the review page, the CLI's repositories view, the posted comments and the check run show the translation. Everything CodeOtter posts on the pull request is in the chosen language, including headings, table columns, the verdict, score assessments, gate statuses, inline comment headers, the labels of the blast radius graph, the commit status line and the "Resolved in" reply. These fixed texts are translated with the review and reused on the next review in the same language. The triage comment, the "Review running" check run and the first commit status post before a review has its translation, so they use the fixed texts of the repository's last review in that language, and are English until the first one finishes. It needs a Sarvam key ([Translation](/docs/byok-config#translation)), and applies from the next review.
 
 | Translated | Stays as written |
 | --- | --- |
 | Summary, walkthrough, finding titles and explanations | Code blocks, inline code, file paths, identifiers, links and suggested changes |
-| Every fixed text of the review comment, the scores comment, inline comments, the check run and the "Resolved in" reply | Gate names, which are the admin's own, and the commit status line |
+| Every fixed text of the review comment, the scores comment, the triage comment, inline comments, the blast radius graph, the check run, the commit status line and the "Resolved in" reply | Gate names, which are the admin's own, commit SHAs and model names |
 | | The "Prompt for AI agents" blocks, the [MCP server](/docs/mcp), learned rules and `/fix`, which use the English original |
-| | The agent transcript, the triage comment, the app's own labels, [PR tools](#pr-tools) and comment replies |
+| | The agent transcript, the app's own labels, [PR tools](#pr-tools) and comment replies |
 
 The English original is stored with the translation. When Sarvam refuses or fails, the review fails with its message and nothing is posted: CodeOtter does not fall back to English.
 
