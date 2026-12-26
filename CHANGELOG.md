@@ -5,6 +5,7 @@
 ### Changes
 
 - **Inline suggestions on GitHub post as one review again.** A review with two or more inline comments was refused by GitHub (HTTP 422), so CodeOtter retried it twice and then posted one review per comment. The comments now go out together as one JSON request (#457).
+- **Saaras captions no longer repeat a long cue without spaces.** `marketing/sarvam/captions.ts` wrote a cue over 42 characters with no space, such as a URL, twice; it now stays on one line (#464).
 
 ## 0.17.0 (2026-12-26)
 
