@@ -257,6 +257,8 @@ async function reviewLanguage({ run, step, shot, keep }: Journey) {
   const sent = (r: { body?: string }) => JSON.parse(r.body || "{}") as Record<string, unknown>;
   const statuses = (context: string) => writes(run).filter((r) => r.path.includes("/statuses/")).map(sent).filter((b) => b.context === context).map((b) => `${String(b.state)} ${String(b.description)}`);
   const rerun = (page: Page) => page.getByRole("button", { name: "Re-run AI review" });
+  const credits = (on: boolean) => fetch(`${run.stub}/stub/out-of-credits`, { method: "POST", body: JSON.stringify({ on: !on }) });
+  await fetch(`${run.stub}/stub/pr-body`, { method: "POST", body: JSON.stringify({ body: "यह बदलाव ऑर्डर के कुल योग पर छूट लगाता है।" }) });
   await withPage(run, async (page) => {
     await step("Choose Hindi for a repository before a Sarvam key is saved", async () => {
       const res = await api(run, "POST", `/api/settings/repo?org=gitea~acme&repo=${REPO}`, { repo: { language: "hi-IN" } });
@@ -332,12 +334,44 @@ async function reviewLanguage({ run, step, shot, keep }: Journey) {
     });
     await step("Choose Tamil, then re-run the AI review while Sarvam refuses requests", async () => {
       await call(run, "POST", `/api/settings/repo?org=gitea~acme&repo=${REPO}`, { repo: { language: "ta-IN" } });
-      await fetch(`${run.stub}/stub/out-of-credits`, { method: "POST", body: JSON.stringify({ on: true }) });
+      await credits(false);
       const before = comments().length;
       await rerun(page).click();
       await visible(page, "Sarvam Translate 402: No credits available.");
       assert.equal(comments().length, before, "something was posted");
       return `the review failed with Sarvam's message and nothing was posted (${await shot(page, "5-refused")})`;
+    });
+    await step("Repository settings: choose Auto as Review language, re-run the review of a pull request described in Hindi", async () => {
+      await credits(true);
+      await page.goto(`/repo/${REPO}/settings`);
+      const picklist = page.getByLabel("Review language");
+      await picklist.selectOption("auto");
+      const saved = page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/api/settings/repo");
+      await page.getByRole("button", { name: "Save", exact: true }).first().click();
+      assert.equal((await saved).status(), 200);
+      const settings = await shot(page, "6-auto");
+      await page.goto(reviewUrl);
+      await rerun(page).and(page.locator(":enabled")).waitFor();
+      await rerun(page).click();
+      await visible(page, "Auto review language: hi-IN, Sarvam identified hi-IN, Deva");
+      await visible(page, inHindi(SUMMARY));
+      const lid = requests(run).filter((r) => r.path === "/sarvam/text-lid");
+      assert.equal(lid.length, 1);
+      const { reviewed } = await call<{ reviewed: { review: { detection: unknown; translation: { language: string } } }[] }>(run, "GET", "/api/reviews?org=gitea~acme");
+      assert.equal(reviewed[0].review.translation.language, "hi-IN");
+      return `Sarvam identified Hindi in the description and the review is in Hindi (${settings}, ${await shot(page, "7-auto-hindi")}, ${keep("detection.json", reviewed[0].review.detection)})`;
+    });
+    await step("Auto: re-run while Sarvam refuses language identification", async () => {
+      await credits(false);
+      const before = comments().length;
+      await rerun(page).and(page.locator(":enabled")).waitFor();
+      await rerun(page).click();
+      await visible(page, "Auto review language: en-IN, language identification failed: Sarvam Language Identification 402: No credits available.");
+      await rerun(page).and(page.locator(":enabled")).waitFor();
+      await visible(page, SUMMARY);
+      assert.equal(await page.getByText(inHindi(SUMMARY)).count(), 0, "the summary is still in Hindi");
+      await credits(true);
+      return `the review is in English with the reason on the page, and was posted (${comments().length - before} comments) (${await shot(page, "8-auto-failed")})`;
     });
   });
 }

@@ -9,7 +9,7 @@ import { PB_URL, store } from "./store.net.ts";
 import { requestOrg } from "./access.ts";
 import { applyGithubToken, forgeId, openPrs, parsePrUrl, readPr, repos } from "./git.ts";
 import { isLlmReady, llmConfig, s1Config, s1ConfigFrom } from "./models.ts";
-import { ENGLISH, isLanguage, languageConfig, languageOptions, shownFinding, translateReview } from "./language.ts";
+import { AUTO_LANGUAGE, detectLanguage, ENGLISH, isLanguage, isLanguageSetting, languageConfig, languageOptions, shownFinding, translateReview } from "./language.ts";
 import type { LlmConfig, S1Config } from "./models.ts";
 import type { Guide } from "./context.ts";
 import { blastRadius } from "./diff.ts";
@@ -98,6 +98,7 @@ type LocalReview = {
   guide?: string | Guide | null;
   llm?: { provider?: string; model?: string; baseUrl?: string; apiKey?: string; keyEnv?: string; auto?: boolean; s1?: { provider: string; apiKey?: string } | null } | null;
   language?: string | null;
+  detectFrom?: { title?: string; body?: string } | null;
   signal?: AbortSignal | null;
 };
 function noModelMessage(llm: LocalReview["llm"], provider: string, saved: LlmConfig): string {
@@ -105,12 +106,13 @@ function noModelMessage(llm: LocalReview["llm"], provider: string, saved: LlmCon
   if (IS_SERVER || saved.source === "settings") return "No model configured: open Settings / Model provider, or pass --provider and --model";
   return `No model configured: set LLM_BASE_URL, LLM_MODEL and LLM_API_KEY in ${join(CODEOTTER_HOME, ".env")}, or pass --provider and --model to codeotter review`;
 }
-export async function reviewDiff({ title = "Local changes", body = "", diff, files, guide = null, llm: asked = null, language = null, signal = null }: LocalReview) {
+export async function reviewDiff({ title = "Local changes", body = "", diff, files, guide = null, llm: asked = null, language = null, detectFrom = null, signal = null }: LocalReview) {
   await initializeCore();
   if (!diff?.trim()) throw new Error("Empty diff");
-  if (language && !isLanguage(language)) throw new Error(`Unknown review language ${language}: use one of ${languageOptions().map((o) => o.value).join(", ")}`);
-  const lang = language && isLanguage(language) && language !== ENGLISH ? language : null;
-  if (lang && !(await languageConfig()).apiKey) throw new Error(`Reviews in ${languageOptions().find((o) => o.value === lang)?.label} need a Sarvam API key: set SARVAM_API_KEY`);
+  if (language && !isLanguageSetting(language)) throw new Error(`Unknown review language ${language}: use one of ${languageOptions().map((o) => o.value).join(", ")}`);
+  const auto = language === AUTO_LANGUAGE;
+  const fixed = language && isLanguage(language) && language !== ENGLISH ? language : null;
+  if ((auto || fixed) && !(await languageConfig()).apiKey) throw new Error(`${auto ? "Auto review language needs" : `Reviews in ${languageOptions().find((o) => o.value === fixed)?.label} need`} a Sarvam API key: set SARVAM_API_KEY`);
   const [saved, s1Base, rc] = await Promise.all([llmConfig(), s1Config(), reviewConfig()]);
   const llm = asked?.model && !(asked.auto && isLlmReady(saved)) ? asked : null;
   const s1Saved = !s1Base.enabled && llm?.s1 ? s1ConfigFrom({ provider: llm.s1.provider, ...(llm.s1.apiKey ? { apiKey: llm.s1.apiKey } : {}) }) : s1Base;
@@ -135,6 +137,8 @@ export async function reviewDiff({ title = "Local changes", body = "", diff, fil
   const review = narrative || { summary: "", findings: [], walkthrough: [] };
   const findings = narrative && c.api === "codereviewer" && review.findings.length ? (await verifyFindingsWithSystemOne(review.findings, s1)).slice(0, rc.maxFindings) : review.findings;
   const engines = { llm: llmReady ? `${c.provider}/${c.model}` : null, s1: s1.enabled ? `${s1.provider}/${s1.model}` : null };
+  const detection = auto ? await detectLanguage(detectFrom || { title, body }) : null;
+  const lang = detection ? (detection.language === ENGLISH ? null : detection.language) : fixed;
   const told = lang ? await translateReview<ReviewBody>({ summary: review.summary, scores, findings, walkthrough: review.walkthrough }, lang) : null;
   return {
     title, body, files, scores, gates,
@@ -143,6 +147,7 @@ export async function reviewDiff({ title = "Local changes", body = "", diff, fil
     findings: told ? told.findings.map(shownFinding) : findings,
     walkthrough: told ? told.walkthrough.map((w) => ({ file: w.file, change: w.translation ?? w.change })) : review.walkthrough,
     ...(lang ? { language: lang } : {}),
+    ...(detection ? { detection } : {}),
     engines, model: [engines.llm, engines.s1].filter(Boolean).join(" + "),
   };
 }

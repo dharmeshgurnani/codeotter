@@ -39,6 +39,11 @@ const Md = ({ head, rows }: { head: string[]; rows: React.ReactNode[][] }) => (
   </div>
 );
 
+const detectionText = (d: NonNullable<Review["review"]["detection"]>): string => {
+  const found = [d.detected, d.script].filter(Boolean).join(", ");
+  const why = { detected: `Sarvam identified ${found}`, english: `Sarvam identified ${found}`, unknown: found ? `Sarvam identified ${found}, not a review language` : "Sarvam identified no language", empty: "the pull request has no description", failed: `language identification failed: ${d.error || "no reply"}` }[d.reason] || "Sarvam identified no language";
+  return `Auto review language: ${d.language}, ${why}`;
+};
 const SANDBOX_BADGE: Record<NonNullable<Review["sandbox"]>["status"], { tone: "ok" | "bad" | "warn" | "muted" | "info"; text: string }> = {
   running: { tone: "info", text: "Running" },
   passed: { tone: "ok", text: "Passed" },
@@ -507,6 +512,7 @@ export function ReviewPage({ forgeUrls = {}, org = "", pr, repo: repoHint, force
       {(sanitizeSummary(v.summary) || pending?.narrative) && (
         <div>
           <H4>Summary</H4>
+          {v.detection ? <p className="mb-1.5 text-sm text-muted-foreground">{detectionText(v.detection)}</p> : null}
           {sanitizeSummary(v.summary) ? <MarkdownView content={sanitizeSummary(v.translation?.summary || v.summary)} /> : <InlineLoader text="Reviewing…" />}
           {r.incremental?.resolvedFindings?.length ? (
             <ul className="mt-2 space-y-1 text-sm text-muted-foreground">

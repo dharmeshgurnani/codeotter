@@ -11,8 +11,8 @@ import type { GuideSetting, RepoSetting } from "./store.net.ts";
 import type { Severity } from "./engines.ts";
 import { CONFIG_FILE, normalizeRules, parseRepoConfig, RULE_DEFAULTS } from "./repo-rules.ts";
 import type { RepoRules } from "./repo-rules.ts";
-import { isLanguage } from "./language.ts";
-import type { ReviewLanguage } from "./language.ts";
+import { isLanguageSetting } from "./language.ts";
+import type { LanguageSetting } from "./language.ts";
 
 export type PrCommit = Partial<Omit<ForgePrCommit, "authors">> & { authors?: { login?: string; name?: string }[] };
 export type PullRequest = Pick<ForgePullRequest, "url" | "number" | "title" | "author" | "baseRefName" | "headRefName" | "changedFiles" | "additions" | "deletions">
@@ -44,7 +44,7 @@ export interface ReviewSettings extends RepoRules {
   ruleMinFixRate: number;
   related: string[];
   rulesSource: RulesSource;
-  language: ReviewLanguage;
+  language: LanguageSetting;
 }
 export type CheckMode = "off" | "warn" | "block";
 export interface CustomCheck { name: string; instructions: string; mode: CheckMode; }
@@ -117,7 +117,7 @@ export const normalizeReview = (v: { [K in keyof ReviewSettings]?: unknown }): R
   ruleMinFixRate: RULE_MIN_FIX_RATE.includes(Number(v.ruleMinFixRate)) ? Number(v.ruleMinFixRate) : REVIEW_DEFAULTS.ruleMinFixRate,
   related: [...new Set((Array.isArray(v.related) ? (v.related as unknown[]) : []).map(String))].filter((r) => REPO_RE.test(r)),
   rulesSource: v.rulesSource === "head" ? "head" : "base",
-  language: isLanguage(v.language) ? v.language : REVIEW_DEFAULTS.language,
+  language: isLanguageSetting(v.language) ? v.language : REVIEW_DEFAULTS.language,
 });
 export const PROMOTE_AFTER = [2, 3, 5, 8];
 export const RULE_MIN_SAMPLES = [3, 5, 10, 20];

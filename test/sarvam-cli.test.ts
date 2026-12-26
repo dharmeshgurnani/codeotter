@@ -42,7 +42,7 @@ test("sarvam cli: one key picks sarvam-105b and Sarvam Prism", async (ctx) => {
   assert.equal(prism.auth, "Bearer sk-judge");
   ctx.diagnostic("no flags: sarvam-105b writes, Sarvam Prism scores, and a refused key names the provider");
 
-  await assert.rejects(runReview(diff, { files, guide: null, provider: "sarvam", lang: "hindi" }), /Unknown review language hindi: use one of en-IN, hi-IN/);
+  await assert.rejects(runReview(diff, { files, guide: null, provider: "sarvam", lang: "hindi" }), /Unknown review language hindi: use one of auto, en-IN, hi-IN/);
   delete process.env.SARVAM_API_KEY;
   await assert.rejects(runReview(diff, { files, guide: null, provider: "sarvam", key: "sk-flag", lang: "hi-IN" }), /Reviews in Hindi need a Sarvam API key: set SARVAM_API_KEY/);
   ctx.diagnostic("--lang refuses an unknown code and a missing Sarvam key before any model call");

@@ -1,4 +1,4 @@
-// A local model endpoint, Sarvam's translation API and Gitea server for verification runs: node stub.ts <port> <request log>.
+// A local model endpoint, Sarvam's translation and language identification APIs and Gitea server for verification runs: node stub.ts <port> <request log>.
 import { appendFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { IncomingMessage } from "node:http";
@@ -39,6 +39,7 @@ function sarvam(body: Record<string, unknown>, key: string): Reply {
   const refuse = (status: number, code: string, message: string): Reply => ({ status, body: { error: { message, code } } });
   if (key !== SARVAM_KEY) return refuse(403, "invalid_api_key_error", "Invalid API key");
   if (outOfCredits) return refuse(402, "insufficient_quota_error", "No credits available.");
+  if (!("target_language_code" in body)) return { body: { request_id: "stub", ...(/[\u0900-\u097F]/.test(String(body.input)) ? { language_code: "hi-IN", script_code: "Deva" } : { language_code: "en-IN", script_code: "Latn" }) } };
   return { body: { request_id: "stub", source_language_code: "en-IN", translated_text: String(body.input).replace(/^/gm, `[${body.target_language_code}] `) } };
 }
 function gitea(method: string, path: string, u: URL, body: Record<string, unknown>, auth: string): Reply {
@@ -76,7 +77,8 @@ async function answer(method: string, u: URL, raw: string, auth: string, sarvamK
   if (u.pathname === "/v1/chat/completions") return model(input);
   if (u.pathname === "/v1/systemone") return systemOne(input);
   if (u.pathname === "/stub/out-of-credits") { outOfCredits = input.on === true; return { body: { outOfCredits } }; }
-  if (u.pathname === "/sarvam/translate") return sarvam(input, sarvamKey);
+  if (u.pathname === "/sarvam/translate" || u.pathname === "/sarvam/text-lid") return sarvam(input, sarvamKey);
+  if (u.pathname === "/stub/pr-body") { pull.body = String(input.body); return { body: { body: pull.body } }; }
   if (u.pathname === "/stub/sign-in-as") { signInAs = String(input.login); return { body: { login: signInAs } }; }
   if (u.pathname === "/login/oauth/authorize") {
     const back = new URL(String(u.searchParams.get("redirect_uri")));

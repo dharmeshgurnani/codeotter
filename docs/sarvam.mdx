@@ -34,7 +34,7 @@ When System One is configured, it owns every score and gate, and the language mo
 
 ## Review in an Indian language
 
-**Repository settings → Review → Review language** picks Hindi, Bengali, Tamil, Telugu, Kannada, Malayalam, Marathi, Gujarati, Punjabi or Odia for one repository. The language model still reviews in English; Sarvam Translate then translates the summary, the walkthrough, each finding and every fixed text CodeOtter posts on the pull request: headings, table columns, verdict, score assessments and inline comment headers. Code, paths, identifiers and suggested changes stay as written, and the English original is kept. Saving a language other than English is refused while no Sarvam key exists.
+**Repository settings → Review → Review language** picks Hindi, Bengali, Tamil, Telugu, Kannada, Malayalam, Marathi, Gujarati, Punjabi or Odia for one repository. The language model still reviews in English; Sarvam Translate then translates the summary, the walkthrough, each finding and every fixed text CodeOtter posts on the pull request: headings, table columns, verdict, score assessments and inline comment headers. Code, paths, identifiers and suggested changes stay as written, and the English original is kept. Saving a language other than English is refused while no Sarvam key exists. **Auto** reviews in the language Sarvam identifies in the pull request title and description, and in English when that is not one of these languages or the identification fails.
 
 If Sarvam refuses or fails, the review fails with its message and nothing is posted. Details: [Review language](/docs/review-features#review-language).
 
@@ -46,9 +46,10 @@ Run it in a git repository with uncommitted changes:
 export SARVAM_API_KEY=...
 npx -y codeotter@latest review
 npx -y codeotter@latest review --lang hi-IN
+npx -y codeotter@latest review --base main --lang auto
 ```
 
-With `SARVAM_API_KEY` the only provider key and no model saved in Settings, `sarvam-105b` writes the review and Sarvam Prism gives the scores and gates. `--lang` takes `hi-IN`, `bn-IN`, `ta-IN`, `te-IN`, `kn-IN`, `ml-IN`, `mr-IN`, `gu-IN`, `pa-IN` or `od-IN` and translates the summary, walkthrough and findings with Sarvam Translate; code and suggested fixes stay as written. `--provider sarvam` picks Sarvam when other provider keys are set too, and `--model` picks another Token Factory model. A model or System One saved in Settings takes precedence.
+With `SARVAM_API_KEY` the only provider key and no model saved in Settings, `sarvam-105b` writes the review and Sarvam Prism gives the scores and gates. `--lang` takes `hi-IN`, `bn-IN`, `ta-IN`, `te-IN`, `kn-IN`, `ml-IN`, `mr-IN`, `gu-IN`, `pa-IN` or `od-IN` and translates the summary, walkthrough and findings with Sarvam Translate; code and suggested fixes stay as written. `--lang auto` reviews in the language Sarvam identifies in the latest commit message of the reviewed range, and in English when that is not one of these languages, there is no commit message, or the identification fails. `--provider sarvam` picks Sarvam when other provider keys are set too, and `--model` picks another Token Factory model. A model or System One saved in Settings takes precedence.
 
 The first line names both models:
 

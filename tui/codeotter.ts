@@ -14,12 +14,13 @@ import { isTestFile } from "../core/test-files.ts";
 import { isRecord } from "../core/values.ts";
 import { starLineOnce } from "./star-line.ts";
 import type { ScoreKey, Severity } from "../core/engines.ts";
+import type { LanguageDetection } from "../core/language.ts";
 
 export type DiffFile = { path: string; additions: number; deletions: number };
 export type DiffOptions = { staged?: boolean; base?: string | null; paths?: readonly string[] | null };
 export type ModelFlags = { provider?: string | null; model?: string | null; baseUrl?: string | null; key?: string | null };
 type ModelConfig = { provider: string; baseUrl: string; apiKey: string; model: string; keyEnv?: string };
-type ReviewOptions = ModelFlags & { files?: DiffFile[]; title?: string; body?: string; guide?: string | null; lang?: string | null; signal?: AbortSignal | null };
+type ReviewOptions = ModelFlags & { files?: DiffFile[]; title?: string; body?: string; guide?: string | null; lang?: string | null; detectFrom?: { title?: string; body?: string } | null; signal?: AbortSignal | null };
 type OutsideCaller = { file: string; line: string; symbol: string; code: string };
 type OutsideImpact = { outsideCallers: number; uniqueFiles: number; callers: OutsideCaller[] };
 type ReviewGateResult = { id: string; label: string; pass: boolean; explanation: string };
@@ -35,6 +36,7 @@ export type LocalReview = {
   findings: ReviewFindingResult[];
   walkthrough: { file: string; change: string }[];
   model?: string;
+  detection?: LanguageDetection;
 };
 type ErrorLike = { message?: string; cause?: { code?: unknown }; stderr?: unknown };
 
@@ -147,6 +149,15 @@ function getGitDiff(options: DiffOptions): string {
     args.push("--", ...files);
   }
   return execFileSync("git", args, { encoding: "utf8", maxBuffer: 10 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"] });
+}
+
+/** The latest commit message of the reviewed range: HEAD, or the newest commit after `base`. Empty when there is none. */
+export function latestCommitMessage(options: { base?: string | null } = {}): string {
+  try {
+    return execFileSync("git", ["log", "-1", "--format=%B", "--end-of-options", options.base ? `${options.base}..HEAD` : "HEAD"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+  } catch {
+    return "";
+  }
 }
 
 function gitPath(raw: string): string {
@@ -362,7 +373,7 @@ async function runReview(diff: string, options: ReviewOptions = {}): Promise<Loc
   const chosen = explicit || resolveProvider(options) !== "ollama" ? resolveModelConfig(options) : null;
   const llm = chosen && { ...chosen, auto: !explicit, s1: chosen.provider === "sarvam" ? { provider: "sarvam", apiKey: chosen.apiKey } : null };
   const { reviewDiff } = await import("../core/server.ts");
-  const r = await reviewDiff({ title, body, diff, files, guide, llm, language: options.lang || null, signal: options.signal || null });
+  const r = await reviewDiff({ title, body, diff, files, guide, llm, language: options.lang || null, detectFrom: options.detectFrom || null, signal: options.signal || null });
   const symbols = extractSymbolsFromDiff(diff);
   const outsideImpact = findOutsideImpact(symbols, files);
   return {
@@ -379,9 +390,10 @@ async function runReview(diff: string, options: ReviewOptions = {}): Promise<Loc
 }
 
 function renderScorecard(result: LocalReview) {
-  const { scores, blast, gates, summary, walkthrough, findings, model } = result;
+  const { scores, blast, gates, summary, walkthrough, findings, model, detection: d } = result;
 
   console.log(`\n${c.bold}${c.cyan}🦦 CodeOtter Review${c.reset}${model ? ` ${c.dim}${model}${c.reset}` : ""}\n`);
+  if (d) console.log(`${c.dim}Auto review language: ${d.language}, ${d.reason === "empty" ? "no commit message" : d.reason === "failed" ? `language identification failed: ${d.error || "no reply"}` : `Sarvam identified ${[d.detected, d.script].filter(Boolean).join(", ") || "no language"}`}${c.reset}\n`);
 
   console.log(`${c.bold}┌─ Quality & Risk Scores ─────────────────────────────┐${c.reset}`);
   console.log(`│ Quality Score:       ${renderGauge(scores.quality)} │`);
@@ -778,7 +790,8 @@ ${c.bold}OPTIONS:${c.reset}
   --provider <name>   Override provider (anthropic, openai, gemini, minimax, openrouter, groq, deepseek, sarvam, ollama, custom)
   --base-url <url>    Override the model API endpoint
   --key <api-key>     Override the provider API key (or use its environment variable)
-  --lang <code>       Review language through Sarvam Translate (hi-IN, bn-IN, ta-IN, te-IN, kn-IN, ml-IN, mr-IN, gu-IN, pa-IN, od-IN)
+  --lang <code>       Review language through Sarvam Translate (hi-IN, bn-IN, ta-IN, te-IN, kn-IN, ml-IN, mr-IN, gu-IN, pa-IN, od-IN),
+                      or auto: the language of the latest commit message, else English
   --fail-on-gate      Exit with code 1 if any pre-merge gate fails (CI mode)
   --min-score <n>     Exit with code 1 if Quality score is less than <n> (0-100, default: 60)
   --post-comment      Post / update review scorecard comment on the Pull Request
@@ -998,7 +1011,8 @@ async function main() {
     }
 
     try {
-      const result = await runReview(diff, { ...flags, title: `Workspace Changes (${scope.title})` });
+      const detectFrom = flags.lang === "auto" ? { body: flags.diffFile ? "" : latestCommitMessage(flags) } : null;
+      const result = await runReview(diff, { ...flags, title: `Workspace Changes (${scope.title})`, detectFrom });
       printReview(result, flags.json);
       if (flags.failOnGate || command === "ci") enforceGates(result, flags.minScore, flags.json);
     } catch (err) {

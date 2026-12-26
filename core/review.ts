@@ -18,8 +18,8 @@ import { fetchRepoFiles } from "./repo-files.ts";
 import type { RepoFiles } from "./repo-files.ts";
 import { formatReviewComment, formatScoresComment } from "./comments.ts";
 import { fence, findingPrompt, hunkAt, promptDetails } from "./fix.ts";
-import { ENGLISH, requireLanguage, sayer, shownFinding, translateReview } from "./language.ts";
-import type { ReviewLanguage, ReviewTranslation, Say } from "./language.ts";
+import { AUTO_LANGUAGE, detectLanguage, ENGLISH, requireLanguage, sayer, shownFinding, translateReview } from "./language.ts";
+import type { LanguageDetection, LanguageSetting, ReviewTranslation, Say } from "./language.ts";
 import { INLINE_MARK } from "./forges.forge.ts";
 import { repoOf } from "./views.ts";
 import { filterDiff } from "./repo-rules.ts";
@@ -41,6 +41,7 @@ export interface ReviewBody {
   findings: Finding[];
   walkthrough: WalkthroughItem[];
   translation?: ReviewTranslation;
+  detection?: LanguageDetection;
 }
 export interface IncrementalInfo { prevSha: string; headSha: string; newCommits: IncrementalCommit[]; rewritten?: boolean; resolvedFindings: Finding[]; }
 export interface ReviewPending { scores: boolean; readyScores: Partial<Record<ScoreKey, number>>; gates: boolean; narrative: boolean; }
@@ -98,8 +99,8 @@ export function formatTriageComment(t: TriageResult, say: Say = sayer()): string
 }
 const labelsKey = (repo: string) => `labels:${repo}` as const;
 /** The fixed texts of the repository's last review in `language`, for what posts before this review has its own translation. */
-async function earlyTranslation(repo: string, language: ReviewLanguage): Promise<ReviewTranslation | undefined> {
-  if (language === ENGLISH) return undefined;
+async function earlyTranslation(repo: string, language: LanguageSetting): Promise<ReviewTranslation | undefined> {
+  if (language === ENGLISH || language === AUTO_LANGUAGE) return undefined;
   const saved = await store.getSetting(labelsKey(repo)).catch(() => null);
   return saved?.language === language && saved.labels && typeof saved.labels === "object" ? { language, summary: "", labels: saved.labels } : undefined;
 }
@@ -488,7 +489,9 @@ export async function startOrPollReview(ref: string, force: boolean, repo?: stri
       if (review.findings.length) review = { ...review, findings: review.findings.map((f) => (f.hunk || !f.file ? f : { ...f, hunk: hunkAt(diff, f.file, f.line) || undefined })) };
       if (runLlm && rc.language !== ENGLISH) {
         live.pending.narrative = true;
-        review = await translateReview(review, rc.language, stored);
+        const { detection: _was, translation: _old, ...fresh } = review;
+        const detection = rc.language === AUTO_LANGUAGE ? await detectLanguage(pr) : undefined;
+        review = await translateReview(detection ? { ...fresh, detection } : fresh, detection?.language || (rc.language === AUTO_LANGUAGE ? ENGLISH : rc.language), stored);
         live.pending.narrative = false;
         await keepLabels(prRepo, review.translation);
       }

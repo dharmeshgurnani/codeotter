@@ -52,6 +52,7 @@ export type Review = {
     findings: Finding[];
     walkthrough: { file: string; change: string; translation?: string }[];
     translation?: { language: string; summary: string };
+    detection?: { language: string; detected: string | null; script: string | null; reason: "detected" | "english" | "unknown" | "empty" | "failed"; error?: string };
   };
   model: string;
   guide?: string | null;

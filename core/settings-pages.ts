@@ -11,7 +11,7 @@ import { clearRepoConfigCache, getRepoAccepted, getRepoLearnings, guideFiles, no
 import { repoRules, ruleAction } from "./learned.ts";
 import type { RuleAction, RuleRow } from "./learned.ts";
 import { TRIAGE_STOP, triageConfig } from "./review.ts";
-import { isLanguage, languageConfig, languageOptions, requireLanguage, translateTexts } from "./language.ts";
+import { isLanguageSetting, languageConfig, languageOptions, requireLanguage, translateTexts } from "./language.ts";
 import { SARVAM_LANGUAGE } from "./provider-defs.ts";
 import { actionSecret, describeDelivery, forwarderStatus, LOCAL_APP_URL, reposChanged, syncForwarders, webhookUrl } from "./queue.ts";
 import { clearTicketCache, GITHUB_GRAPHQL, githubProjects, jiraBase, LINEAR_API, testGithubProjects, testJira, testLinear, trackerKeys, trackerSettings } from "./trackers.ts";
@@ -510,7 +510,7 @@ export const SETTINGS_PAGES: Record<string, SettingsPage> = {
         return normalizeLearningList(now).filter((x) => !gone.includes(x));
       };
       const current = await reviewConfig(repo);
-      if (isLanguage(v.language) && v.language !== current.language) await requireLanguage(v.language);
+      if (isLanguageSetting(v.language) && v.language !== current.language) await requireLanguage(v.language);
       const reviewKeys = Object.keys(REVIEW_DEFAULTS).filter((k) => k in v);
       const review = reviewKeys.length ? storedReview(current, Object.fromEntries(reviewKeys.map((k) => [k, v[k]]))) : null;
       await store.updateSetting("repoSettings", (all) => {

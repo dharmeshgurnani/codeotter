@@ -11,7 +11,7 @@ const home = mkdtempSync(join(tmpdir(), "codeotter-language-"));
 Object.assign(process.env, { CODEOTTER_HOME: home, CODEOTTER_UPDATE_CHECK: "0" });
 for (const name of ["PB_URL", "PR_SCORER_DATA", "SARVAM_API_KEY"]) delete process.env[name];
 
-const { cut, isLanguage, languageConfig, POSTED, proseLines, sayer, translateReview, translateTexts } = await import("../core/language.ts");
+const { cut, detectionInput, detectLanguage, isLanguage, languageConfig, POSTED, proseLines, sayer, translateReview, translateTexts } = await import("../core/language.ts");
 const { SARVAM_LANGUAGE } = await import("../core/provider-defs.ts");
 const { resetOutbound, setLimit } = await import("../core/outbound.net.ts");
 const { store } = await import("../core/store.net.ts");
@@ -29,16 +29,18 @@ type ReviewBody = import("../core/review.ts").ReviewBody;
 const marked = (text: string) => text.split("\n").map((line) => `[hi] ${line}`).join("\n");
 const calls: Call[] = [];
 let translate: (text: string) => string | Response = marked;
+let identify: (text: string) => Json | Response = () => ({ language_code: "en-IN", script_code: "Latn" });
 const realFetch = globalThis.fetch;
 globalThis.fetch = async (input, init) => {
   const url = String(input);
   const body = JSON.parse(String(init?.body ?? "{}")) as Json;
   calls.push({ url, key: new Headers(init?.headers).get("api-subscription-key") || "", body });
+  if (url.endsWith("/text-lid")) { const out = identify(String(body.input)); return out instanceof Response ? out : Response.json(out); }
   if (!url.endsWith("/translate")) throw new Error(`unexpected fetch ${url}`);
   const out = translate(String(body.input));
   return typeof out === "string" ? Response.json({ translated_text: out }) : out;
 };
-test.beforeEach(() => { calls.length = 0; translate = marked; resetOutbound(); });
+test.beforeEach(() => { calls.length = 0; translate = marked; identify = () => ({ language_code: "en-IN", script_code: "Latn" }); resetOutbound(); });
 test.after(() => { globalThis.fetch = realFetch; rmSync(home, { recursive: true, force: true }); });
 const config = { baseUrl: SARVAM_LANGUAGE.baseUrl, apiKey: "sk-test", keyFrom: "own" as const };
 
@@ -204,6 +206,60 @@ test("review language setting", async (ctx) => {
   assert.equal((await reviewConfig("acme/shop")).language, "hi-IN");
   assert.equal((await reviewConfig("acme/docs")).language, "en-IN");
   ctx.diagnostic("per repository, English by default, refused without a key");
+});
+
+test("Auto: the review language is the one Sarvam identifies in the pull request", async (ctx) => {
+  await store.setSetting("language", { apiKey: "sk-own" });
+  identify = () => ({ request_id: "r", language_code: "hi-IN", script_code: "Deva" });
+  const hindi = { title: "छूट ठीक करें", body: "यह बदलाव छूट की गणना ठीक करता है।\n\n```ts\nconst rate = 0.1;\n```\n<!-- template -->\nSee src/price.ts" };
+  assert.deepEqual(await detectLanguage(hindi), { language: "hi-IN", detected: "hi-IN", script: "Deva", reason: "detected" });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, `${SARVAM_LANGUAGE.baseUrl}/text-lid`);
+  assert.equal(calls[0].key, "sk-own");
+  assert.deepEqual(calls[0].body, { input: "छूट ठीक करें\nयह बदलाव छूट की गणना ठीक करता है। See" });
+  assert.equal(detectionInput({ title: "t", body: "word ".repeat(400) }).length, SARVAM_LANGUAGE.lidChars);
+  ctx.diagnostic("the title and description are sent without code, HTML comments or paths, at most 1000 characters");
+
+  const english = { language: "en-IN", detected: null, script: null };
+  const pr = { title: "Fix the discount", body: "Divides by 100 now." };
+  identify = () => ({ language_code: "en-IN", script_code: "Latn" });
+  assert.deepEqual(await detectLanguage(pr), { ...english, detected: "en-IN", script: "Latn", reason: "english" });
+  identify = () => ({ language_code: null, script_code: null });
+  assert.deepEqual(await detectLanguage(pr), { ...english, reason: "unknown" });
+  identify = () => ({ language_code: "fr-FR", script_code: "<b>x</b>" });
+  assert.deepEqual(await detectLanguage(pr), { ...english, detected: "fr-FR", reason: "unknown" });
+  identify = () => ({ language_code: { toString: 1 }, script_code: 7 });
+  assert.deepEqual(await detectLanguage(pr), { ...english, reason: "unknown" });
+  ctx.diagnostic("English, no language or an unsupported one: English, and the reply is narrowed");
+
+  calls.length = 0;
+  assert.deepEqual(await detectLanguage({ title: "हिंदी शीर्षक", body: "" }), { ...english, reason: "empty" });
+  assert.deepEqual(await detectLanguage({ title: "x", body: "```\ncode only\n```" }), { ...english, reason: "empty" });
+  assert.equal(calls.length, 0);
+  ctx.diagnostic("no description: English, no request");
+
+  identify = () => Response.json({ error: { message: "No credits available.", code: "insufficient_quota_error" } }, { status: 402 });
+  assert.deepEqual(await detectLanguage(pr), { ...english, reason: "failed", error: "Sarvam Language Identification 402: No credits available." });
+  identify = () => new Response("not json", { status: 200 });
+  assert.equal((await detectLanguage(pr)).reason, "failed");
+  ctx.diagnostic("a failed call is English with Sarvam's message, never an error");
+});
+
+test("Auto review language setting", async (ctx) => {
+  const { normalizeReview, reviewConfig } = await import("../core/context.ts");
+  const { SETTINGS_PAGES } = await import("../core/settings-pages.ts");
+  assert.equal(normalizeReview({ language: "auto" }).language, "auto");
+  await store.setSetting("repos", ["acme/shop"]);
+  const scope = { org: "acme", repo: "acme/shop" };
+  await store.setSetting("language", {});
+  await assert.rejects(SETTINGS_PAGES.repo.save({ repo: { language: "auto" } }, scope), /Auto review language needs a Sarvam API key/);
+  await store.setSetting("language", { apiKey: "sk-own" });
+  await SETTINGS_PAGES.repo.save({ repo: { language: "auto" } }, scope);
+  assert.equal((await reviewConfig("acme/shop")).language, "auto");
+  const { languageOptions } = await import("../core/language.ts");
+  assert.deepEqual(languageOptions()[0], { value: "auto", label: "Auto: the pull request's language" });
+  await SETTINGS_PAGES.repo.save({ repo: { language: "en-IN" } }, scope);
+  ctx.diagnostic("one more option in the Review language picklist, refused without a key");
 });
 
 test("every fixed text a review posts is translated; English reviews post the English", async (ctx) => {

@@ -23,7 +23,10 @@ const LANGUAGES = {
 export type ReviewLanguage = keyof typeof LANGUAGES;
 export const ENGLISH: ReviewLanguage = "en-IN";
 export const isLanguage = (v: unknown): v is ReviewLanguage => typeof v === "string" && Object.hasOwn(LANGUAGES, v);
-export const languageOptions = (): { value: string; label: string }[] => Object.entries(LANGUAGES).map(([value, label]) => ({ value, label }));
+export const AUTO_LANGUAGE = "auto";
+export type LanguageSetting = ReviewLanguage | typeof AUTO_LANGUAGE;
+export const isLanguageSetting = (v: unknown): v is LanguageSetting => v === AUTO_LANGUAGE || isLanguage(v);
+export const languageOptions = (): { value: string; label: string }[] => [{ value: AUTO_LANGUAGE, label: "Auto: the pull request's language" }, ...Object.entries(LANGUAGES).map(([value, label]) => ({ value, label }))];
 
 export interface LanguageConfig { baseUrl: string; apiKey: string; keyFrom: "own" | "llm" | "s1" | "env" | "" }
 const trimmed = (url: string | undefined) => (url || "").replace(/\/+$/, "");
@@ -36,16 +39,17 @@ export async function languageConfig(): Promise<LanguageConfig> {
   const [keyFrom, apiKey] = keys.find(([, k]) => k) || ["" as const, ""];
   return { baseUrl, apiKey, keyFrom };
 }
-export async function requireLanguage(language: ReviewLanguage): Promise<void> {
-  if (language !== ENGLISH && !(await languageConfig()).apiKey) throw new Error(`Reviews in ${LANGUAGES[language]} need a Sarvam API key: open Settings / Model provider`);
+export async function requireLanguage(language: LanguageSetting): Promise<void> {
+  if (language !== ENGLISH && !(await languageConfig()).apiKey) throw new Error(`${language === AUTO_LANGUAGE ? "Auto review language needs" : `Reviews in ${LANGUAGES[language]} need`} a Sarvam API key: open Settings / Model provider`);
 }
 
 const RETRIES = 4;
-const label = "Sarvam Translate";
-async function sarvam(body: Record<string, string>, c: LanguageConfig): Promise<Record<string, unknown>> {
+const API = { translate: "Sarvam Translate", "text-lid": "Sarvam Language Identification" };
+async function sarvam(path: keyof typeof API, body: Record<string, string>, c: LanguageConfig): Promise<Record<string, unknown>> {
+  const label = API[path];
   if (!c.apiKey) throw new Error(`${label} needs a Sarvam API key: open Settings / Model provider`);
   for (let attempt = 0; ; attempt++) {
-    const res = await guardedFetch("sarvam:translate", label, `${c.baseUrl}/translate`, {
+    const res = await guardedFetch(`sarvam:${path}`, label, `${c.baseUrl}/${path}`, {
       method: "POST",
       headers: { "content-type": "application/json", "api-subscription-key": c.apiKey },
       body: JSON.stringify(body),
@@ -160,7 +164,7 @@ async function inParallel<T>(items: T[], run: (item: T) => Promise<void>): Promi
 export async function translateTexts(texts: string[], language: ReviewLanguage, c: LanguageConfig): Promise<string[]> {
   const max = SARVAM_LANGUAGE.chars;
   const ask = async (input: string): Promise<string> => {
-    const { translated_text: out } = await sarvam({ input, source_language_code: ENGLISH, target_language_code: language, model: SARVAM_LANGUAGE.model }, c);
+    const { translated_text: out } = await sarvam("translate", { input, source_language_code: ENGLISH, target_language_code: language, model: SARVAM_LANGUAGE.model }, c);
     if (typeof out !== "string" || !out.trim()) throw new Error("Sarvam Translate sent no translation");
     return cleanText(out, 20_000).trim();
   };
@@ -198,6 +202,29 @@ export async function translateTexts(texts: string[], language: ReviewLanguage, 
     p.out = out;
   });
   return docs.map((lines) => lines.map((l) => l.lead + unmask(l.parts.map((p) => p.out).join(" "))).join("\n"));
+}
+
+export interface LanguageDetection { language: ReviewLanguage; detected: string | null; script: string | null; reason: "detected" | "english" | "unknown" | "empty" | "failed"; error?: string }
+const SCRIPT = /^[A-Z][a-z]{3}$/;
+/** The text Sarvam identifies: the title and description without code, links, HTML or template comments. */
+export const detectionInput = (pr: { title?: unknown; body?: unknown }): string => [pr.title, pr.body]
+  .map((t) => (typeof t === "string" ? t : "").replace(/<!--[\s\S]*?(?:-->|$)/g, " ").replace(/(`{3,}|~{3,})[\s\S]*?(?:\1|$)/g, " ").replace(CODE, " ").replace(/\s+/g, " ").trim())
+  .filter(Boolean).join("\n").slice(0, SARVAM_LANGUAGE.lidChars);
+/** The review language for Auto: the language Sarvam identifies in the pull request when it is a supported one, else English. A failed call means English. */
+export async function detectLanguage(pr: { title?: unknown; body?: unknown }): Promise<LanguageDetection> {
+  const english = { language: ENGLISH, detected: null, script: null };
+  const description = typeof pr.body === "string" ? pr.body : "";
+  const input = detectionInput(pr);
+  if (!detectionInput({ body: description }) || !WORDS.test(input)) return { ...english, reason: "empty" };
+  try {
+    const reply = await sarvam("text-lid", { input }, await languageConfig());
+    const detected = typeof reply.language_code === "string" && /^[a-z]{2,3}-[A-Z]{2}$/.test(reply.language_code) ? reply.language_code : null;
+    const script = typeof reply.script_code === "string" && SCRIPT.test(reply.script_code) ? reply.script_code : null;
+    if (isLanguage(detected) && detected !== ENGLISH) return { language: detected, detected, script, reason: "detected" };
+    return { ...english, detected, script, reason: detected === ENGLISH ? "english" : "unknown" };
+  } catch (e) {
+    return { ...english, reason: "failed", error: cleanText(e instanceof Error ? e.message : String(e), 300) };
+  }
 }
 
 /** Every fixed text a posted review carries: comment headings, table columns, verdicts, statuses, score assessments and counts. */

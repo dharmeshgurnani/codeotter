@@ -12,9 +12,9 @@ export interface CloudProviderDef {
 }
 
 /** Sarvam's translation model; `chars` is what one request takes. */
-export const SARVAM_LANGUAGE: { label: string; baseUrl: string; keyEnv: string; keyUrl: string; model: string; chars: number } = {
+export const SARVAM_LANGUAGE: { label: string; baseUrl: string; keyEnv: string; keyUrl: string; model: string; chars: number; lidChars: number } = {
   label: "Sarvam", baseUrl: "https://api.sarvam.ai", keyEnv: "SARVAM_API_KEY", keyUrl: "https://indus.sarvam.ai/key-management",
-  model: "sarvam-translate:v1", chars: 2000,
+  model: "sarvam-translate:v1", chars: 2000, lidChars: 1000,
 };
 
 export const PROVIDER_DEFS: Record<string, CloudProviderDef> = {
