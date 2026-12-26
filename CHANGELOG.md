@@ -2,11 +2,15 @@
 
 ## Unreleased
 
+## 0.17.0 (2026-12-26)
+
+### Changes
+
+- **Reviews in Indian languages.** **Repository settings → Review → Review language** translates the summary, walkthrough and findings into Hindi, Bengali, Tamil, Telugu, Kannada, Malayalam, Marathi, Gujarati, Punjabi or Odia with Sarvam Translate, on the review page and in posted comments. Code, paths and identifiers stay as written and the English original is kept ([Review language](https://docs.codeotter.io/docs/review-features#review-language), #439).
 - **Review rules from a PDF.** `node marketing/sarvam/rules.ts standard.pdf --out AGENTS.md` turns a PDF coding standard, scanned or not, into Markdown with Sarvam Document AI, and `marketing/sarvam/captions.ts` writes SRT captions with Saaras ([Run CodeOtter on Sarvam](https://docs.codeotter.io/docs/sarvam#review-rules-from-a-pdf), #449).
 - **A re-review after a rebase reviews the pull request, not the base branch.** When the last reviewed commit was gone from the history, the incremental delta compared the old head with the new one and so included every commit the base branch gained in between, and the review reported those as pull request changes. Such a re-review now covers the full pull request diff and the comment says **Re-review after rebase** ([Incremental delta reviews](https://docs.codeotter.io/docs/review-features#incremental-delta-reviews), #451).
 - **Run CodeOtter on Sarvam.** One docs page for an all-Sarvam setup: `sarvam-105b` for the review, Sarvam Prism for scores and gates, Sarvam Translate for the review language, the CLI and the GitHub Action, with one key ([Run CodeOtter on Sarvam](https://docs.codeotter.io/docs/sarvam), #445).
 - **The README shows the all-Sarvam setup.** A **Runs on Sarvam** section lists which part of a review each Sarvam product runs, the three settings and the CLI line, and links the guide and the demo (#447).
-- **Reviews in Indian languages.** **Repository settings → Review → Review language** translates the summary, walkthrough and findings into Hindi, Bengali, Tamil, Telugu, Kannada, Malayalam, Marathi, Gujarati, Punjabi or Odia with Sarvam Translate, on the review page and in posted comments. Code, paths and identifiers stay as written and the English original is kept ([Review language](https://docs.codeotter.io/docs/review-features#review-language), #439).
 - **Checks come from the decision model only.** The review page and the posted comments no longer derive Title, Description and Issue requirements rows from scores or text length. Without a decision model those rows are absent (#427).
 - **A failed read of repository rules fails the review.** On GitHub, any error while reading `.codeotter.json`, `AGENTS.md` or `CLAUDE.md` counted as "no such file", so the review ran without them. Only a 404 does now (#427).
 - **Open pull requests past 200 are listed.** On GitLab, Bitbucket and Azure DevOps the list stopped at 200 without a word. It is now read to the end, and a list longer than 2,000 is an error (#427).

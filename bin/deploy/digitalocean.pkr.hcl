@@ -43,7 +43,7 @@ build {
     content     = <<-EOF
       #!/bin/bash
       set -euo pipefail
-      ref=v0.16.0
+      ref=v0.17.0
       script="$(mktemp)"
       curl -fsSL "https://raw.githubusercontent.com/dharmeshgurnani/CodeOtter/$ref/bin/install.sh" -o "$script"
       echo "a213abe230578c007df902fdc09b30af88de97d6ffb26c8f99cd3fe609184249  $script" | sha256sum -c -
