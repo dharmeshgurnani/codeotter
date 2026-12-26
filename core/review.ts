@@ -18,7 +18,7 @@ import { fetchRepoFiles } from "./repo-files.ts";
 import type { RepoFiles } from "./repo-files.ts";
 import { formatReviewComment, formatScoresComment } from "./comments.ts";
 import { fence, findingPrompt, hunkAt, promptDetails } from "./fix.ts";
-import { ENGLISH, requireLanguage, shownFinding, translateReview } from "./language.ts";
+import { ENGLISH, requireLanguage, sayer, shownFinding, translateReview } from "./language.ts";
 import type { ReviewTranslation } from "./language.ts";
 import { repoOf } from "./views.ts";
 import { filterDiff } from "./repo-rules.ts";
@@ -73,7 +73,7 @@ export interface ActiveReview { state: ReviewRecord; log: AgentLog; error: strin
 interface TriageBase { url: string; repo: string; number: number; title: string; headSha: string; at: string; }
 export interface TriageResult extends TriageBase { risk: number; blast: number; verdict: "attention" | "ok"; stopAt: number; model: string; seconds: number; }
 export type TriageEntry = TriageResult | (TriageBase & { error: string });
-export interface InlineTarget { pr: Pick<PullRequest, "url" | "number"> & Partial<PullRequest>; review?: { findings?: Finding[] }; headSha?: string; guide?: string | null; }
+export interface InlineTarget { pr: Pick<PullRequest, "url" | "number"> & Partial<PullRequest>; review?: { findings?: Finding[]; translation?: ReviewTranslation }; headSha?: string; guide?: string | null; }
 export type CommentTarget = InlineTarget & Partial<Omit<ReviewRecord, "review" | "pr">> & { review?: Partial<ReviewBody> };
 export interface InlineComment { path: string; line: number; startLine?: number; side: "RIGHT"; body: string; finding: Finding; }
 export interface InlineResult { posted: number; mode: "none" | "inline_review" | "pr_comment_fallback" | "mixed"; comments: { path: string; line: number }[]; }
@@ -558,11 +558,11 @@ export function inlineAnchor(f: Finding): { line: number; marker: string; headin
 }
 const THREADS_QUERY = "query($owner:String!,$name:String!,$number:Int!,$cursor:String){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100,after:$cursor){pageInfo{hasNextPage endCursor}nodes{id isResolved viewerCanResolve viewerCanReply comments(first:1){nodes{body viewerDidAuthor}}}}}}}";
 interface GhThread { id?: unknown; isResolved?: unknown; viewerCanResolve?: unknown; viewerCanReply?: unknown; comments?: { nodes?: ({ body?: unknown; viewerDidAuthor?: unknown } | null)[] } }
-export async function resolveFixedComments(pr: Pick<PullRequest, "url" | "number">, repo: string, fixed: Finding[], sha: string): Promise<number> {
+export async function resolveFixedComments(pr: Pick<PullRequest, "url" | "number">, repo: string, fixed: Finding[], sha: string, t = sayer()): Promise<number> {
   const anchors = fixed.filter((f) => f.file).map((f) => inlineAnchor(deriveSuggestionFromDetail(f, "")));
   if (!anchors.length) return 0;
   const ours = (body: string) => anchors.some((a) => body.includes(a.marker) && body.includes(a.heading));
-  const note = `✅ Resolved in \`${String(sha).slice(0, 7)}\``;
+  const note = `✅ ${t("Resolved in")} \`${String(sha).slice(0, 7)}\``;
   if (isForgeRepo(repo)) return forgeOf(repo).resolveInline(repo, pr.number, ours, note);
   if (!REPO_RE.test(repo)) throw new Error("Invalid repository");
   const [owner, name] = repo.split("/");
@@ -627,6 +627,7 @@ async function postFallback(r: InlineTarget, repo: string, own: OwnComments, bod
 export async function postInlineSuggestionsOnPr(r: InlineTarget, repo = repoOf(r.pr), { findingIdx = null, agentPrompts }: { findingIdx?: number | string | null; agentPrompts?: boolean } = {}): Promise<InlineResult> {
   if (!r?.pr?.number || !repo || !REPO_RE.test(repo)) throw new Error("Invalid PR or repository");
   const withPrompts = agentPrompts ?? (await reviewConfig(repo)).agentPrompts;
+  const t = sayer(r.review);
   const allFindings = Array.isArray(r.review?.findings) ? r.review.findings : [];
   const candidates =
     findingIdx !== null && findingIdx !== undefined
@@ -651,10 +652,10 @@ export async function postInlineSuggestionsOnPr(r: InlineTarget, repo = repoOf(r
       const explanation = beforeHunk(shownFinding(f).detail).trim();
       const bodyLines = [
         marker,
-        `🦦 **CodeOtter [${f.severity.toUpperCase()}]**${f.analyzer ? ` · ${f.analyzer}` : ""} — ${heading} (\`${f.file}:L${targetLine}\`)`,
+        `🦦 **CodeOtter [${t(f.severity.toUpperCase())}]**${f.analyzer ? ` · ${f.analyzer}` : ""} — ${heading} (\`${f.file}:L${targetLine}\`)`,
         ...(explanation ? ["", explanation] : []),
         ...(f.suggestion
-          ? ["", f.startLine && isForgeRepo(repo) && !forgeOf(repo).multiLineSuggestions ? `Replaces lines ${f.startLine}-${targetLine}:\n${fence(f.suggestion)}` : fence(f.suggestion, "suggestion")]
+          ? ["", f.startLine && isForgeRepo(repo) && !forgeOf(repo).multiLineSuggestions ? `${t("Replaces lines")} ${f.startLine}-${targetLine}:\n${fence(f.suggestion)}` : fence(f.suggestion, "suggestion")]
           : []),
         ...(withPrompts ? ["", promptDetails(findingPrompt({ repo, pr: r.pr, guide: r.guide }, { ...f, hunk: rawF.hunk }))] : []),
       ];
@@ -693,7 +694,7 @@ export async function postInlineSuggestionsOnPr(r: InlineTarget, repo = repoOf(r
 
   const reviewBody = (batch: InlineComment[], includeCommitId: boolean) => ({
     event: "COMMENT",
-    body: `🦦 **CodeOtter Inline Suggestion${batch.length === 1 ? "" : "s"}** (${batch.length} committable fix${batch.length === 1 ? "" : "es"})`,
+    body: `🦦 **CodeOtter ${t(batch.length === 1 ? "Inline Suggestion" : "Inline Suggestions")}** (${batch.length} ${t(batch.length === 1 ? "committable fix" : "committable fixes")})`,
     ...(includeCommitId && rawHeadSha ? { commit_id: rawHeadSha } : {}),
     comments: batch.map((c) => ({
       path: c.path, line: c.line, side: c.side,
@@ -735,11 +736,11 @@ export async function postInlineSuggestionsOnPr(r: InlineTarget, repo = repoOf(r
     const sections = failed.map((c) => ({ ...c, finding: shownFinding(c.finding) })).flatMap((c) => [
       "",
       inlineAnchor(c.finding).marker,
-      `#### \`${c.path}:L${c.line}\` — **${c.finding.title || "Suggested fix"}** (\`${c.finding.severity.toUpperCase()}\`)`,
+      `#### \`${c.path}:L${c.line}\` — **${c.finding.title || "Suggested fix"}** (\`${t(c.finding.severity.toUpperCase())}\`)`,
       ...(c.finding.detail ? [beforeHunk(c.finding.detail).trim()] : []),
       ...(c.finding.suggestion ? [fence(c.finding.suggestion, "suggestion")] : []),
     ]).join("\n").replace(/^\n/, "");
-    await postFallback(r, repo, own, [FALLBACK_MARK, `### 🦦 CodeOtter — Inline Suggestion${failed.length === 1 ? "" : "s"}`, "", sections].join("\n"), sections);
+    await postFallback(r, repo, own, [FALLBACK_MARK, `### 🦦 CodeOtter — ${t(failed.length === 1 ? "Inline Suggestion" : "Inline Suggestions")}`, "", sections].join("\n"), sections);
   }
   return outcome(failed);
 }
@@ -787,7 +788,7 @@ export async function syncPrComments(r: CommentTarget, repo = repoOf(r.pr), { po
     return n > 0 ? `inline suggestions (${n})` : "";
   });
   if (resolveFixed.length) await attempt("Resolving fixed comments: ", async () => {
-    const n = await resolveFixedComments(r.pr, repo, resolveFixed, String(r.headSha || r.pr.headRefOid || r.pr.headSha || ""));
+    const n = await resolveFixedComments(r.pr, repo, resolveFixed, String(r.headSha || r.pr.headRefOid || r.pr.headSha || ""), sayer(r.review));
     return n > 0 ? `resolved fixed comments (${n})` : "";
   });
   if (posted.length) r.commentsPosted = posted;

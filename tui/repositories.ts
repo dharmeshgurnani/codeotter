@@ -6,14 +6,14 @@ import type { PullRequest as CorePullRequest } from "../core/forges.forge.ts";
 
 export type PullRequest = Pick<CorePullRequest, "number" | "title" | "url">;
 export type ReviewGate = { label: string; pass: boolean };
-export type ReviewFinding = { severity: string; title: string; file: string; line?: number | null; detail: string; suggestion?: string };
-export type WalkthroughChange = { file?: unknown; change?: unknown };
+export type ReviewFinding = { severity: string; title: string; file: string; line?: number | null; detail: string; suggestion?: string; translation?: { title?: string; detail?: string } };
+export type WalkthroughChange = { file?: unknown; change?: unknown; translation?: unknown };
 export type ReviewPending = { scores?: boolean; gates?: boolean; narrative?: boolean; readyScores?: Record<string, number> };
 export type ReviewRecord = {
   pr: PullRequest;
   pending?: ReviewPending | null;
   error?: string | null;
-  review?: { verdict?: string; summary?: string; scores?: Record<string, number>; findings?: ReviewFinding[]; walkthrough?: WalkthroughChange[] };
+  review?: { verdict?: string; summary?: string; scores?: Record<string, number>; findings?: ReviewFinding[]; walkthrough?: WalkthroughChange[]; translation?: { summary?: string } };
   blast?: { score?: number };
   gates?: ReviewGate[];
 };
@@ -48,7 +48,7 @@ export function formatWalkthrough(changes: readonly WalkthroughChange[]): string
     for (const [index, name] of parts.entries()) {
       if (!children.has(name)) children.set(name, { name, children: new Map(), descriptions: [] });
       const node = children.get(name)!;
-      if (index === parts.length - 1) node.descriptions.push(text(change.change));
+      if (index === parts.length - 1) node.descriptions.push(text(change.translation || change.change));
       children = node.children;
     }
   }
@@ -109,7 +109,7 @@ export function repositoryReviewSections(row: RepositoryRow | undefined): Review
     scores.push(`${key.padEnd(19)} ${Number.isFinite(value) ? `${value}/100` : pending?.scores ? `${PLACEHOLDER}/100` : "---"}`);
   }
   scores.push(`blast_radius        ${pending?.scores ? `${PLACEHOLDER}/100` : Number.isFinite(record.blast?.score) ? `${record.blast?.score}/100` : "---"}`);
-  const summary = record.review?.summary || (pending?.narrative ? PARAGRAPH : "");
+  const summary = (record.review?.summary && record.review.translation?.summary) || record.review?.summary || (pending?.narrative ? PARAGRAPH : "");
   lines.push(`GATES · ${record.gates?.length || 0}`, "─".repeat(28));
   for (const gate of record.gates || []) {
     lines.push(`  ${pending?.gates ? PLACEHOLDER : gate.pass ? "PASS" : "FAIL"}  ${gate.label}`);
@@ -118,7 +118,8 @@ export function repositoryReviewSections(row: RepositoryRow | undefined): Review
   lines.push("", `FINDINGS · ${record.review?.findings?.length || 0}`, "─".repeat(28));
   if (!record.review?.findings?.length) lines.push(pending?.narrative ? PARAGRAPH : "None");
   for (const [index, finding] of (record.review?.findings || []).entries()) {
-    lines.push("", `${index + 1}. [${text(finding.severity).toUpperCase()}] ${finding.title}`, `   ${finding.file}${finding.line ? `:${finding.line}` : ""}`, "", ...text(finding.detail).split("\n").map(line => `   ${line}`));
+    const shown = { title: finding.translation?.title || finding.title, detail: finding.translation?.detail || finding.detail };
+    lines.push("", `${index + 1}. [${text(finding.severity).toUpperCase()}] ${shown.title}`, `   ${finding.file}${finding.line ? `:${finding.line}` : ""}`, "", ...text(shown.detail).split("\n").map(line => `   ${line}`));
     if (finding.suggestion) lines.push("", "   Suggestion", ...text(finding.suggestion).split("\n").map(line => `   │ ${line}`));
   }
   lines.push("", `WALKTHROUGH · ${record.review?.walkthrough?.length || 0}`, "─".repeat(28));

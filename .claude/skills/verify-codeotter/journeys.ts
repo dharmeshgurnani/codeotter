@@ -306,7 +306,10 @@ async function reviewLanguage({ run, step, shot, keep }: Journey) {
       assert(posted.some((b) => b.includes("codeotter:review") && b.includes(inHindi(SUMMARY))), "no translated review comment");
       const inline = posted.find((b) => b.includes("codeotter:suggestion")) || "";
       assert(inline.includes(inHindi(FINDING.title)) && inline.includes(FINDING.suggestion.trim()), "no translated inline comment");
-      return `English and Hindi stored side by side; review and inline comments posted in Hindi (${keep("stored.json", review)}, ${keep("posted.json", posted)})`;
+      const summary = posted.find((b) => b.includes("codeotter:review")) || "";
+      for (const label of ["PR Review Summary", "Actionable Findings", "Summary", "Verdict", "Changes requested", "View full review details on CodeOtter"]) assert(summary.includes(inHindi(label)), `${label} is posted in English`);
+      assert.match(inline, /CodeOtter \[\[hi-IN\] [A-Z]+\]/, "the inline header is in English");
+      return `English and Hindi stored side by side; review and inline comments posted in Hindi, headings and labels too (${keep("stored.json", review)}, ${keep("posted.json", posted)})`;
     });
     await step("Choose Tamil, then re-run the AI review while Sarvam refuses requests", async () => {
       await call(run, "POST", `/api/settings/repo?org=gitea~acme&repo=${REPO}`, { repo: { language: "ta-IN" } });

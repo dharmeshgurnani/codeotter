@@ -4,6 +4,7 @@
 
 ### Changes
 
+- **Translated reviews post every text in the chosen language.** With a review language other than English, the headings, table columns, verdict, review effort, score assessments, gate statuses and counts of the review and scores comments, the inline comment headers, the check run and the "Resolved in" reply are translated too, once per review, and the CLI's repositories view shows the translation. English repositories post the same text as before ([Review language](https://docs.codeotter.io/docs/review-features#review-language), #461).
 - **Inline suggestions on GitHub post as one review again.** A review with two or more inline comments was refused by GitHub (HTTP 422), so CodeOtter retried it twice and then posted one review per comment. The comments now go out together as one JSON request (#457).
 
 ## 0.17.0 (2026-12-26)

@@ -4,7 +4,8 @@ import { store } from "./store.net.ts";
 import { appApi, appInstallationToken, forgeOf, ghAsApp, githubGet, isForgeRepo, parsePrUrl, prUrlFor } from "./git.ts";
 import { reviewConfig } from "./context.ts";
 import { audit, currentActor, orgOfRepo } from "./audit.ts";
-import { shownFinding } from "./language.ts";
+import { sayer, shownFinding } from "./language.ts";
+import type { Say } from "./language.ts";
 import type { Finding, Gate, ReviewScoreKey } from "./engines.ts";
 import type { ForgeComment } from "./forges.forge.ts";
 import type { ReviewRecord } from "./review.ts";
@@ -77,31 +78,32 @@ export function annotationBatches<T>(list: T[]): T[][] {
   return out;
 }
 export const SCORE_ROWS: [ReviewScoreKey, string][] = [["quality", "Quality"], ["correctness_risk", "Correctness risk"], ["test_coverage", "Test coverage"], ["readability", "Readability"], ["pr_hygiene", "PR hygiene"]];
-export const gateRow = (g: Gate, status: string) => `| ${cell(g.label)}${g.mode === "block" ? " (blocking)" : ""} | ${status} |`;
+export const gateRow = (g: Gate, status: string, t: Say = (s) => s) => `| ${cell(g.label)}${g.mode === "block" ? ` (${t("blocking")})` : ""} | ${status} |`;
 const VERDICT_TEXT: Record<string, string> = { approve: "Approved", comment: "Commented", request_changes: "Changes requested" };
 function checkSummary(r: Publishable, annotated: number): CheckOutput {
   const conclusion = checkConclusion(r);
   const gates = r.gates || [];
   const blocked = gates.filter((g) => g.mode === "block" && failing(g, r.overrides));
   const overrides = (r.overrides || []).filter((o) => gates.some((g) => g.id === o.check && !g.pass));
-  const verdict = VERDICT_TEXT[r.review?.verdict || ""] || "Reviewed";
-  const title = clip(conclusion === "failure" ? `Failed: ${blocked.map((g) => g.label).join(", ")}` : `${verdict}${overrides.length ? ` · ${overrides.length} overridden` : ""}`, 200);
+  const t = sayer(r.review);
+  const verdict = t(VERDICT_TEXT[r.review?.verdict || ""] || "Reviewed");
+  const title = clip(conclusion === "failure" ? `${t("Failed")}: ${blocked.map((g) => g.label).join(", ")}` : `${verdict}${overrides.length ? ` · ${overrides.length} ${t("overridden")}` : ""}`, 200);
   const findings = (r.review?.findings || []).filter((f) => !f.dismissed).length;
   const statusOfGate = (g: Gate) => {
     const o = (r.overrides || []).find((x) => x.check === g.id);
-    return g.pass ? "Passed" : o ? `Overridden by ${cell(o.by)}` : g.mode === "block" ? "Failed" : "Warning";
+    return t(g.pass ? "Passed" : o ? "Overridden by" : g.mode === "block" ? "Failed" : "Warning") + (!g.pass && o ? ` ${cell(o.by)}` : "");
   };
   const summary = [
     `**${verdict}** · ${cell(r.model) || "CodeOtter"}`,
     "",
-    "| Score | Value |",
+    `| ${t("Score")} | ${t("Value")} |`,
     "| :--- | ---: |",
-    ...SCORE_ROWS.map(([k, label]) => `| ${label} | ${Math.round(Number(r.review?.scores?.[k]) || 0)}/100 |`),
-    `| Blast radius | ${Math.round(Number(r.blast?.score) || 0)}/100 |`,
-    ...(gates.length ? ["", "| Gate | Status |", "| :--- | :--- |", ...gates.map((g) => gateRow(g, statusOfGate(g)))] : []),
-    ...(overrides.length ? ["", "**Overrides**", ...overrides.map((o) => `- ${cell(o.label)}: ${cell(o.by)}, ${cell(o.reason)}`)] : []),
+    ...SCORE_ROWS.map(([k, label]) => `| ${t(label)} | ${Math.round(Number(r.review?.scores?.[k]) || 0)}/100 |`),
+    `| ${t("Blast radius")} | ${Math.round(Number(r.blast?.score) || 0)}/100 |`,
+    ...(gates.length ? ["", `| ${t("Gate")} | ${t("Status")} |`, "| :--- | :--- |", ...gates.map((g) => gateRow(g, statusOfGate(g), t))] : []),
+    ...(overrides.length ? ["", `**${t("Overrides")}**`, ...overrides.map((o) => `- ${cell(o.label)}: ${cell(o.by)}, ${cell(o.reason)}`)] : []),
     "",
-    `${findings} finding${findings === 1 ? "" : "s"}${annotated ? `, ${annotated} annotated` : ""} · [Full review](${detailsUrl(r.pr.url)})`,
+    `${findings} ${t(findings === 1 ? "finding" : "findings")}${annotated ? `, ${annotated} ${t("annotated")}` : ""} · [${t("Full review")}](${detailsUrl(r.pr.url)})`,
   ].join("\n");
   return { title, summary: clip(summary, 60000) };
 }

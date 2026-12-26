@@ -6,13 +6,14 @@ import { issueLabel } from "./context.ts";
 import { deriveSuggestionFromDetail, S1_SCORES } from "./engines.ts";
 import { allFindingsPrompt, fence, promptDetails } from "./fix.ts";
 import { repoLabel } from "./git.ts";
-import { shownFinding } from "./language.ts";
+import { sayer, shownFinding } from "./language.ts";
 import { cell, detailsUrl, gateRow, SCORE_ROWS } from "./merge-checks.ts";
 import { relatedCount } from "./related.ts";
 import { effort, gateStatus, repoOf, VERDICT } from "./views.ts";
 import type { LinkedIssue } from "./context.ts";
+import type { Say } from "./language.ts";
 import type { BlastRadius, ChangedFile, OutsideImpact } from "./diff.ts";
-import type { ScoreKey } from "./engines.ts";
+import type { Gate, ScoreKey } from "./engines.ts";
 import type { ReviewBody, ReviewRecord } from "./review.ts";
 import { isTestFile } from "./test-files.ts";
 
@@ -21,31 +22,35 @@ type MermaidInput = { pr: ReviewRecord["pr"]; blast?: Partial<BlastRadius>; revi
 type ReviewCommentInput = ScoresCommentInput & MermaidInput & Partial<Pick<ReviewRecord, "rulesFromHead">> & { guide?: string | null };
 
 const issueLink = (i: LinkedIssue): string => (i.url ? `[${issueLabel(i)} ${i.title}](${i.url})` : `${issueLabel(i)} ${i.title}`);
-const deltaNote = (i: NonNullable<ReviewRecord["incremental"]>): string => i.rewritten
-  ? `⚡ **Re-review after rebase:** \`${i.prevSha.slice(0, 7)}\` → \`${i.headSha.slice(0, 7)}\` (full diff)`
-  : `⚡ **Incremental delta:** \`${i.prevSha.slice(0, 7)}\` → \`${i.headSha.slice(0, 7)}\` (${i.newCommits.length} new commit${i.newCommits.length === 1 ? "" : "s"})`;
-const checksTable = (column: string, rows: string[]): string[] => (rows.length ? ["", "#### Pre-merge checks", `| ${column} | Status |`, "| :--- | :--- |", ...rows] : []);
-const footer = (prUrl: string): string[] => ["", "---", `🔗 **[View full review details on CodeOtter →](${detailsUrl(prUrl)})**${attribution()}`];
-const scoreRow = (key: ScoreKey, label: string, val: number): string =>
-  `| **${label}** | **${val}** / 100 | ${S1_SCORES[key]?.[Math.min(4, Math.max(0, Math.round((Number(val) || 0) / 25)))] || ""} |`;
+const deltaNote = (i: NonNullable<ReviewRecord["incremental"]>, t: Say): string => i.rewritten
+  ? `⚡ **${t("Re-review after rebase")}:** \`${i.prevSha.slice(0, 7)}\` → \`${i.headSha.slice(0, 7)}\` (${t("full diff")})`
+  : `⚡ **${t("Incremental delta")}:** \`${i.prevSha.slice(0, 7)}\` → \`${i.headSha.slice(0, 7)}\` (${i.newCommits.length} ${t(i.newCommits.length === 1 ? "new commit" : "new commits")})`;
+const checksTable = (t: Say, column: string, rows: string[]): string[] => (rows.length ? ["", `#### ${t("Pre-merge checks")}`, `| ${t(column)} | ${t("Status")} |`, "| :--- | :--- |", ...rows] : []);
+const footer = (prUrl: string, t: Say): string[] => ["", "---", `🔗 **[${t("View full review details on CodeOtter")} →](${detailsUrl(prUrl)})**${attribution()}`];
+const scoreRow = (t: Say, key: ScoreKey, label: string, val: number): string => {
+  const assessment = S1_SCORES[key]?.[Math.min(4, Math.max(0, Math.round((Number(val) || 0) / 25)))];
+  return `| **${t(label)}** | **${val}** / 100 | ${assessment ? t(assessment) : ""} |`;
+};
+const statusText = (t: Say, g: Gate): string => gateStatus(g).replace(/[A-Z]\w*$/, (word) => t(word));
 
 export function formatScoresComment(r: ScoresCommentInput): string {
   const { pr, blast, review: v, gates = [], linkedIssues = [], headSha, incremental } = r;
-  const [quality, ...otherScores] = SCORE_ROWS.map(([key, label]) => scoreRow(key, label, v.scores[key]));
-  const shaNote = incremental ? deltaNote(incremental) : headSha ? `**Reviewed commit:** \`${headSha.slice(0, 7)}\`` : "";
+  const t = sayer(v);
+  const [quality, ...otherScores] = SCORE_ROWS.map(([key, label]) => scoreRow(t, key, label, v.scores[key]));
+  const shaNote = incremental ? deltaNote(incremental, t) : headSha ? `**${t("Reviewed commit")}:** \`${headSha.slice(0, 7)}\`` : "";
   return [
     `<!-- codeotter:scores -->`,
-    `### 🦦 CodeOtter — Review Scores`,
+    `### 🦦 CodeOtter — ${t("Review Scores")}`,
     ...(shaNote ? ["", shaNote] : []),
-    ...(linkedIssues.length ? ["", `**Linked issue(s):** ${linkedIssues.map(issueLink).join(" · ")}`] : []),
+    ...(linkedIssues.length ? ["", `**${t("Linked issue(s)")}:** ${linkedIssues.map(issueLink).join(" · ")}`] : []),
     "",
-    `| Metric | Score | Assessment |`,
+    `| ${t("Metric")} | ${t("Score")} | ${t("Assessment")} |`,
     `| :--- | :---: | :--- |`,
     quality,
-    scoreRow("blast_radius", "Blast radius", blast.score),
+    scoreRow(t, "blast_radius", "Blast radius", blast.score),
     ...otherScores,
-    ...checksTable("Gate", gates.map((g) => gateRow(g, `${gateStatus(g)} (${Math.round(g.yes * 100)}% yes)`))),
-    ...footer(pr.url),
+    ...checksTable(t, "Gate", gates.map((g) => gateRow(g, `${statusText(t, g)} (${Math.round(g.yes * 100)}% ${t("yes")})`, t))),
+    ...footer(pr.url, t),
   ].join("\n");
 }
 
@@ -193,8 +198,9 @@ export function buildBlastMermaid(r: MermaidInput, { relatedUsages = false }: { 
 
 export function formatReviewComment(r: ReviewCommentInput, { agentPrompts = false, repo = "" }: { agentPrompts?: boolean; repo?: string } = {}): string {
   const { pr, blast, review: v, gates = [], linkedIssues = [], headSha, incremental } = r;
+  const t = sayer(v);
   const custom = gates.filter((g) => g.mode);
-  const vl = v.verdict ? VERDICT[v.verdict]?.[0] || "Commented" : "";
+  const vl = v.verdict ? t(VERDICT[v.verdict]?.[0] || "Commented") : "";
   const e = effort(blast);
   const open = (v.findings || []).filter((f) => !f.dismissed && f.severity !== "nit");
   const actionable = open.map((f) => shownFinding(deriveSuggestionFromDetail(f, "")));
@@ -203,42 +209,42 @@ export function formatReviewComment(r: ReviewCommentInput, { agentPrompts = fals
   const prompt = agentPrompts && open.length ? promptDetails(allFindingsPrompt({ repo: repo || repoOf(pr), pr, guide: r.guide }, open)) : "";
   const lines = [
     `<!-- codeotter:review -->`,
-    `### 🦦 CodeOtter — PR Review Summary`,
+    `### 🦦 CodeOtter — ${t("PR Review Summary")}`,
     "",
-    `${vl ? `**Verdict:** ${vl} · ` : ""}**Review effort:** 🎯 ${e.n} (${e.label}, ~${e.mins} min) · **Actionable findings:** ${actionable.length}${headSha ? ` · **Commit:** \`${headSha.slice(0, 7)}\`` : ""}`,
+    `${vl ? `**${t("Verdict")}:** ${vl} · ` : ""}**${t("Review effort")}:** 🎯 ${e.n} (${t(e.label)}, ~${e.mins} ${t("min")}) · **${t("Actionable findings")}:** ${actionable.length}${headSha ? ` · **${t("Commit")}:** \`${headSha.slice(0, 7)}\`` : ""}`,
     ...(incremental
       ? [
           "",
-          `${deltaNote(incremental)}${resolved.length ? ` · ✅ **${resolved.length} prior finding${resolved.length === 1 ? "" : "s"} resolved**` : ""}`,
+          `${deltaNote(incremental, t)}${resolved.length ? ` · ✅ **${resolved.length} ${t(resolved.length === 1 ? "prior finding resolved" : "prior findings resolved")}**` : ""}`,
         ]
       : []),
     ...(r.rulesFromHead?.files.length
       ? [
           "",
-          `📐 **Rules from head** \`${r.rulesFromHead.ref.slice(0, 7)}\`: ${r.rulesFromHead.files.map((f) => `\`${cell(f)}\``).join(", ")}${r.rulesFromHead.ignored.length ? ` · ignored from head, base applies: ${r.rulesFromHead.ignored.map((k) => `\`${cell(k)}\``).join(", ")}` : ""}`,
+          `📐 **${t("Rules from head")}** \`${r.rulesFromHead.ref.slice(0, 7)}\`: ${r.rulesFromHead.files.map((f) => `\`${cell(f)}\``).join(", ")}${r.rulesFromHead.ignored.length ? ` · ${t("ignored from head, base applies")}: ${r.rulesFromHead.ignored.map((k) => `\`${cell(k)}\``).join(", ")}` : ""}`,
         ]
       : []),
     ...(linkedIssues.length
       ? [
           "",
-          `#### Linked Issues & Requirements`,
+          `#### ${t("Linked Issues & Requirements")}`,
           ...linkedIssues.map((i) => {
             const req = (i.body || "").trim().replace(/\s+/g, " ").slice(0, 220);
             return `- ${issueLink(i)}${i.state ? ` (${i.state})` : ""}${req ? ` — ${req}${(i.body || "").trim().length > 220 ? "…" : ""}` : ""}`;
           }),
         ]
       : []),
-    ...checksTable("Check", custom.map((g) => gateRow(g, gateStatus(g)))),
-    ...(v.summary ? ["", `#### Summary`, v.translation?.summary || v.summary] : []),
+    ...checksTable(t, "Check", custom.map((g) => gateRow(g, statusText(t, g), t))),
+    ...(v.summary ? ["", `#### ${t("Summary")}`, v.translation?.summary || v.summary] : []),
     ...(actionable.length
       ? [
           "",
-          `#### Actionable Findings (${actionable.length})`,
+          `#### ${t("Actionable Findings")} (${actionable.length})`,
           ...actionable.flatMap((f, idx) => {
             const explanation = beforeHunk(f.detail).trim();
             return [
               "",
-              `${idx + 1}. **[${String(f.severity || "low").toUpperCase()}] \`${f.file}${f.line ? `:L${f.line}` : ""}\`** — **${f.title}**`,
+              `${idx + 1}. **[${t(String(f.severity || "low").toUpperCase())}] \`${f.file}${f.line ? `:L${f.line}` : ""}\`** — **${f.title}**`,
               ...(explanation ? [`   ${explanation}`] : []),
               ...(f.suggestion ? [fence(String(f.suggestion), "suggestion")] : []),
             ];
@@ -249,27 +255,27 @@ export function formatReviewComment(r: ReviewCommentInput, { agentPrompts = fals
     ...(resolved.length
       ? [
           "",
-          `#### ✅ Resolved since \`${incremental!.prevSha.slice(0, 7)}\` (${resolved.length})`,
-          ...resolved.map(shownFinding).map((f) => `- ~~**[${f.severity.toUpperCase()}] \`${f.file}\`**: ${f.title}~~`),
+          `#### ✅ ${t("Resolved since")} \`${incremental!.prevSha.slice(0, 7)}\` (${resolved.length})`,
+          ...resolved.map(shownFinding).map((f) => `- ~~**[${t(f.severity.toUpperCase())}] \`${f.file}\`**: ${f.title}~~`),
         ]
       : []),
     ...(r.outsideDiffImpact?.callers?.length
       ? [
           "",
-          `#### 🌐 Outside-Diff Call Graph Impact (${r.outsideDiffImpact.outsideCallers} caller(s) in ${r.outsideDiffImpact.uniqueFiles} un-modified file(s))`,
-          "The following un-modified files in the repository depend on symbols altered in this diff (verified for contract & exception safety):",
-          ...r.outsideDiffImpact.callers.slice(0, 5).map((c) => `- \`${c.file}:${c.line}\`: calls \`${c.symbol}()\` — \`${c.snippet.slice(0, 100)}\``),
+          `#### 🌐 ${t("Outside-Diff Call Graph Impact")} (${t("callers")}: ${r.outsideDiffImpact.outsideCallers} · ${t("un-modified files")}: ${r.outsideDiffImpact.uniqueFiles})`,
+          `${t("The following un-modified files in the repository depend on symbols altered in this diff (verified for contract and exception safety)")}:`,
+          ...r.outsideDiffImpact.callers.slice(0, 5).map((c) => `- \`${c.file}:${c.line}\`: ${t("calls")} \`${c.symbol}()\` — \`${c.snippet.slice(0, 100)}\``),
         ]
       : []),
     ...(related.usages
-      ? ["", `#### 🔗 Related Repositories: ${related.usages} usage(s) of changed symbols in ${related.repos} related repositor${related.repos === 1 ? "y" : "ies"} (details on CodeOtter)`]
+      ? ["", `#### 🔗 ${t("Related Repositories")}: ${t("usages of changed symbols")}: ${related.usages} · ${t("related repositories")}: ${related.repos} (${t("details on CodeOtter")})`]
       : []),
     "",
-    `## Architecture & Blast Radius Graph`,
+    `## ${t("Architecture & Blast Radius Graph")}`,
     "```mermaid",
     buildBlastMermaid(r),
     "```",
-    ...footer(pr.url),
+    ...footer(pr.url, t),
   ];
   return lines.join("\n");
 }
