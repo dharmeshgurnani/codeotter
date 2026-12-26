@@ -58,6 +58,17 @@ Without `--provider`, the CLI picks Sarvam when `SARVAM_API_KEY` is set and no o
 
 `model` defaults to `sarvam-105b`. See [GitHub Actions](/docs/github-action).
 
+## Review rules from a PDF
+
+CodeOtter reviews against the repository's `AGENTS.md` and `CLAUDE.md`. If your coding standard is a PDF, even a scanned one, Sarvam Document AI can turn it into Markdown for `AGENTS.md`:
+
+```bash
+export SARVAM_API_KEY=...
+node marketing/sarvam/rules.ts coding-standard.pdf --out AGENTS.md
+```
+
+Run it from a CodeOtter checkout with Node 22.18 or later. It takes up to 20 pages, keeps headings, lists and tables, and never overwrites a file. Commit the result to the base branch: rules are read from there. Details: [marketing/sarvam](https://github.com/dharmeshgurnani/codeotter/tree/main/marketing/sarvam#rules-from-a-pdf-document-ai).
+
 ## What goes to Sarvam
 
 - The language model gets the diff, its surrounding context, the pull request title and description and the repository's `AGENTS.md` / `CLAUDE.md`.
