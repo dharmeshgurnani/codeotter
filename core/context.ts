@@ -50,7 +50,7 @@ export type CheckMode = "off" | "warn" | "block";
 export interface CustomCheck { name: string; instructions: string; mode: CheckMode; }
 export interface Guide { file: string; text: string; }
 type LegacyPosting = { postScores?: boolean; postReview?: boolean; postInlineSuggestions?: boolean };
-export interface GitCommit { sha: string; message: string; body?: string; author?: string; }
+export interface GitCommit { sha: string; message: string; body?: string; author?: string; parents?: number; }
 export interface BaseCommit { sha: string; message: string; author: string; }
 export interface GitHistory { prCommits: GitCommit[]; baseCommits: BaseCommit[]; formatted?: string; }
 export interface LinkedIssue { number: number; key?: string; repo: string; title: string; body: string; state: string; url: string; labels: string[]; }
@@ -294,10 +294,12 @@ export function shaMatch(a: string | null | undefined, b: string | null | undefi
   return sa.startsWith(sb) || sb.startsWith(sa);
 }
 
-export function commitsSince<C extends { sha: string }>(prCommits: C[], prevSha: string, headSha: string): { newCommits: C[]; rewritten: boolean } {
-  if (!prevSha || !headSha || shaMatch(prevSha, headSha)) return { newCommits: [], rewritten: false };
+export function commitsSince<C extends { sha: string; parents?: number }>(prCommits: C[], prevSha: string, headSha: string): { newCommits: C[]; rewritten: boolean; merged: boolean } {
+  if (!prevSha || !headSha || shaMatch(prevSha, headSha)) return { newCommits: [], rewritten: false, merged: false };
   const prevIdx = prCommits.findIndex((cm) => shaMatch(cm.sha, prevSha));
-  return prevIdx >= 0 ? { newCommits: prCommits.slice(prevIdx + 1), rewritten: false } : { newCommits: prCommits, rewritten: true };
+  if (prevIdx < 0) return { newCommits: prCommits, rewritten: true, merged: false };
+  const newCommits = prCommits.slice(prevIdx + 1);
+  return { newCommits, rewritten: false, merged: newCommits.some((cm) => (cm.parents ?? 1) > 1) };
 }
 
 export async function fetchGitHistory(repo: string, pr: PullRequest): Promise<Required<GitHistory> & { prCommits: Required<GitCommit>[] }> {
@@ -307,6 +309,7 @@ export async function fetchGitHistory(repo: string, pr: PullRequest): Promise<Re
         message: (c.messageHeadline || c.messageBody || "").trim(),
         body: (c.messageBody || "").trim(),
         author: c.authors?.[0]?.login || c.authors?.[0]?.name || pr.author?.login || "",
+        parents: c.parents ?? 1,
       }))
     : [];
   let baseCommits: BaseCommit[] = [];

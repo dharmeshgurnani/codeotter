@@ -1,4 +1,4 @@
-// An incremental re-review after a rebase or force push reviews the full diff, not the base branch's commits.
+// An incremental re-review after a rebase, a force push or a merge reviews the full diff, not the base branch's commits.
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -18,17 +18,22 @@ test("a rebased pull request gets no head-to-head delta", async (ctx) => {
   const b = { sha: "bbbbbbb2222222", message: "second" };
   const c = { sha: "ccccccc3333333", message: "third" };
 
-  assert.deepEqual(commitsSince([a, b, c], a.sha, c.sha), { newCommits: [b, c], rewritten: false });
-  assert.deepEqual(commitsSince([a, b], b.sha, b.sha), { newCommits: [], rewritten: false });
-  assert.deepEqual(commitsSince([a], "", a.sha), { newCommits: [], rewritten: false });
+  assert.deepEqual(commitsSince([a, b, c], a.sha, c.sha), { newCommits: [b, c], rewritten: false, merged: false });
+  assert.deepEqual(commitsSince([a, b], b.sha, b.sha), { newCommits: [], rewritten: false, merged: false });
+  assert.deepEqual(commitsSince([a], "", a.sha), { newCommits: [], rewritten: false, merged: false });
   ctx.diagnostic("a push on top of the reviewed head lists only the commits after it");
 
   const rebased = { sha: "ddddddd4444444", message: "second" };
-  assert.deepEqual(commitsSince([rebased], b.sha, rebased.sha), { newCommits: [rebased], rewritten: true });
+  assert.deepEqual(commitsSince([rebased], b.sha, rebased.sha), { newCommits: [rebased], rewritten: true, merged: false });
   ctx.diagnostic("a reviewed head missing from the new history is a rewrite");
 
+  const merge = { sha: "eeeeeee5555555", message: "Merge branch 'main' into bump", parents: 2 };
+  assert.deepEqual(commitsSince([{ ...a, parents: 1 }, merge], a.sha, merge.sha), { newCommits: [merge], rewritten: false, merged: true });
+  assert.equal(commitsSince([a, { ...b, parents: 1 }], a.sha, b.sha).merged, false);
+  ctx.diagnostic("a merge commit among the new commits means no delta");
+
   const url = "https://github.com/acme/shop/pull/7";
-  const record = (incremental: { prevSha: string; headSha: string; newCommits: { sha: string; message: string }[]; rewritten?: boolean; resolvedFindings: [] }) => ({
+  const record = (incremental: { prevSha: string; headSha: string; newCommits: { sha: string; message: string }[]; rewritten?: boolean; merged?: boolean; resolvedFindings: [] }) => ({
     pr: { url, number: 7, title: "bump", author: { login: "dev" }, baseRefName: "main", headRefName: "bump", changedFiles: 1, additions: 1, deletions: 1, files: [] },
     blast: { score: 10, files: 1, lines: 2, dirs: 1, hotspots: [], testFiles: 0, outsideCallers: 0, outsideFiles: 0 },
     review: { summary: "ok", verdict: "comment" as const, scores: { quality: 80, correctness_risk: 10, test_coverage: 50, readability: 80, pr_hygiene: 80 }, findings: [], walkthrough: [] },
@@ -39,6 +44,8 @@ test("a rebased pull request gets no head-to-head delta", async (ctx) => {
     assert.match(body, /Re-review after rebase:\*\* `bbbbbbb` → `ddddddd` \(full diff\)/);
     assert.doesNotMatch(body, /Incremental delta/);
   }
+  const afterMerge = record({ prevSha: "aaaaaaa", headSha: "eeeeeee", newCommits: [merge], merged: true, resolvedFindings: [] });
+  assert.match(formatScoresComment(afterMerge), /Re-review after merge:\*\* `aaaaaaa` → `eeeeeee` \(full diff\)/);
   const pushed = record({ prevSha: "aaaaaaa", headSha: "ccccccc", newCommits: [b, c], resolvedFindings: [] });
   assert.match(formatScoresComment(pushed), /Incremental delta:\*\* `aaaaaaa` → `ccccccc` \(2 new commits\)/);
   ctx.diagnostic("posted comments say a rebased re-review covers the full diff");

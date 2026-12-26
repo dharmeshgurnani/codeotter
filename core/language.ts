@@ -231,7 +231,7 @@ export async function detectLanguage(pr: { title?: unknown; body?: unknown }): P
 export const POSTED = [
   "PR Review Summary", "Review Scores", "Summary", "Verdict", "Approved", "Commented", "Changes requested", "Reviewed",
   "Review effort", "Trivial", "Simple", "Moderate", "Complex", "Critical", "min", "Actionable findings", "Actionable Findings", "Commit", "Reviewed commit",
-  "Re-review after rebase", "full diff", "Incremental delta", "new commit", "new commits", "prior finding resolved", "prior findings resolved", "Resolved since",
+  "Re-review after rebase", "Re-review after merge", "full diff", "Incremental delta", "new commit", "new commits", "prior finding resolved", "prior findings resolved", "Resolved since",
   "Rules from head", "ignored from head, base applies", "Linked Issues & Requirements", "Linked issue(s)",
   "Pre-merge checks", "Check", "Gate", "Status", "blocking", "Passed", "Failed", "Warning", "yes", "Overridden by", "overridden", "Overrides",
   "Metric", "Score", "Value", "Assessment", "Quality", "Correctness risk", "Test coverage", "Readability", "PR hygiene", "Blast radius",

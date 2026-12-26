@@ -22,8 +22,8 @@ type MermaidInput = { pr: ReviewRecord["pr"]; blast?: Partial<BlastRadius>; revi
 type ReviewCommentInput = ScoresCommentInput & MermaidInput & Partial<Pick<ReviewRecord, "rulesFromHead">> & { guide?: string | null };
 
 const issueLink = (i: LinkedIssue): string => (i.url ? `[${issueLabel(i)} ${i.title}](${i.url})` : `${issueLabel(i)} ${i.title}`);
-const deltaNote = (i: NonNullable<ReviewRecord["incremental"]>, t: Say): string => i.rewritten
-  ? `⚡ **${t("Re-review after rebase")}:** \`${i.prevSha.slice(0, 7)}\` → \`${i.headSha.slice(0, 7)}\` (${t("full diff")})`
+const deltaNote = (i: NonNullable<ReviewRecord["incremental"]>, t: Say): string => i.rewritten || i.merged
+  ? `⚡ **${t(i.rewritten ? "Re-review after rebase" : "Re-review after merge")}:** \`${i.prevSha.slice(0, 7)}\` → \`${i.headSha.slice(0, 7)}\` (${t("full diff")})`
   : `⚡ **${t("Incremental delta")}:** \`${i.prevSha.slice(0, 7)}\` → \`${i.headSha.slice(0, 7)}\` (${i.newCommits.length} ${t(i.newCommits.length === 1 ? "new commit" : "new commits")})`;
 const checksTable = (t: Say, column: string, rows: string[]): string[] => (rows.length ? ["", `#### ${t("Pre-merge checks")}`, `| ${t(column)} | ${t("Status")} |`, "| :--- | :--- |", ...rows] : []);
 const footer = (prUrl: string, t: Say): string[] => ["", "---", `🔗 **[${t("View full review details on CodeOtter")} →](${detailsUrl(prUrl)})**${attribution()}`];

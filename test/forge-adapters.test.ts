@@ -66,7 +66,7 @@ test("git server adapters", async (ctx) => {
       reset([
         ["GET", `${API}/pullrequests/5/diffstat?page=2`, () => ({ values: [{ old: { path: "old.js" }, lines_added: 0, lines_removed: 4 }] })],
         ["GET", `${API}/pullrequests/5/diffstat`, () => ({ values: [{ new: { path: "src/a.js" }, lines_added: 3, lines_removed: 1 }], next: "https://api.bitbucket.org/2.0/repositories/team/app/pullrequests/5/diffstat?page=2" })],
-        ["GET", `${API}/pullrequests/5/commits`, () => ({ values: [{ hash: "b".repeat(40), message: "second\n\nbody", author: { user: { nickname: "dev" } }, date: "2026-11-02" }, { hash: "a".repeat(40), message: "first", author: { raw: "Dev <d@x>" } }] })],
+        ["GET", `${API}/pullrequests/5/commits`, () => ({ values: [{ hash: "b".repeat(40), message: "second\n\nbody", author: { user: { nickname: "dev" } }, date: "2026-11-02", parents: [{ hash: "a".repeat(40) }, { hash: "f".repeat(40) }] }, { hash: "a".repeat(40), message: "first", author: { raw: "Dev <d@x>" } }] })],
         ["GET", `${API}/pullrequests/5/diff`, () => new Response(null, { status: 302, headers: { location: "https://api.bitbucket.org/2.0/repositories/team/app/diff/dev/app:bbbbbbbbbbbb%0Dccc?from_pullrequest_id=5" } })],
         ["GET", `${API}/diff/dev/app:`, () => new Response("diff --git a/src/a.js b/src/a.js\n")],
         ["GET", `${API}/pullrequests/5`, () => ({ id: 5, title: "Add cart", description: "Adds it", state: "OPEN", author: { nickname: "dev" }, updated_on: "2026-11-02T00:00:00Z", source: { branch: { name: "feat" }, commit: { hash: "bbbbbbbbbbbb" }, repository: fork }, destination: { branch: { name: "main" }, repository: repoRef } })],
@@ -80,6 +80,7 @@ test("git server adapters", async (ctx) => {
       assert.deepEqual(pr.commits.map((c) => c.oid), ["a".repeat(40), "b".repeat(40)], "oldest first");
       assert.equal(pr.commits[0].authors[0].login, "Dev");
       assert.equal(pr.commits[1].messageBody, "body");
+      assert.deepEqual(pr.commits.map((c) => c.parents), [undefined, 2], "parents are counted when the API sends them");
       assert.ok(sent.every((s) => s.auth === `Basic ${Buffer.from("me@example.com:tok").toString("base64")}` && s.url.startsWith("https://api.bitbucket.org/") && s.redirect === "manual"));
       assert.equal(await bb.diff("bitbucket~team/app", 5), "diff --git a/src/a.js b/src/a.js\n", "the diff redirect is followed on the API origin");
       reset([
