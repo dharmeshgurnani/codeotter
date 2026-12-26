@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Review rules from a PDF.** `node marketing/sarvam/rules.ts standard.pdf --out AGENTS.md` turns a PDF coding standard, scanned or not, into Markdown with Sarvam Document AI, and `marketing/sarvam/captions.ts` writes SRT captions with Saaras ([Run CodeOtter on Sarvam](https://docs.codeotter.io/docs/sarvam#review-rules-from-a-pdf), #449).
 - **Run CodeOtter on Sarvam.** One docs page for an all-Sarvam setup: `sarvam-105b` for the review, Sarvam Prism for scores and gates, Sarvam Translate for the review language, the CLI and the GitHub Action, with one key ([Run CodeOtter on Sarvam](https://docs.codeotter.io/docs/sarvam), #445).
 - **The README shows the all-Sarvam setup.** A **Runs on Sarvam** section lists which part of a review each Sarvam product runs, the three settings and the CLI line, and links the guide and the demo (#447).
 - **Reviews in Indian languages.** **Repository settings → Review → Review language** translates the summary, walkthrough and findings into Hindi, Bengali, Tamil, Telugu, Kannada, Malayalam, Marathi, Gujarati, Punjabi or Odia with Sarvam Translate, on the review page and in posted comments. Code, paths and identifiers stay as written and the English original is kept ([Review language](https://docs.codeotter.io/docs/review-features#review-language), #439).
