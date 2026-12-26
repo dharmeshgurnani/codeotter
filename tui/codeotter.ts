@@ -1014,7 +1014,7 @@ async function main() {
     }
 
     if (!flags.json) {
-      console.log(`${c.dim}🦦 Fetching PR #${prRef}...${c.reset}`);
+      console.log(`${c.dim}🦦 Fetching PR ${/^\d+$/.test(prRef) ? "#" : ""}${prRef}...${c.reset}`);
     }
     try {
       const { pr, diff } = fetchPr(prRef);
