@@ -1,7 +1,7 @@
 // Running a review and posting its results.
 import { APP_URL, attribution, REPO_RE } from "./config.ts";
 import { store } from "./store.net.ts";
-import { createPrComment, forgeOf, ghAsApp, ghAsync, githubCommenter, isForgeRepo, parsePrUrl, prFetchSource, prUrlFor, readPr, readPrDiffAtHead, repos, validPrUrl } from "./git.ts";
+import { createPrComment, forgeOf, ghApi, ghAsApp, ghAsync, githubCommenter, isForgeRepo, parsePrUrl, prFetchSource, prUrlFor, readPr, readPrDiffAtHead, repos, validPrUrl } from "./git.ts";
 import { CHECKS_CONTEXT, checksFailed, checksFinished, checksStarted, keptOverrides, postCommitStatus, SHA_RE } from "./merge-checks.ts";
 import type { CheckOverride, StatusState } from "./merge-checks.ts";
 import { isLlmReady, llmConfig, metered, newUsage, s1Config } from "./models.ts";
@@ -691,19 +691,19 @@ export async function postInlineSuggestionsOnPr(r: InlineTarget, repo = repoOf(r
     return outcome(failed);
   }
 
-  const buildReviewArgs = (batch: InlineComment[], includeCommitId: boolean): string[] => [
-    "api", "--method", "POST", `repos/${repo}/pulls/${r.pr.number}/reviews`, "-f", "event=COMMENT",
-    "-f", `body=🦦 **CodeOtter Inline Suggestion${batch.length === 1 ? "" : "s"}** (${batch.length} committable fix${batch.length === 1 ? "" : "es"})`,
-    ...(includeCommitId && rawHeadSha ? ["-f", `commit_id=${rawHeadSha}`] : []),
-    ...batch.flatMap((c) => [
-      "-f", `comments[][path]=${c.path}`, "-F", `comments[][line]=${c.line}`, "-f", `comments[][side]=${c.side}`,
-      ...(c.startLine ? ["-F", `comments[][start_line]=${c.startLine}`, "-f", `comments[][start_side]=${c.side}`] : []),
-      "-f", `comments[][body]=${c.body}`,
-    ]),
-  ];
+  const reviewBody = (batch: InlineComment[], includeCommitId: boolean) => ({
+    event: "COMMENT",
+    body: `🦦 **CodeOtter Inline Suggestion${batch.length === 1 ? "" : "s"}** (${batch.length} committable fix${batch.length === 1 ? "" : "es"})`,
+    ...(includeCommitId && rawHeadSha ? { commit_id: rawHeadSha } : {}),
+    comments: batch.map((c) => ({
+      path: c.path, line: c.line, side: c.side,
+      ...(c.startLine ? { start_line: c.startLine, start_side: c.side } : {}),
+      body: c.body,
+    })),
+  });
   const postReview = async (batch: InlineComment[], pinned: boolean): Promise<unknown> => {
     try {
-      await ghAsApp(repo, buildReviewArgs(batch, pinned));
+      await ghApi(repo, "POST", `repos/${repo}/pulls/${r.pr.number}/reviews`, reviewBody(batch, pinned));
       return null;
     } catch (e) {
       const where = batch.length === 1 ? `${batch[0].path}:${batch[0].line}` : `${batch.length} comments`;

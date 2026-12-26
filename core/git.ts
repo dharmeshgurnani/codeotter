@@ -432,7 +432,7 @@ export async function prFetchSource(pr: { url: string; number: number; headRepo?
     || (await ghCliToken());
   return { url: `https://github.com/${repo}.git`, header: token ? `Basic ${Buffer.from(`x-access-token:${token}`).toString("base64")}` : "", ref: `refs/pull/${number}/head` };
 }
-async function ghApi<T = unknown>(repo: string, method: string, path: string, body?: unknown): Promise<T> {
+export async function ghApi<T = unknown>(repo: string, method: string, path: string, body?: unknown): Promise<T> {
   if (!REPO_RE.test(repo) || isForgeRepo(repo) || !path.startsWith(`repos/${repo}/`) || path.split(/[/?]/).some((x) => x === "." || x === "..")) throw new Error("Invalid GitHub API path");
   let dir = "";
   try {
