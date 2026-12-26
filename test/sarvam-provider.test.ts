@@ -49,7 +49,7 @@ test("sarvam: chat request, model list and System One wire", async (ctx) => {
   const chat = sent.find((s) => s.url.endsWith("/chat/completions"));
   assert.ok(chat);
   assert.equal(chat.auth, "Bearer sk-test");
-  assert.equal(chat.body.max_tokens, 16000, "Sarvam defaults glm5.3 to 2048 output tokens, so max_tokens is sent");
+  assert.equal(chat.body.max_tokens, 32000, "Sarvam defaults to 2048 output tokens and sarvam-105b reasons past 16000 on a medium diff, so max_tokens is sent");
   assert.equal(chat.body.max_completion_tokens, undefined);
   ctx.diagnostic("chat completions go to /v2 with a bearer key and an explicit max_tokens");
 

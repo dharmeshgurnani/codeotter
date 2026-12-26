@@ -99,6 +99,8 @@ test("Saaras captions", () => {
   const cues = toCues(said.map((text, i) => ({ text, start: i * 0.3, end: i * 0.3 + 0.25 })));
   assert.deepEqual(cues.map((c) => c.text), ["Introducing CodeOtter, an open source code review platform now running on Sarvam AI.", "Just plug in Token Factory."]);
   assert.equal(srt(cues), "1\n00:00:00,000 --> 00:00:03,850\nIntroducing CodeOtter, an open source code\nreview platform now running on Sarvam AI.\n\n2\n00:00:03,900 --> 00:00:05,350\nJust plug in Token Factory.\n");
+  const url = "https://github.com/dharmeshgurnani/codeotter/blob/main/README.md";
+  assert.equal(srt([{ start: 0, end: 1, text: url }]), `1\n00:00:00,000 --> 00:00:01,000\n${url}\n`);
   assert.deepEqual(toCues([{ text: "untimed", start: null, end: null }, { text: "word.", start: 0.5, end: 0.7 }]), [{ start: 0, end: 0.7, text: "untimed word." }]);
 });
 

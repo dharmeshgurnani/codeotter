@@ -115,10 +115,10 @@ const stamp = (s: number): string => {
 };
 
 const lines = (text: string): string => {
-  if (text.length <= LINE_CHARS) return text;
+  if (text.length <= LINE_CHARS || !text.includes(" ")) return text;
   const middle = text.length / 2;
   const spaces = [...text.matchAll(/ /g)].map((m) => m.index);
-  const at = spaces.reduce((best, i) => (Math.abs(i - middle) < Math.abs(best - middle) ? i : best), spaces[0]);
+  const at = spaces.reduce((best, i) => (Math.abs(i - middle) < Math.abs(best - middle) ? i : best));
   return `${text.slice(0, at)}\n${text.slice(at + 1)}`;
 };
 
