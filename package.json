@@ -63,7 +63,7 @@
     "blessed": "0.1.81",
     "hono": "5.0.5",
     "slice-ansi": "^10.0.1",
-    "wrap-ansi": "^10.0.2"
+    "wrap-ansi": "^11.0.0"
   },
   "devDependencies": {
     "@resvg/resvg-js": "^2.6.2",
