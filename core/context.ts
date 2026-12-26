@@ -294,6 +294,12 @@ export function shaMatch(a: string | null | undefined, b: string | null | undefi
   return sa.startsWith(sb) || sb.startsWith(sa);
 }
 
+export function commitsSince<C extends { sha: string }>(prCommits: C[], prevSha: string, headSha: string): { newCommits: C[]; rewritten: boolean } {
+  if (!prevSha || !headSha || shaMatch(prevSha, headSha)) return { newCommits: [], rewritten: false };
+  const prevIdx = prCommits.findIndex((cm) => shaMatch(cm.sha, prevSha));
+  return prevIdx >= 0 ? { newCommits: prCommits.slice(prevIdx + 1), rewritten: false } : { newCommits: prCommits, rewritten: true };
+}
+
 export async function fetchGitHistory(repo: string, pr: PullRequest): Promise<Required<GitHistory> & { prCommits: Required<GitCommit>[] }> {
   const prCommits = Array.isArray(pr.commits)
     ? pr.commits.map((c) => ({
