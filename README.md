@@ -8,6 +8,8 @@
 
 **Self-hosted · GitHub, GitLab, Gitea, Forgejo, Bitbucket, Azure DevOps · 6 scores from 0 to 100 · 9 merge gates**
 
+**Or run every part of the review on [Sarvam AI](#runs-on-sarvam):** Sarvam 105B reviews, Sarvam Prism scores and gates, Sarvam Translate posts it in 10 Indian languages.
+
 <img src="assets/videos/review-demo.gif" alt="npx codeotter review flags a one-line diff that removes a prototype-pollution guard as CRITICAL and suggests the fix" width="860" />
 
 <sub>One-line diff, one command: CodeOtter with the open-weight <code>Qwen 3.8 27B</code>, served through a local OpenAI-compatible gateway, catches a removed prototype-pollution guard. Recorded with <a href="bench/gif/review.tape">bench/gif/review.tape</a>.</sub>
@@ -165,10 +167,22 @@ Every part of a review can run on [Sarvam AI](https://www.sarvam.ai), on one `SA
 | Review, walkthrough, findings and inline suggestions | **Sarvam 105B** on Token Factory (`sarvam-105b`), or the GLM, DeepSeek, Gemma and Qwen models Token Factory serves |
 | 6 scores and 9 merge gates | **Sarvam Prism** (`sarvam-prism`) as the System One decision model |
 | Reviews in Hindi, Bengali, Tamil, Telugu, Kannada, Malayalam, Marathi, Gujarati, Punjabi or Odia | **Sarvam Translate** (`sarvam-translate:v1`) |
+| `AGENTS.md` review rules from a PDF coding standard, scanned or not | **Sarvam Document AI** ([`marketing/sarvam/rules.ts`](marketing/sarvam/rules.ts)) |
+| Demo voice-over and its captions | **Sarvam Bulbul** and **Saaras** ([`marketing/sarvam/`](marketing/sarvam/)) |
 
 1. **Settings → System → Model provider → Language model**: pick **Sarvam Token Factory**, model `sarvam-105b`, paste the key, **Test**.
 2. **System One**: pick **Sarvam Prism / Clef**, model `sarvam-prism`, paste the same key.
 3. Optional: **Repository settings → Review → Review language**.
+
+The review CodeOtter posted on a private copy of [#452](https://github.com/dharmeshgurnani/codeotter/pull/452), with `sarvam-105b`, Sarvam Prism and Review language set to Hindi:
+
+> **Verdict:** Changes requested · **Commit:** `4b1beda`
+>
+> यह पीआर इंक्रीमेंटल डेल्टा रिव्यू लॉजिक को ठीक करता है ताकि रीबेस या फ़ोर्स पुश के बाद री-रिव्यू बीच में प्राप्त बेस-ब्रांच कमिट्स को गलत तरीके से शामिल करने के बजाय पूरे पुल रिक्वेस्ट डिफ को कवर करे।
+>
+> `core/review.ts:L399` — **फिक्स्ड-कमेंट एक्सेप्टेंस फिर से लिखे गए इतिहास पर चलता है** (`MEDIUM`)
+
+Scores and gates came from Sarvam Prism: quality 88, correctness risk 26, 8 of 8 gates passed. Paths, code and the suggested fix stay as written.
 
 From the CLI: `SARVAM_API_KEY=... npx -y codeotter review --provider sarvam`. Guide: [Run CodeOtter on Sarvam](https://docs.codeotter.io/docs/sarvam?utm_source=github&utm_medium=readme). Demo: [CodeOtter on Sarvam AI](https://youtu.be/0OCK_vHp63U), voiced with Sarvam Bulbul ([marketing/sarvam/](marketing/sarvam/)). Built for Sarvam's Year-End Hackathon 2026, Open Initiative track.
 
