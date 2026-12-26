@@ -5,6 +5,7 @@
 ### Changes
 
 - **Inline suggestions on GitHub post as one review again.** A review with two or more inline comments was refused by GitHub (HTTP 422), so CodeOtter retried it twice and then posted one review per comment. The comments now go out together as one JSON request (#457).
+- **The verdict and summary match the findings the self-check keeps.** When the self-check dropped a finding, the summary still described it and the verdict still said **Changes requested**, with 0 findings under it. The model now restates its summary and verdict for the remaining findings ([Self-check](https://docs.codeotter.io/docs/review-features#self-check), #468).
 
 ## 0.17.0 (2026-12-26)
 
