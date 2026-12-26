@@ -46,7 +46,7 @@ The English original is stored with the translation. When Sarvam refuses or fail
 
 ## Self-check
 
-After a language model review, a second pass of the same model scores each finding 0–10 against the diff (wrong or unsupported, plausible, certain defect; a wrong suggested fix lowers the score). Findings below the minimum are dropped and the rest are ordered by score, which is shown on each finding. Setting: **Repository settings → Review → Self-check** (Off, 3, 5, 7; the default follows the [profile](#review-profile-and-minimum-severity): 5 with Balanced).
+After a language model review, a second pass of the same model scores each finding 0–10 against the diff (wrong or unsupported, plausible, certain defect; a wrong suggested fix lowers the score). Findings below the minimum are dropped and the rest are ordered by score, which is shown on each finding. When a finding is dropped, the same model rewrites its summary and verdict to match the findings that remain. Setting: **Repository settings → Review → Self-check** (Off, 3, 5, 7; the default follows the [profile](#review-profile-and-minimum-severity): 5 with Balanced).
 
 ## PR tools
 
