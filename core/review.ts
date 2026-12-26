@@ -10,7 +10,7 @@ import { acceptedSuggestions, blastRadius, dynamicContextFiles, extendDiffContex
 import { beforeHunk, parseDiff } from "./diff-parse.ts";
 import { errorMessage } from "./values.ts";
 import { relatedImpact, usableRelated } from "./related.ts";
-import { addRepoAccepted, extractHeadSha, fetchGitHistory, fetchLinkedIssues, getRepoAccepted, getRepoLearnings, effectiveRules, headFileTexts, headRulesRef, prGuide, postable, reviewConfig, shaMatch } from "./context.ts";
+import { addRepoAccepted, extractHeadSha, fetchGitHistory, fetchLinkedIssues, getRepoAccepted, getRepoLearnings, effectiveRules, headFileTexts, headRulesRef, prGuide, postable, reviewConfig, shaMatch, commitsSince } from "./context.ts";
 import { confirmFixedFindings, deriveSuggestionFromDetail, judge, REVIEW_SCORE_KEYS, S1_SCORES, scoreTriage, scoreWithSystemOne, verifyFindingsWithSystemOne } from "./engines.ts";
 import { agentLog, readsFiles } from "./agent.pi.ts";
 import type { AgentEntry, AgentLog } from "./agent.pi.ts";
@@ -41,7 +41,7 @@ export interface ReviewBody {
   walkthrough: WalkthroughItem[];
   translation?: ReviewTranslation;
 }
-export interface IncrementalInfo { prevSha: string; headSha: string; newCommits: IncrementalCommit[]; resolvedFindings: Finding[]; }
+export interface IncrementalInfo { prevSha: string; headSha: string; newCommits: IncrementalCommit[]; rewritten?: boolean; resolvedFindings: Finding[]; }
 export interface ReviewPending { scores: boolean; readyScores: Partial<Record<ScoreKey, number>>; gates: boolean; narrative: boolean; }
 export interface ReviewRecord {
   pr: PullRequest;
@@ -344,14 +344,10 @@ export async function startOrPollReview(ref: string, force: boolean, repo?: stri
       const prevFindings = (stored?.review?.findings || []).filter((f) => !f.dismissed);
       let incrementalCtx: IncrementalContext | null = null;
       if (stored && (prevSha || prevFindings.length > 0)) {
-        const prCommits = gitHistory.prCommits || [];
-        const prevIdx = prevSha ? prCommits.findIndex((cm) => shaMatch(cm.sha, prevSha)) : -1;
-        const hasNewSha = prevSha && currentHeadSha && !shaMatch(prevSha, currentHeadSha);
-        const newCommits = hasNewSha
-          ? (prevIdx >= 0 ? prCommits.slice(prevIdx + 1) : prCommits)
-          : [];
+        const hasNewSha = !!prevSha && !!currentHeadSha && !shaMatch(prevSha, currentHeadSha);
+        const { newCommits, rewritten } = commitsSince(gitHistory.prCommits || [], prevSha, currentHeadSha);
         let deltaDiff = "";
-        if (hasNewSha && newCommits.length > 0) {
+        if (!rewritten && newCommits.length > 0) {
           try {
             const cmp = isForgeRepo(prRepo) ? null : (JSON.parse(await ghAsync("api", `repos/${prRepo}/compare/${encodeURIComponent(prevSha)}...${encodeURIComponent(currentHeadSha)}`)) as { files?: ({ filename?: string; patch?: string } | null)[] });
             if (isForgeRepo(prRepo)) deltaDiff = await forgeOf(prRepo).compare(prRepo, prevSha, currentHeadSha);
@@ -367,9 +363,11 @@ export async function startOrPollReview(ref: string, force: boolean, repo?: stri
         const shortPrev = (prevSha || currentHeadSha || "prev").slice(0, 7);
         const shortHead = (currentHeadSha || prevSha || "head").slice(0, 7);
         const promptParts = [
-          `Incremental Review Delta: Reviewing new commits since ${shortPrev} -> ${shortHead} (${newCommits.length} new commit(s)).`,
+          rewritten
+            ? `Re-review after the branch was rewritten (rebase or force push) since ${shortPrev}; ${shortPrev} is not in the new history, so there is no incremental delta. Review the full pull request diff.`
+            : `Incremental Review Delta: Reviewing new commits since ${shortPrev} -> ${shortHead} (${newCommits.length} new commit(s)).`,
           ...(newCommits.length
-            ? [`New commits since ${shortPrev}:\n${newCommits.map((cm) => `- ${cm.sha} ${cm.message}`).join("\n")}`]
+            ? [`${rewritten ? "Pull request commits" : `New commits since ${shortPrev}`}:\n${newCommits.map((cm) => `- ${cm.sha} ${cm.message}`).join("\n")}`]
             : []),
           ...(prevFindings.length
             ? [
@@ -385,12 +383,15 @@ export async function startOrPollReview(ref: string, force: boolean, repo?: stri
           prevSha: shortPrev,
           headSha: shortHead,
           newCommits: newCommits.map((cm) => ({ sha: cm.sha, message: cm.message, ...(cm.author ? { author: cm.author } : {}) })),
+          ...(rewritten ? { rewritten } : {}),
         };
         incrementalCtx = {
           ...delta,
           prevFindings,
           deltaDiff,
-          summaryText: `Incremental Review Delta: ${shortPrev} -> ${shortHead} (${newCommits.length} new commits, ${prevFindings.length} prior findings checked)`,
+          summaryText: rewritten
+            ? `Re-review after rebase: ${shortPrev} -> ${shortHead} (full diff, ${prevFindings.length} prior findings checked)`
+            : `Incremental Review Delta: ${shortPrev} -> ${shortHead} (${newCommits.length} new commits, ${prevFindings.length} prior findings checked)`,
           promptBlock: promptParts.join("\n\n"),
         };
         live.incremental = { ...delta, resolvedFindings: stored.incremental?.resolvedFindings || [] };
