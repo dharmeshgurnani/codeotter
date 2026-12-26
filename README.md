@@ -156,6 +156,24 @@ Full guides: **[Quickstart](https://docs.codeotter.io/docs/quickstart?utm_source
 
 ---
 
+## Runs on Sarvam
+
+Every part of a review can run on [Sarvam AI](https://www.sarvam.ai), on one `SARVAM_API_KEY`:
+
+| Part of the review | Sarvam product |
+| :--- | :--- |
+| Review, walkthrough, findings and inline suggestions | **Sarvam 105B** on Token Factory (`sarvam-105b`), or the GLM, DeepSeek, Gemma and Qwen models Token Factory serves |
+| 6 scores and 9 merge gates | **Sarvam Prism** (`sarvam-prism`) as the System One decision model |
+| Reviews in Hindi, Bengali, Tamil, Telugu, Kannada, Malayalam, Marathi, Gujarati, Punjabi or Odia | **Sarvam Translate** (`sarvam-translate:v1`) |
+
+1. **Settings → System → Model provider → Language model**: pick **Sarvam Token Factory**, model `sarvam-105b`, paste the key, **Test**.
+2. **System One**: pick **Sarvam Prism / Clef**, model `sarvam-prism`, paste the same key.
+3. Optional: **Repository settings → Review → Review language**.
+
+From the CLI: `SARVAM_API_KEY=... npx -y codeotter review --provider sarvam`. Guide: [Run CodeOtter on Sarvam](https://docs.codeotter.io/docs/sarvam?utm_source=github&utm_medium=readme). Demo: [CodeOtter on Sarvam AI](https://youtu.be/0OCK_vHp63U), voiced with Sarvam Bulbul ([marketing/sarvam/](marketing/sarvam/)). Built for Sarvam's Year-End Hackathon 2026, Open Initiative track.
+
+---
+
 ## ✨ Features
 
 <table>
