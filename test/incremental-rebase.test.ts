@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-test("a rebased pull request gets no head-to-head delta", async (ctx) => {
+test("a re-review after a rebase, force push or merge gets no head-to-head delta", async (ctx) => {
   const home = mkdtempSync(join(tmpdir(), "codeotter-incremental-"));
   Object.assign(process.env, { CODEOTTER_HOME: home, CODEOTTER_UPDATE_CHECK: "0" });
   delete process.env.PB_URL;
