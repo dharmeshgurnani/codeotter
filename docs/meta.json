@@ -11,6 +11,7 @@
     "---Models---",
     "byok-config",
     "local-gguf-sidecar",
+    "sarvam",
     "---Git providers---",
     "forgejo",
     "gitea",
