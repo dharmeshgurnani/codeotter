@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Run CodeOtter on Sarvam.** A README section and a docs page show which part of a review each Sarvam product runs and how to set it up ([Run CodeOtter on Sarvam](https://docs.codeotter.io/docs/sarvam), #447).
 - **Reviews in Indian languages.** **Repository settings → Review → Review language** translates the summary, walkthrough and findings into Hindi, Bengali, Tamil, Telugu, Kannada, Malayalam, Marathi, Gujarati, Punjabi or Odia with Sarvam Translate, on the review page and in posted comments. Code, paths and identifiers stay as written and the English original is kept ([Review language](https://docs.codeotter.io/docs/review-features#review-language), #439).
 - **Checks come from the decision model only.** The review page and the posted comments no longer derive Title, Description and Issue requirements rows from scores or text length. Without a decision model those rows are absent (#427).
 - **A failed read of repository rules fails the review.** On GitHub, any error while reading `.codeotter.json`, `AGENTS.md` or `CLAUDE.md` counted as "no such file", so the review ran without them. Only a 404 does now (#427).

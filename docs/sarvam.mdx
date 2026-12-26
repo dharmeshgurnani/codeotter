@@ -1,0 +1,35 @@
+---
+title: Run CodeOtter on Sarvam
+description: Sarvam 105B writes the review, Sarvam Prism gives the scores and merge gates, Sarvam Translate translates it.
+---
+
+Every part of a CodeOtter review can run on [Sarvam AI](https://www.sarvam.ai) with one API key from [Sarvam's key management](https://indus.sarvam.ai/key-management).
+
+| Part of the review | Sarvam product | Setting |
+| --- | --- | --- |
+| Review, walkthrough, findings and inline suggestions | Sarvam 105B on Token Factory | **Language model** |
+| 6 scores and 9 merge gates | Sarvam Prism | **System One** |
+| Reviews in an Indian language | Sarvam Translate | **Translation** |
+
+## Language model
+
+On **Settings → System → Model provider**, open the **Language model** row and pick **Sarvam Token Factory**. The model is `sarvam-105b` by default; Token Factory also serves `glm5.3`, `glm5.3-flash`, `deepseekv4.1-flash-1214`, `gemma4` and `qwen38-27b`. Paste the key, save, and click **Test**.
+
+## System One
+
+Open the **System One** row and pick **Sarvam Prism / Clef** with the model `sarvam-prism`, and paste the same key. Prism then answers every scoring question and merge gate, and the language model is not asked for scores. See [Two review engines](/docs/dual-engine).
+
+## Translation
+
+The **Translation** row uses the Sarvam key of the language model when its own is empty. A repository is reviewed in another language only after an admin sets **Repository settings → Review → Review language**. See [Review language](/docs/review-features#review-language).
+
+## CLI and GitHub Action
+
+```bash
+export SARVAM_API_KEY=...
+npx -y codeotter review --provider sarvam
+```
+
+The GitHub Action takes `provider: sarvam` with the key in `api-key` ([GitHub Actions](/docs/github-action#standalone-action-inputs)).
+
+Sarvam may use requests to train its models unless the account opts out in its settings.

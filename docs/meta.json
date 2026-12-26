@@ -10,6 +10,7 @@
     "sign-in",
     "---Models---",
     "byok-config",
+    "sarvam",
     "local-gguf-sidecar",
     "---Git providers---",
     "forgejo",
