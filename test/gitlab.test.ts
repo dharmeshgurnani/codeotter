@@ -65,8 +65,8 @@ test("GitLab adapter and webhooks", async (ctx) => {
           { old_path: "new.md", new_path: "new.md", new_file: true, diff: "@@ -0,0 +1 @@\n+hi\n" },
         ]],
         ["GET", `${P}/merge_requests/7/commits`, () => [
-          { id: head, message: "second\n\nbody", author_name: "Dev", committed_date: "2026-11-02T00:00:00Z" },
-          { id: "a".repeat(40), message: "first", author_name: "Dev" },
+          { id: head, message: "second\n\nbody", author_name: "Dev", committed_date: "2026-11-02T00:00:00Z", parent_ids: ["a".repeat(40), "f".repeat(40)] },
+          { id: "a".repeat(40), message: "first", author_name: "Dev", parent_ids: ["0".repeat(40)] },
         ]],
         ["GET", `${P}/merge_requests/7`, () => ({ iid: 7, title: "Add cart", description: "Closes #3", state: "opened", draft: false, author: { username: "dev" }, updated_at: "2026-11-02T00:00:00Z", target_branch: "main", source_branch: "feat", sha: head, source_project_id: 9, target_project_id: 5, labels: ["backend"] })],
         ["GET", `${ORIGIN}/api/v4/projects/9`, () => ({ path_with_namespace: "dev/api-fork" })],
@@ -77,6 +77,7 @@ test("GitLab adapter and webhooks", async (ctx) => {
       assert.equal(pr.headRepo, "gitlab~dev/api-fork", "a fork's content is read from the fork");
       assert.deepEqual(pr.files, [{ path: "src/a.ts", additions: 2, deletions: 1 }, { path: "new.md", additions: 1, deletions: 0 }]);
       assert.deepEqual(pr.commits.map((c) => c.oid), ["a".repeat(40), head], "oldest first");
+      assert.deepEqual(pr.commits.map((c) => c.parents), [1, 2], "a merge commit keeps its two parents");
       assert.deepEqual([pr.state, pr.baseRefName, pr.headRefName, pr.labels[0]?.name, pr.author.login], ["OPEN", "main", "feat", "backend", "dev"]);
       const diff = await gl.diff(REPO, 7);
       assert.match(diff, /^diff --git a\/src\/a.ts b\/src\/a.ts\n--- a\/src\/a.ts\n\+\+\+ b\/src\/a.ts\n@@ -1,2 \+1,3 @@/);

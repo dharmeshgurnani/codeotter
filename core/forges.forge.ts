@@ -25,7 +25,7 @@ export interface ApiOptions {
   follow?: boolean;
 }
 export interface PrFile { path: string; additions: number; deletions: number }
-export interface PrCommit { oid: string; messageHeadline: string; messageBody: string; authors: { login: string }[]; committedDate: string }
+export interface PrCommit { oid: string; messageHeadline: string; messageBody: string; authors: { login: string }[]; committedDate: string; parents?: number }
 interface PrLabel { name: string }
 export interface PullRequest {
   number: number;
@@ -363,7 +363,7 @@ const pullRequest = (o: PullRequestInput): PullRequest => ({
 const names = (xs: unknown[]): string[] => [...new Set(xs.map((x) => (typeof x === "string" ? x.trim() : "")).filter(Boolean))];
 export const MERGED_MAX = 50;
 export const ownReview = (body: unknown) => /CodeOtter inline suggestion/i.test(String(body || "").replace(/\*/g, ""));
-const commit = (oid: string, message: string | undefined, login: string | undefined, date: string | undefined): PrCommit => ({ oid, messageHeadline: firstLine(message), messageBody: restLines(message), authors: [{ login: login || "" }], committedDate: date || "" });
+const commit = (oid: string, message: string | undefined, login: string | undefined, date: string | undefined, parents?: unknown[]): PrCommit => ({ oid, messageHeadline: firstLine(message), messageBody: restLines(message), authors: [{ login: login || "" }], committedDate: date || "", ...(Array.isArray(parents) ? { parents: parents.length } : {}) });
 const comment = (o: CommentInput): ForgeComment => ({ id: o.id, body: o.body || "", created_at: o.created_at || "", prNumber: o.prNumber || 0, user: { id: o.userId ?? "", login: o.login || "" } });
 const STATE: Record<string, Record<string, string>> = {
   bitbucket: { success: "SUCCESSFUL", failure: "FAILED", error: "FAILED", pending: "INPROGRESS" },
@@ -379,7 +379,7 @@ interface GiteaPull {
   requested_reviewers?: (GiteaUser | null)[] | null; requested_reviewers_teams?: ({ id?: number; name?: string } | null)[] | null; merged_at?: string | null;
 }
 interface GiteaFile { filename: string; additions?: number; deletions?: number }
-interface GiteaCommit { sha: string; commit?: { message?: string; author?: { name?: string; date?: string } }; author?: { login?: string } }
+interface GiteaCommit { sha: string; commit?: { message?: string; author?: { name?: string; date?: string } }; author?: { login?: string }; parents?: unknown[] }
 interface GiteaComment { id: number; body?: string; created_at?: string; html_url?: string; user?: GiteaUser }
 interface GiteaReview { id?: number; state?: string; user?: GiteaUser }
 interface GiteaReviewComment { id: number; body?: string; created_at?: string; html_url?: string; user?: GiteaUser; resolver?: GiteaUser | null; path?: string; position?: number; original_position?: number; diff_hunk?: string }
@@ -434,7 +434,7 @@ function gitea(id: string, f: AuthedConfig): Forge {
       if (commits.length && !commits.some((c) => c.sha === p.head?.sha)) throw new Error("The git server is updating this pull request after a push. Retry the review shortly.");
       return normalize(p, repo,
         files.map((x) => ({ path: x.filename, additions: Number(x.additions) || 0, deletions: Number(x.deletions) || 0 })),
-        commits.reverse().map((c) => commit(c.sha, c.commit?.message, c.author?.login || c.commit?.author?.name, c.commit?.author?.date)));
+        commits.reverse().map((c) => commit(c.sha, c.commit?.message, c.author?.login || c.commit?.author?.name, c.commit?.author?.date, c.parents)));
     },
     diff: (repo, n) => api<string>(`${r(repo)}/pulls/${n}.diff`, { as: "text" }),
     openPrs: async (repo) => (await list<GiteaPull>(`${r(repo)}/pulls?state=open`)).map((p) => normalize(p, repo)),
@@ -591,7 +591,7 @@ interface BbPull {
 }
 interface BbPage<T> { values?: T[]; next?: string }
 interface BbDiffstat { new?: { path?: string }; old?: { path?: string }; lines_added?: number; lines_removed?: number }
-interface BbCommit { hash: string; message?: string; author?: { user?: BbUser; raw?: string }; date?: string }
+interface BbCommit { hash: string; message?: string; author?: { user?: BbUser; raw?: string }; date?: string; parents?: unknown[] }
 interface BbComment { id: number; content?: { raw?: string }; created_on?: string; user?: BbUser; inline?: { path?: string; to?: number | null; from?: number | null } | null; parent?: { id?: number } | null; deleted?: boolean; resolution?: unknown }
 interface BbRepo { mainbranch?: { name?: string }; workspace?: { slug?: string }; full_name?: string; slug?: string }
 interface BbIssue { id?: number; title?: string; content?: { raw?: string }; state?: string; links?: { html?: { href?: string } }; kind?: string; priority?: string }
@@ -668,7 +668,7 @@ function bitbucket(id: string, f: AuthedConfig): Forge {
       const path = `${r(repo)}/pullrequests/${n}`;
       const [p, stat, commits] = await Promise.all([api<BbPull>(path), list<BbDiffstat>(`${path}/diffstat`), list<BbCommit>(`${path}/commits`)]);
       const files = stat.map((s) => ({ path: s.new?.path || s.old?.path || "", additions: Number(s.lines_added) || 0, deletions: Number(s.lines_removed) || 0 })).filter((x) => x.path);
-      return normalize(p, repo, files, commits.reverse().map((c) => commit(c.hash, c.message, login(c.author?.user) || String(c.author?.raw || "").replace(/\s*<.*>$/, ""), c.date)));
+      return normalize(p, repo, files, commits.reverse().map((c) => commit(c.hash, c.message, login(c.author?.user) || String(c.author?.raw || "").replace(/\s*<.*>$/, ""), c.date, c.parents)));
     },
     diff: (repo, n) => api<string>(`${r(repo)}/pullrequests/${n}/diff`, { as: "text", follow: true }),
     openPrs: async (repo) => (await list<BbPull>(`${r(repo)}/pullrequests?state=OPEN&fields=${enc("+values.reviewers,+values.participants")}`)).map((p) => normalize(p, repo)),
@@ -827,7 +827,7 @@ interface DcAnchor { path?: string; line?: number; lineType?: string; fileType?:
 interface DcComment { id: number; text?: string; createdDate?: number; author?: DcUser; version?: number; threadResolved?: boolean; comments?: (DcComment | null)[]; anchor?: DcAnchor | null }
 interface DcActivity { action?: string; comment?: DcComment; commentAnchor?: DcAnchor | null }
 interface DcCodeHit { repository?: DcRepoRef; file?: string | { path?: string }; hitContexts?: ({ line?: number; text?: string } | null)[][] }
-interface DcCommit { id: string; message?: string; author?: DcUser; authorTimestamp?: number }
+interface DcCommit { id: string; message?: string; author?: DcUser; authorTimestamp?: number; parents?: unknown[] }
 interface DcBranch { displayId?: string; latestCommit?: string }
 interface DcSegment { type?: string; lines?: { line: string }[] }
 interface DcHunk { sourceLine: number; sourceSpan: number; destinationLine: number; destinationSpan: number; segments?: DcSegment[] }
@@ -905,7 +905,7 @@ function bitbucketdc(id: string, f: AuthedConfig): Forge {
     async pr(repo, n) {
       const path = `${r(repo)}/pull-requests/${n}`;
       const [p, diff, commits] = await Promise.all([api<DcPull>(path), prDiff(repo, n), list<DcCommit>(`${path}/commits`)]);
-      return normalize(p, repo, diffStats(diff), commits.reverse().map((c) => commit(c.id, c.message, login(c.author) || c.author?.name, when(c.authorTimestamp))));
+      return normalize(p, repo, diffStats(diff), commits.reverse().map((c) => commit(c.id, c.message, login(c.author) || c.author?.name, when(c.authorTimestamp), c.parents)));
     },
     diff: prDiff,
     openPrs: async (repo) => (await list<DcPull>(`${r(repo)}/pull-requests?state=OPEN`)).map((p) => normalize(p, repo)),
@@ -1089,7 +1089,7 @@ interface AzChange {
   changeType?: string; originalPath?: string; sourceServerItem?: string;
   item?: { path?: string; isFolder?: boolean; gitObjectType?: string; objectId?: string; originalObjectId?: string };
 }
-interface AzCommit { commitId: string; comment?: string; author?: { name?: string; date?: string } }
+interface AzCommit { commitId: string; comment?: string; author?: { name?: string; date?: string }; parents?: unknown[] }
 interface AzComment {
   id: number; parentCommentId?: number; isDeleted?: boolean; commentType?: string; content?: string; publishedDate: string;
   author?: AzIdentity; _links?: { threads?: { href?: string } };
@@ -1223,7 +1223,7 @@ function azure(id: string, f: AuthedConfig): Forge {
     repoExists: (repo) => api(g(repo)).then(() => true),
     async pr(repo, n) {
       const [p, it, cs] = await Promise.all([api<AzPull>(`${g(repo)}/pullrequests/${n}`), lastIteration(repo, n), api<AzList<AzCommit> | null>(`${g(repo)}/pullRequests/${n}/commits?$top=500`)]);
-      const commits = (cs?.value || []).reverse().map((c) => commit(c.commitId, c.comment, c.author?.name, c.author?.date));
+      const commits = (cs?.value || []).reverse().map((c) => commit(c.commitId, c.comment, c.author?.name, c.author?.date, c.parents));
       if (commits.length && p.lastMergeSourceCommit?.commitId && commits.at(-1)?.oid !== p.lastMergeSourceCommit.commitId) throw new Error("Azure DevOps is updating this pull request after a push. Retry the review shortly.");
       return normalize(p, repo, diffStats(await prDiff(repo, n, it)), commits);
     },
@@ -1443,7 +1443,7 @@ interface GlMr {
   reviewers?: (GlUser | null)[]; merged_at?: string | null;
 }
 interface GlDiff { old_path?: string; new_path?: string; diff?: string; new_file?: boolean; deleted_file?: boolean; renamed_file?: boolean }
-interface GlCommit { id: string; message?: string; title?: string; author_name?: string; committed_date?: string; authored_date?: string }
+interface GlCommit { id: string; message?: string; title?: string; author_name?: string; committed_date?: string; authored_date?: string; parent_ids?: unknown[] }
 interface GlNote {
   id: number; body?: string; note?: string; created_at?: string; author?: GlUser; author_id?: number; system?: boolean; type?: string | null; noteable_type?: string;
   resolvable?: boolean; resolved?: boolean; position?: { new_path?: string; old_path?: string; new_line?: number | null; old_line?: number | null };
@@ -1524,7 +1524,7 @@ function gitlab(id: string, f: AuthedConfig): Forge {
       const [m, diffs, commits] = await Promise.all([api<GlMr>(path), prDiffs(repo, n), list<GlCommit>(`${path}/commits`)]);
       if (commits.length && m.sha && !commits.some((c) => c.id === m.sha)) throw new Error("GitLab is updating this merge request after a push. Retry the review shortly.");
       const pr = normalize(m, repo, diffStats(unified(diffs)),
-        commits.reverse().map((c) => commit(c.id, c.message || c.title, c.author_name, c.committed_date || c.authored_date)));
+        commits.reverse().map((c) => commit(c.id, c.message || c.title, c.author_name, c.committed_date || c.authored_date, c.parent_ids)));
       if (forked(m) && m.source_project_id) {
         const src = await api<GlProject | null>(`projects/${Number(m.source_project_id)}`).catch(() => null);
         if (src?.path_with_namespace && GL_PATH.test(src.path_with_namespace)) pr.headRepo = `${id}~${src.path_with_namespace}`;

@@ -48,4 +48,4 @@ Preconditions:
 - The review page may show `Repository files unavailable`. Expected: the stub git server has no TLS and git is hidden from the app, so the reviewer reads the diff only.
 - The scores are System One's. 55 is the language model's quality score; seeing it means the wrong engine scored.
 - Webhook and comment-triggered reviews are listed as entry points but not driven by this journey. Report them as not covered.
-- A re-review compares the stored head with the new one. After a rebase or force push the stored head is missing from the pull request's commits, so there is no delta and the comment reads `Re-review after rebase`. The journey does not rebase; report it as not covered.
+- A re-review compares the stored head with the new one. After a rebase or force push the stored head is missing from the pull request's commits, so there is no delta and the comment reads `Re-review after rebase`. A new merge commit does the same and reads `Re-review after merge`. The journey neither rebases nor merges; report both as not covered.
