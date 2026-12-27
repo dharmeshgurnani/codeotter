@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changes
+
+- **A re-review after merging the base into the branch reviews the pull request, not the base.** After **Update branch** or `git merge main`, the incremental delta ran from the last reviewed commit to the merge and carried the base branch's changes, which the review reported and used to resolve comments. A new merge commit now means a full-diff re-review, and the comment says **Re-review after merge** ([Incremental delta reviews](https://docs.codeotter.io/docs/review-features#incremental-delta-reviews), #455).
+
 ## 0.18.0 (2026-12-26)
 
 ### Changes
@@ -15,7 +19,6 @@
 - **sarvam-105b finishes reviews it used to cut off.** CodeOtter gave Sarvam models 16,000 output tokens, and `sarvam-105b` can spend all of them reasoning over a medium diff in one turn, so `codeotter pr` failed with "cut off at its output limit". Sarvam models now get 32,000 (#467).
 - **`codeotter pr <url>` names the pull request plainly.** It printed `Fetching PR #https://…`; the `#` now goes in front of a number only (#472).
 - **Saaras captions no longer repeat a long cue without spaces.** `marketing/sarvam/captions.ts` wrote a cue over 42 characters with no space, such as a URL, twice; it now stays on one line (#464).
-- **A re-review after merging the base into the branch reviews the pull request, not the base.** After **Update branch** or `git merge main`, the incremental delta ran from the last reviewed commit to the merge and carried the base branch's changes, which the review reported and used to resolve comments. A new merge commit now means a full-diff re-review, and the comment says **Re-review after merge** ([Incremental delta reviews](https://docs.codeotter.io/docs/review-features#incremental-delta-reviews), #455).
 
 ## 0.17.0 (2026-12-26)
 
