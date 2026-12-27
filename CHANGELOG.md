@@ -5,6 +5,7 @@
 ### Changes
 
 - **A re-review after merging the base into the branch reviews the pull request, not the base.** After **Update branch** or `git merge main`, the incremental delta ran from the last reviewed commit to the merge and carried the base branch's changes, which the review reported and used to resolve comments. A new merge commit now means a full-diff re-review, and the comment says **Re-review after merge** ([Incremental delta reviews](https://docs.codeotter.io/docs/review-features#incremental-delta-reviews), #455).
+- **The CLI posts its scorecard in the review language.** `codeotter pr <url> --lang ta-IN --post-comment` posted a Tamil summary under English headings, metric names, assessments, gate statuses and footer. The whole scorecard is now in the review language; English reviews post the same text as before ([CLI](https://docs.codeotter.io/docs/cli), #479).
 
 ## 0.18.0 (2026-12-26)
 

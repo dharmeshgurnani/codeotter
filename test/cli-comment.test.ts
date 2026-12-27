@@ -102,4 +102,23 @@ test("CLI PR comment: scorecard Markdown", async (ctx) => {
   ctx.diagnostic("multiline suggestions stay indented inside their list item and do not swallow later findings");
   assert.ok(base.endsWith("*Generated autonomously by [CodeOtter](https://github.com/dharmeshgurnani/CodeOtter)*"));
   ctx.diagnostic("the comment ends with the footer link");
+
+  const { POSTED } = await import("../core/language.ts");
+  const posted: readonly string[] = POSTED;
+  const missing: string[] = [];
+  const tamil = (s: string) => (posted.includes(s) ? "த" : (missing.push(s), s));
+  const translated = cli.formatMarkdownComment(
+    review({
+      summary: "சுருக்கம்",
+      scores: { quality: 80, correctness_risk: 30, test_coverage: 55, readability: 70, pr_hygiene: 90 },
+      gates: [{ id: "title", label: "தலைப்பு", pass: true, explanation: "95% yes" }, { id: "tests", label: "சோதனை", pass: false, explanation: "10% yes" }],
+      findings: [{ file: "a.ts", line: 3, severity: "warning", title: "பிழை", detail: "விவரம்", suggestion: "" }],
+    }),
+    S1_SCORES,
+    tamil,
+  );
+  assert.deepEqual(missing, []);
+  const left = translated.replace(/codeotter:scores|\(https:\/\/github\.com\/dharmeshgurnani\/CodeOtter\)|CodeOtter|a\.ts/g, "").match(/[A-Za-z]{2,}/g);
+  assert.equal(left, null, `English left in the translated scorecard: ${left?.join(", ")}`);
+  ctx.diagnostic("a translated scorecard says every fixed text through POSTED and keeps no English");
 });

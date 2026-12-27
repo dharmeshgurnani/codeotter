@@ -14,7 +14,7 @@ import { isTestFile } from "../core/test-files.ts";
 import { isRecord } from "../core/values.ts";
 import { starLineOnce } from "./star-line.ts";
 import type { ScoreKey, Severity } from "../core/engines.ts";
-import type { LanguageDetection } from "../core/language.ts";
+import type { LanguageDetection, ReviewTranslation, Say } from "../core/language.ts";
 
 export type DiffFile = { path: string; additions: number; deletions: number };
 export type DiffOptions = { staged?: boolean; base?: string | null; paths?: readonly string[] | null };
@@ -37,6 +37,7 @@ export type LocalReview = {
   walkthrough: { file: string; change: string }[];
   model?: string;
   detection?: LanguageDetection;
+  translation?: ReviewTranslation;
 };
 type ErrorLike = { message?: string; cause?: { code?: unknown }; stderr?: unknown };
 
@@ -451,7 +452,7 @@ function renderScorecard(result: LocalReview) {
   }
 }
 
-function formatMarkdownComment(result: LocalReview, levels: Record<ScoreKey, string[]>) {
+function formatMarkdownComment(result: LocalReview, levels: Record<ScoreKey, string[]>, t: Say = (s) => s) {
   const { scores, blast, gates, summary, findings } = result;
   const rows: [string, ScoreKey, number | undefined][] = [
     ["Quality", "quality", scores.quality],
@@ -463,30 +464,30 @@ function formatMarkdownComment(result: LocalReview, levels: Record<ScoreKey, str
   ];
   const lines = [
     `<!-- codeotter:scores -->`,
-    `### 🦦 CodeOtter — AI Review & Scorecard`,
+    `### 🦦 CodeOtter — ${t("AI Review & Scorecard")}`,
     "",
-    `| Metric | Score | Assessment |`,
+    `| ${t("Metric")} | ${t("Score")} | ${t("Assessment")} |`,
     `| :--- | :---: | :--- |`,
-    ...rows.map(([label, key, score]) => `| **${label}** | **${score}** / 100 | ${levels[key][Math.min(4, Math.round(Number(score) / 25))]} |`),
+    ...rows.map(([label, key, score]) => `| **${t(label)}** | **${score}** / 100 | ${t(levels[key][Math.min(4, Math.round(Number(score) / 25))])} |`),
     "",
   ];
 
   if (gates.length) {
-    lines.push("#### 🛡️ Pre-Merge Gate Status", "| Gate | Status | Details |", "| :--- | :---: | :--- |");
+    lines.push(`#### 🛡️ ${t("Pre-Merge Gate Status")}`, `| ${t("Gate")} | ${t("Status")} | ${t("Details")} |`, "| :--- | :---: | :--- |");
     for (const g of gates) {
-      lines.push(`| **${g.label}** | ${g.pass ? "✅ Passed" : "❌ Failed"} | ${g.explanation} |`);
+      lines.push(`| **${g.label}** | ${g.pass ? `✅ ${t("Passed")}` : `❌ ${t("Failed")}`} | ${g.explanation.replace(/ yes$/, ` ${t("yes")}`)} |`);
     }
     lines.push("");
   }
 
   if (summary) {
-    lines.push("#### 📝 Summary", summary, "");
+    lines.push(`#### 📝 ${t("Summary")}`, summary, "");
   }
 
   if (findings.length) {
-    lines.push(`#### 🔍 Key Findings (${findings.length})`);
+    lines.push(`#### 🔍 ${t("Key Findings")} (${findings.length})`);
     for (const f of findings) {
-      lines.push(`- **[${f.severity.toUpperCase()}]** \`${f.file}${f.line ? `:${f.line}` : ""}\`: **${f.title}**`);
+      lines.push(`- **[${t(f.severity.toUpperCase())}]** \`${f.file}${f.line ? `:${f.line}` : ""}\`: **${f.title}**`);
       if (f.detail) lines.push(`  ${f.detail}`);
       if (f.suggestion) {
         const indentedSuggestion = f.suggestion
@@ -499,7 +500,7 @@ function formatMarkdownComment(result: LocalReview, levels: Record<ScoreKey, str
     lines.push("");
   }
 
-  lines.push("---", "*Generated autonomously by [CodeOtter](https://github.com/dharmeshgurnani/CodeOtter)*");
+  lines.push("---", `*${t("Generated autonomously by")} [CodeOtter](https://github.com/dharmeshgurnani/CodeOtter)*`);
   return lines.join("\n");
 }
 
@@ -508,7 +509,8 @@ const SCORES_MARKER = "<!-- codeotter:scores -->";
 async function prCommentBody(result: LocalReview): Promise<string> {
   const { attribution } = await import("../core/config.ts");
   const { S1_SCORES } = await import("../core/engines.ts");
-  return formatMarkdownComment(result, S1_SCORES) + attribution();
+  const { sayer } = await import("../core/language.ts");
+  return formatMarkdownComment(result, S1_SCORES, sayer(result)) + attribution();
 }
 
 export type GhRunner = (args: string[], input?: string) => string;

@@ -147,6 +147,7 @@ export async function reviewDiff({ title = "Local changes", body = "", diff, fil
     findings: told ? told.findings.map(shownFinding) : findings,
     walkthrough: told ? told.walkthrough.map((w) => ({ file: w.file, change: w.translation ?? w.change })) : review.walkthrough,
     ...(lang ? { language: lang } : {}),
+    ...(told?.translation ? { translation: told.translation } : {}),
     ...(detection ? { detection } : {}),
     engines, model: [engines.llm, engines.s1].filter(Boolean).join(" + "),
   };

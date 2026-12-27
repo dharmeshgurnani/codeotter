@@ -60,6 +60,12 @@ test("--lang auto reviews in the language of the latest commit message", async (
   assert.deepEqual(hindi.detection, { language: "hi-IN", detected: "hi-IN", script: "Deva", reason: "detected" });
   assert.equal(hindi.summary, "[hi] Counts one item too many.");
   ctx.diagnostic("a Hindi commit message: the review is translated to Hindi");
+  const { prCommentBody } = await import("../tui/codeotter.ts");
+  const posted = await prCommentBody(hindi);
+  assert.match(posted, /### 🦦 CodeOtter — \[hi\] AI Review & Scorecard/);
+  assert.match(posted, /\| \[hi\] Metric \| \[hi\] Score \| \[hi\] Assessment \|/);
+  assert.match(posted, /#### 📝 \[hi\] Summary/);
+  ctx.diagnostic("the scorecard the CLI posts carries the translated headings, not only the summary");
 
   sent.length = 0;
   const english = await runReview(diff, { files, guide: null, lang: "auto", detectFrom: { body: "" } });

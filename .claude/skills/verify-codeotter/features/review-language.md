@@ -61,5 +61,5 @@ Preconditions:
 - Auto reads the title and description stored with the review, which a re-run does not fetch again; an edited description changes the language only when the pull request is read anew.
 - Sarvam calls romanized Hindi `hi-IN` with script `Latn`; the review is then in Devanagari Hindi.
 - A review stored before the labels were translated posts English labels until it is re-run.
-- `codeotter review --lang hi-IN` translates the CLI review's summary, walkthrough and findings; it takes the key from `SARVAM_API_KEY` or a saved Sarvam key, never from `--key`.
+- `codeotter review --lang hi-IN` translates the CLI review's summary, walkthrough and findings; it takes the key from `SARVAM_API_KEY` or a saved Sarvam key, never from `--key`. `codeotter pr --post-comment` posts the scorecard through `formatMarkdownComment()` with `sayer()` over the `translation` `reviewDiff()` returns; a fixed text missing from `POSTED` stays English (`test/cli-comment.test.ts` catches it).
 - `codeotter review --lang auto` identifies the language of the latest commit message of the reviewed range (`latestCommitMessage()` in `tui/codeotter.ts`, passed to `reviewDiff()` as `detectFrom`); `--diff` has none and reviews in English. Not driven by the journey: `test/cli-auto-language.test.ts` covers it.

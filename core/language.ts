@@ -251,6 +251,8 @@ export const POSTED = [
   "passed", "warning", "Running checks", "Checks not run",
   "files", "more modified files", "Cohorts", "Hotspot", "Blast radius impact", "Test files", "Verifying cohort changes", "No test coverage in diff",
   "Outside", "uses", "used by", "usages in repositories not assigned to you",
+  "AI Review & Scorecard", "Blast Radius", "Correctness Risk", "Test Coverage", "PR Hygiene", "Pre-Merge Gate Status", "Details", "Key Findings",
+  "CRITICAL", "WARNING", "SUGGESTION", "NOTE", "Generated autonomously by",
 ] as const;
 export type Say = (text: string) => string;
 export interface ReviewTranslation { language: ReviewLanguage; summary: string; labels?: Record<string, string> }
