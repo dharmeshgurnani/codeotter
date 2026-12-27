@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.18.1 (2026-12-27)
+
 ### Changes
 
 - **A re-review after merging the base into the branch reviews the pull request, not the base.** After **Update branch** or `git merge main`, the incremental delta ran from the last reviewed commit to the merge and carried the base branch's changes, which the review reported and used to resolve comments. A new merge commit now means a full-diff re-review, and the comment says **Re-review after merge** ([Incremental delta reviews](https://docs.codeotter.io/docs/review-features#incremental-delta-reviews), #455).
