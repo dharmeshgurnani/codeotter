@@ -47,7 +47,7 @@ export function agentLog(): AgentLog {
 export const entryFor = (entry: AgentEntry, allRelated: boolean): AgentEntry =>
   allRelated ? entry
     : entry.type === "text" || entry.type === "thinking" ? { ...entry, text: "" }
-    : entry.type === "tool" && (entry.name === "submit_review" || entry.status === "writing") ? { ...entry, input: "", output: "" }
+    : entry.type === "tool" && (entry.name.startsWith("submit_") || entry.status === "writing") ? { ...entry, input: "", output: "" }
     : entry;
 export const updateFor = (u: AgentUpdate, allRelated: boolean): AgentUpdate | null =>
   allRelated ? u : "entry" in u ? { i: u.i, entry: entryFor(u.entry, false) } : null;
@@ -98,16 +98,16 @@ function record(log: AgentLog, secrets: string[]): (e: AgentEvent) => void {
 const str = (description: string) => ({ type: "string", description });
 const int = (description: string) => ({ type: "integer", description });
 const object = (properties: Record<string, object>, required: string[]) => ({ type: "object", properties, required });
-function fileTools(files: RepoFiles, budget: number, perCall: number): AgentTool[] {
+function fileTools(files: RepoFiles, budget: number, perCall: number, final: string): AgentTool[] {
   let left = budget;
   const asked = new Set<string>();
   const tool = (name: string, description: string, parameters: object, run: (a: Record<string, unknown>) => Promise<string> | string): AgentTool => ({
     name, label: name, description, parameters,
     async execute(_id, params) {
       const call = `${name} ${JSON.stringify(params)}`;
-      if (asked.has(call)) throw new Error("Same call as before: its answer is above. Call submit_review, or look at something else");
+      if (asked.has(call)) throw new Error(`Same call as before: its answer is above. Call ${final}, or look at something else`);
       asked.add(call);
-      if (left <= 0) throw new Error("Reading budget used up: call submit_review with what you know");
+      if (left <= 0) throw new Error(`Reading budget used up: call ${final} with what you know`);
       const out = cut(await run(params as Record<string, unknown>), Math.min(perCall, left));
       left -= out.length;
       return { content: [{ type: "text", text: out }], details: undefined };
@@ -145,10 +145,16 @@ const STEPS = { hosted: 24, local: 8 };
 const RUN_MS = 45 * 60e3;
 const MAX_REFUSED = 3;
 export const readsFiles = (c: LlmConfig): boolean => c.api !== "codereviewer" && c.local?.readsFiles !== false;
+export interface FinalTool { name: string; description: string; parameters: object; keys: string[]; placeholder: Record<string, unknown>; received: string; nudge: string }
+const reviewFinal = (submit: SubmitShape): FinalTool => ({
+  name: "submit_review", description: "Hand in the finished review. Call it once, last.", parameters: submitParameters(submit),
+  keys: ["summary", "findings"], placeholder: accepted(submit), received: "Review received", nudge: "That was not a review. Call submit_review with the finished review.",
+});
 export interface AgentRun<T> {
   prompt: string;
   c: LlmConfig;
   submit: SubmitShape;
+  final?: FinalTool;
   accept: (args: Record<string, unknown>) => T;
   files?: RepoFiles | null;
   note?: string;
@@ -156,7 +162,7 @@ export interface AgentRun<T> {
   secrets?: string[];
   codereviewer: CodeReviewerInput;
 }
-export async function runReviewAgent<T>({ prompt, c, submit, accept, files = null, note = "", log = null, secrets = [], codereviewer }: AgentRun<T>): Promise<T> {
+export async function runReviewAgent<T>({ prompt, c, submit, final = reviewFinal(submit), accept, files = null, note = "", log = null, secrets = [], codereviewer }: AgentRun<T>): Promise<T> {
   assertModel(c);
   const events = log || agentLog();
   const run = modelRun(c);
@@ -166,7 +172,7 @@ export async function runReviewAgent<T>({ prompt, c, submit, accept, files = nul
   let refusals = 0;
   let steps = 0;
   const submitTool: AgentTool = {
-    name: "submit_review", label: "submit_review", description: "Hand in the finished review. Call it once, last.", parameters: submitParameters(submit),
+    name: final.name, label: final.name, description: final.description, parameters: final.parameters,
     prepareArguments(args) {
       try {
         result = { value: accept((args || {}) as Record<string, unknown>) };
@@ -175,12 +181,12 @@ export async function runReviewAgent<T>({ prompt, c, submit, accept, files = nul
         refusals++;
         throw e;
       }
-      return accepted(submit);
+      return final.placeholder;
     },
-    execute: async () => ({ content: [{ type: "text", text: "Review received" }], details: undefined, terminate: true }),
+    execute: async () => ({ content: [{ type: "text", text: final.received }], details: undefined, terminate: true }),
   };
-  const tools = [...(files ? fileTools(files, c.contextChars ? Math.floor(c.contextChars * 0.2) : 400000, c.contextChars ? Math.floor(c.contextChars * 0.08) : 30000) : []), submitTool];
-  const textTools = { names: tools.map((t) => t.name), final: submitTool.name, finalKeys: ["summary", "findings"] };
+  const tools = [...(files ? fileTools(files, c.contextChars ? Math.floor(c.contextChars * 0.2) : 400000, c.contextChars ? Math.floor(c.contextChars * 0.08) : 30000, final.name) : []), submitTool];
+  const textTools = { names: tools.map((t) => t.name), final: submitTool.name, finalKeys: final.keys };
   const say = (text: string) => agent.steer({ role: "user", content: text, timestamp: Date.now() });
 
   const agent = new Agent({
@@ -191,8 +197,8 @@ export async function runReviewAgent<T>({ prompt, c, submit, accept, files = nul
       : repairToolCalls(await run.stream(context, options, steps ? 2 : 0), textTools),
     beforeToolCall: async ({ toolCall, assistantMessage }) => {
       if (toolCall.name === submitTool.name) return undefined;
-      if (steps >= maxSteps - 1) return { block: true, reason: "No steps left: call submit_review" };
-      if (c.local?.contextTokens && assistantMessage.usage.totalTokens > c.local.contextTokens * 0.65) return { block: true, reason: "The context is nearly full: call submit_review with what you know" };
+      if (steps >= maxSteps - 1) return { block: true, reason: `No steps left: call ${final.name}` };
+      if (c.local?.contextTokens && assistantMessage.usage.totalTokens > c.local.contextTokens * 0.65) return { block: true, reason: `The context is nearly full: call ${final.name} with what you know` };
       return undefined;
     },
     finishTurn: ({ message }) => {
@@ -202,10 +208,10 @@ export async function runReviewAgent<T>({ prompt, c, submit, accept, files = nul
       const called = message.content.some((b) => b.type === "toolCall");
       if (!called || message.stopReason === "length") refusals++;
       if (!called) {
-        say("That was not a review. Call submit_review with the finished review.");
+        say(final.nudge);
       }
       if (result || steps >= maxSteps || refusals >= MAX_REFUSED) return { action: "end" };
-      if (steps === maxSteps - 1) say("This is your last step: call submit_review now.");
+      if (steps === maxSteps - 1) say(`This is your last step: call ${final.name} now.`);
       return called ? undefined : { action: "continue" };
     },
   });

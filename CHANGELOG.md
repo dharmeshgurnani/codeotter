@@ -4,6 +4,7 @@
 
 ### Changes
 
+- **The self-check reads the code before it keeps a finding.** It used to score each finding against the diff alone, so it could not refute a claim the diff does not show, such as "this variable is unused" when line 400 uses it. When the model can read the repository, the self-check is now a second agent run with the review's read, grep and list tools, the PR description and the repository guidelines, and its steps show in the review transcript. A finding it could not confirm scores 5 at most ([Self-check](https://docs.codeotter.io/docs/review-features#self-check), #483).
 - **A re-review after merging the base into the branch reviews the pull request, not the base.** After **Update branch** or `git merge main`, the incremental delta ran from the last reviewed commit to the merge and carried the base branch's changes, which the review reported and used to resolve comments. A new merge commit now means a full-diff re-review, and the comment says **Re-review after merge** ([Incremental delta reviews](https://docs.codeotter.io/docs/review-features#incremental-delta-reviews), #455).
 - **The CLI posts its scorecard in the review language.** `codeotter pr <url> --lang ta-IN --post-comment` posted a Tamil summary under English headings, metric names, assessments, gate statuses and footer. The whole scorecard is now in the review language; English reviews post the same text as before ([CLI](https://docs.codeotter.io/docs/cli), #479).
 

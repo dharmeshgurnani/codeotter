@@ -1,6 +1,7 @@
 // The review engines: prompts, scoring and normalising.
 import { askModel, askSystemOne } from "./models.ts";
 import { readsFiles, runReviewAgent } from "./agent.pi.ts";
+import type { FinalTool } from "./agent.pi.ts";
 import type { AgentLog } from "./agent.pi.ts";
 import type { RepoFiles } from "./repo-files.ts";
 import { blastRadius, compressDiff, splitHunks } from "./diff.ts";
@@ -464,9 +465,19 @@ ${compressDiff(diff, diffBudget).diff}`;
 }
 
 // <reflect>
+const checkTask = (pr: Pick<PullRequest, "number" | "title">): string => `You are checking another reviewer's findings on pull request #${pr.number} (${pr.title}). For each finding, score 0-10 how sure you are that it names a real, concrete problem that this diff introduces or leaves broken and that the author should fix: 0 = wrong, not supported by the diff, or a question or style preference; 5 = plausible but unproven; 10 = certain defect. A suggested fix that is wrong lowers the score.`;
+const findingList = (findings: Finding[]): string => findings.map((f, i) => `${i}. [${f.severity}] ${f.file}${f.line ? `:${f.line}` : ""}: ${f.title}\n${f.detail.slice(0, 800)}${f.suggestion ? `\nSuggested code:\n${f.suggestion.slice(0, 600)}` : ""}`).join("\n\n");
+function keepScored<F extends Finding>(findings: F[], given: unknown[], c: LlmConfig, r: Pick<ReviewSettings, "reflectMin">): (F & { confidence: number })[] {
+  const scores = new Map((given as ({ index?: unknown; score?: unknown } | null)[]).map((x): [number, number] => [Number(x?.index), Number(x?.score)]).filter(([i, v]) => Number.isInteger(i) && Number.isFinite(v)));
+  if (findings.some((_, i) => !scores.has(i))) throw new Error(`${c.provider}/${c.model} did not score every finding when checking them`);
+  return findings
+    .map((f, i) => ({ ...f, confidence: Math.max(0, Math.min(10, Math.round(scores.get(i)!))) / 10 }))
+    .filter((f) => f.confidence * 10 >= r.reflectMin)
+    .sort((a, b) => b.confidence - a.confidence);
+}
 export async function reflectFindings(pr: Pick<PullRequest, "number" | "title">, diff: string, c: LlmConfig, r: Pick<ReviewSettings, "diffChars" | "reflectMin">, findings: Finding[]): Promise<(Finding & { confidence: number })[]> {
-  const list = findings.map((f, i) => `${i}. [${f.severity}] ${f.file}${f.line ? `:${f.line}` : ""}: ${f.title}\n${f.detail.slice(0, 800)}${f.suggestion ? `\nSuggested code:\n${f.suggestion.slice(0, 600)}` : ""}`).join("\n\n");
-  const text = await askModel(`You are checking another reviewer's findings on pull request #${pr.number} (${pr.title}). For each finding, score 0-10 how sure you are that it names a real, concrete problem that this diff introduces or leaves broken and that the author should fix: 0 = wrong, not supported by the diff, or a question or style preference; 5 = plausible but unproven; 10 = certain defect. A suggested fix that is wrong lowers the score. Reply with ONLY a JSON object: {"scores":[{"index":0,"score":0-10,"why":"one sentence"}]}
+  const list = findingList(findings);
+  const text = await askModel(`${checkTask(pr)} Reply with ONLY a JSON object: {"scores":[{"index":0,"score":0-10,"why":"one sentence"}]}
 
 Findings:
 ${list}
@@ -479,12 +490,7 @@ ${compressDiff(diff, Math.max(0, Math.min(r.diffChars, c.contextChars ? c.contex
   } catch {
     throw new Error(`${c.provider}/${c.model} did not return valid JSON when checking its findings`);
   }
-  const scores = new Map((Array.isArray(out.scores) ? (out.scores as ({ index?: unknown; score?: unknown } | null)[]) : []).map((x): [number, number] => [Number(x?.index), Number(x?.score)]).filter(([i, v]) => Number.isInteger(i) && Number.isFinite(v)));
-  if (findings.some((_, i) => !scores.has(i))) throw new Error(`${c.provider}/${c.model} did not score every finding when checking them`);
-  return findings
-    .map((f, i) => ({ ...f, confidence: Math.max(0, Math.min(10, Math.round(scores.get(i)!))) / 10 }))
-    .filter((f) => f.confidence * 10 >= r.reflectMin)
-    .sort((a, b) => b.confidence - a.confidence);
+  return keepScored(findings, Array.isArray(out.scores) ? out.scores : [], c, r);
 }
 export async function restateReview(pr: Pick<PullRequest, "number" | "title">, c: LlmConfig, review: { summary: string; verdict?: Verdict }, kept: Finding[], dropped: Finding[]): Promise<{ summary: string; verdict: Verdict }> {
   const list = (fs: Finding[]) => (fs.length ? fs.map((f) => `- [${f.severity}] ${f.file}${f.line ? `:${f.line}` : ""}: ${f.title}`).join("\n") : "(none)");
@@ -558,10 +564,36 @@ export async function judge(pr: PullRequest, diff: string, c: LlmConfig, r: Revi
     codereviewer: { hunks: perHunk ? splitHunks(reviewed) : [] },
   });
   if (perHunk || !(r.reflectMin > 0) || !review.findings.length) return review;
-  const findings = await reflectFindings(pr, diff, c, r, review.findings);
+  const findings = await checkFindings(pr, diff, c, r, review.findings, guide, { ...access, files });
   const dropped = review.findings.filter((f) => !findings.some((k) => k.file === f.file && k.line === f.line && k.title === f.title));
   const { summary, verdict } = dropped.length ? await restateReview(pr, c, review, findings, dropped) : review;
   const reflected = ` Self-check kept ${findings.length} of ${review.findings.length} finding(s).`;
   return { ...review, findings, ...(verdict ? { verdict } : {}), summary: summary.slice(0, 2500 - reflected.length) + reflected };
+}
+const CHECK_FINAL: FinalTool = {
+  name: "submit_check", description: "Hand in a score for every finding. Call it once, last.",
+  parameters: { type: "object", properties: { scores: { type: "array", items: { type: "object", properties: { index: { type: "integer", description: "Number of the finding" }, score: { type: "number", minimum: 0, maximum: 10 }, why: { type: "string", description: "What you read that confirms or refutes it, in one sentence" } }, required: ["index", "score", "why"] } } }, required: ["scores"] },
+  keys: ["scores"], placeholder: { scores: [] }, received: "Check received", nudge: "That was not a check. Call submit_check with a score for every finding.",
+};
+export async function checkFindings(pr: Pick<PullRequest, "number" | "title" | "body">, diff: string, c: LlmConfig, r: Pick<ReviewSettings, "diffChars" | "reflectMin">, findings: Finding[], guide: Guide | null, access: AgentAccess = {}): Promise<(Finding & { confidence: number })[]> {
+  const files = readsFiles(c) ? access.files || null : null;
+  if (!files) return reflectFindings(pr, diff, c, r, findings);
+  const share = (part: number, max: number) => (c.contextChars ? Math.min(max, Math.floor(c.contextChars * part)) : max);
+  const body = (pr.body || "").trim().slice(0, share(0.05, 3000));
+  const rules = guide ? guide.text.slice(0, share(0.2, 20000)) : "";
+  const list = findingList(findings);
+  const context = `${body ? `\nPull request description:\n${body}\n` : ""}${rules ? `\nRepository guidelines from ${guide!.file}${rules.length < guide!.text.length ? " (cut to fit)" : ""}:\n${rules}\n` : "\nThis repository has no review guidelines.\n"}`;
+  const prompt = `${checkTask(pr)} Before you score a finding, use read, grep and list on the reviewed commit to confirm or refute it: read the flagged lines and the code around them; grep before you accept that something is unused, missing, never called or untested; for a finding that cites a repository rule, find that rule in the guidelines below, read the rest of them for a rule that allows or requires what the finding objects to, and when they name what enforces the rule (a lint rule, a test, a script), grep for it and read what it allows. A finding you could not confirm scores 5 at most. Finish by calling submit_check once with a score for every finding.
+${context}
+Findings:
+${list}
+
+Diff:
+${compressDiff(diff, Math.max(0, Math.min(r.diffChars, c.contextChars ? Math.floor(c.contextChars * 0.7) - list.length - context.length - 1000 : Infinity))).diff}`;
+  return runReviewAgent({
+    prompt, c: { ...c, temperature: 0 }, submit: { scores: [], checks: [], rules: false }, final: CHECK_FINAL,
+    accept: (args) => keepScored(findings, listOf(args.scores), c, r),
+    files, note: `Self-check of ${findings.length} finding${findings.length === 1 ? "" : "s"}`, log: access.log || null, secrets: access.secrets || [], codereviewer: { hunks: [] },
+  });
 }
 const isVerdict = (v: unknown): v is Verdict => v === "approve" || v === "comment" || v === "request_changes";

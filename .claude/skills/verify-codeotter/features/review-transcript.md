@@ -7,6 +7,7 @@ While a review runs, the review page streams the review agent's own events into 
 - `transcript-live` streams the agent's events from `api/review-stream` while the review runs.
 - `transcript-saved` shows the stored `transcript` once the run is over, or `No transcript` when there is none.
 - `transcript-error` ends in red with the model's error. A run that never calls `submit_review` fails the review.
+- `transcript-self-check` when the review has findings and the model reads files, a second run follows with the note `Self-check of N findings`, the same read tools and `submit_check`. A developer without every related repository sees no `submit_check` input.
 - `rerun-llm` `Re-run AI review` runs only the language model again.
 - `rerun-scores` `Re-run scores & merge gates` asks only System One again.
 - `rerun-all` `Re-run delta review` runs both again against the latest commits.
@@ -47,7 +48,7 @@ Preconditions:
 ## Gotchas
 
 - The live stream (`Collecting context`, a spinner on each tool) is almost never caught with the stub. Prove it with a slower model, or report it as not covered.
-- `Repository files unavailable` is expected here, because the app has no git and the stub has no TLS. The agent gets `submit_review` only.
+- `Repository files unavailable` is expected here, because the app has no git and the stub has no TLS. The agent gets `submit_review` only, and the self-check scores from the diff in one plain request, so `transcript-self-check` is not covered by the journey: `test/agent.test.ts` covers it.
 - Each re-run button stays disabled while its part runs, and the summary can appear before the run ends. Wait before acting on the result.
 - `Pre-merge checks` and `Blast radius details` are collapsed disclosures that `control page` cannot open by role. Read `gates` from `api/score`.
 - The catch-up poll may review #7 again by itself about two minutes after setup (see webhooks.md). Check `stub-requests.jsonl` timing before crediting a re-run button.

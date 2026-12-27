@@ -191,3 +191,40 @@ test("a viewer without every related repository sees the tool calls, not the mod
   assert.equal(updateFor({ i: 0, delta: "acme/secret" }, false), null);
   assert.deepEqual(entryFor({ type: "tool", id: "", name: "", input: "acme/secret", status: "writing", output: "" }, false), { type: "tool", id: "", name: "", input: "", status: "writing", output: "" });
 });
+
+test("the self-check is an agent: it reads the commit before scoring, and a review's log shows both runs", async () => {
+  const files = await open();
+  const log = agentLog();
+  const two = { ...good, findings: [...good.findings, { severity: "low", file: "src/math.ts", line: 1, title: "add is unused", detail: "Nothing calls add()" }] };
+  serve(
+    () => openAiStream([], [{ name: "submit_review", arguments: two }]),
+    () => openAiStream([], [{ name: "grep", arguments: { pattern: "add\\(" } }]),
+    () => openAiStream([], [{ name: "submit_check", arguments: { scores: [{ index: 0, score: 9, why: "subtracts" }] } }]),
+    () => openAiStream([], [{ name: "submit_check", arguments: { scores: [{ index: 0, score: 9, why: "subtracts" }, { index: 1, score: 0, why: "src/use.ts:2 calls add" }] } }]),
+    () => openAiStream(['{"summary":"Subtracts instead of adding.","verdict":"request_changes"}']),
+  );
+  const j = await judge(pr, diff, llm, { ...REVIEW_DEFAULTS, reflectMin: 5 }, { file: "AGENTS.md", text: "- Keep math pure." }, false, null, [], [], null, null, [], [], [], null, { files, log });
+  assert.deepEqual(j.findings.map((f) => [f.title, f.confidence]), [["Wrong operator", 0.9]]);
+  assert.match(j.summary, /Self-check kept 1 of 2 finding/);
+  assert.deepEqual(bodies[1].tools?.map((t) => t.function.name), ["read", "grep", "list", "submit_check"]);
+  const asked = JSON.stringify(bodies[1].messages);
+  assert.match(asked, /grep before you accept that something is unused/);
+  assert.match(asked, /Repository guidelines from AGENTS.md:\\n- Keep math pure\./);
+  assert.match(asked, /Pull request description:\\nwhy/);
+  assert.match(JSON.stringify(bodies[2].messages.at(-1)), /src\/use\.ts:2/);
+  assert.match(JSON.stringify(bodies[3].messages), /did not score every finding/);
+  assert.deepEqual(log.entries.flatMap((e) => (e.type === "start" ? [e.note || ""] : [])), ["", "Self-check of 2 findings"]);
+  assert.deepEqual(tools(log.entries), ["submit_review:ok", "grep:ok", "submit_check:error", "submit_check:ok"]);
+  assert.deepEqual(entryFor(log.entries.find((e) => e.type === "tool" && e.name === "submit_check" && e.status === "ok")!, false), { ...log.entries.find((e) => e.type === "tool" && e.name === "submit_check" && e.status === "ok")!, input: "", output: "" }, "a developer without every related repository sees no check arguments");
+});
+
+test("the self-check without repository files scores from the diff in one answer", async () => {
+  serve(
+    () => openAiStream([], [{ name: "submit_review", arguments: good }]),
+    () => openAiStream(['{"scores":[{"index":0,"score":8,"why":"subtracts"}]}']),
+  );
+  const j = await judge(pr, diff, llm, { ...REVIEW_DEFAULTS, reflectMin: 5 }, null, false);
+  assert.deepEqual(j.findings.map((f) => f.confidence), [0.8]);
+  assert.equal(bodies.length, 2);
+  assert.equal(bodies[1].tools, undefined);
+});
