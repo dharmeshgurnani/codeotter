@@ -7,7 +7,7 @@
 
 services:
   codeotter:
-    image: ghcr.io/dharmeshgurnani/codeotter:0.18.1
+    image: ghcr.io/dharmeshgurnani/codeotter:0.18.2
     environment:
       - SERVICE_URL_CODEOTTER_4747
       - APP_URL=${SERVICE_URL_CODEOTTER}

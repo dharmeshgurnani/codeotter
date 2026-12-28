@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.18.2 (2026-12-28)
+
 ### Changes
 
 - **A re-review on the same commit reviews the full diff and resolves nothing.** Re-running a review with nothing pushed since the last one took the incremental path with an empty delta: the model was told to review 0 new commits, the comment read **Incremental delta** `abc1234` → `abc1234` (0 new commits), and any earlier finding the model did not repeat was listed as resolved. Such a re-run now covers the full pull request diff, still checks the earlier findings, resolves none of them, and the comment says **Re-run on the same commit** ([Incremental delta reviews](https://docs.codeotter.io/docs/review-features#incremental-delta-reviews), #485).
