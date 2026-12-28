@@ -43,7 +43,7 @@ export interface ReviewBody {
   translation?: ReviewTranslation;
   detection?: LanguageDetection;
 }
-export interface IncrementalInfo { prevSha: string; headSha: string; newCommits: IncrementalCommit[]; rewritten?: boolean; merged?: boolean; resolvedFindings: Finding[]; }
+export interface IncrementalInfo { prevSha: string; headSha: string; newCommits: IncrementalCommit[]; rewritten?: boolean; merged?: boolean; rerun?: boolean; resolvedFindings: Finding[]; }
 export interface ReviewPending { scores: boolean; readyScores: Partial<Record<ScoreKey, number>>; gates: boolean; narrative: boolean; }
 export interface ReviewRecord {
   pr: PullRequest;
@@ -363,6 +363,7 @@ export async function startOrPollReview(ref: string, force: boolean, repo?: stri
       let incrementalCtx: IncrementalContext | null = null;
       if (stored && (prevSha || prevFindings.length > 0)) {
         const hasNewSha = !!prevSha && !!currentHeadSha && !shaMatch(prevSha, currentHeadSha);
+        const rerun = !!prevSha && !!currentHeadSha && !hasNewSha;
         const since = commitsSince(gitHistory.prCommits || [], prevSha, currentHeadSha);
         const { newCommits, rewritten } = since;
         let merged = since.merged;
@@ -381,11 +382,13 @@ export async function startOrPollReview(ref: string, force: boolean, repo?: stri
           } catch {}
           deltaDiff = merged ? "" : filterDiff(deltaDiff, rc).diff;
         }
-        const full = rewritten || merged;
+        const full = rewritten || merged || rerun;
         const shortPrev = (prevSha || currentHeadSha || "prev").slice(0, 7);
         const shortHead = (currentHeadSha || prevSha || "head").slice(0, 7);
         const promptParts = [
-          rewritten
+          rerun
+            ? `Re-run on the same commit ${shortHead}: nothing was pushed since the last review, so there is no incremental delta. Review the full pull request diff.`
+            : rewritten
             ? `Re-review after the branch was rewritten (rebase or force push) since ${shortPrev}; ${shortPrev} is not in the new history, so there is no incremental delta. Review the full pull request diff.`
             : merged
             ? `Re-review after a merge commit since ${shortPrev}; a merge can bring in base-branch changes that are not part of this pull request, so there is no incremental delta. Review the full pull request diff.`
@@ -409,12 +412,15 @@ export async function startOrPollReview(ref: string, force: boolean, repo?: stri
           newCommits: newCommits.map((cm) => ({ sha: cm.sha, message: cm.message, ...(cm.author ? { author: cm.author } : {}) })),
           ...(rewritten ? { rewritten } : {}),
           ...(merged ? { merged } : {}),
+          ...(rerun ? { rerun } : {}),
         };
         incrementalCtx = {
           ...delta,
           prevFindings,
           deltaDiff,
-          summaryText: full
+          summaryText: rerun
+            ? `Re-run on the same commit ${shortHead} (full diff, ${prevFindings.length} prior findings checked)`
+            : full
             ? `Re-review after ${rewritten ? "rebase" : "merge"}: ${shortPrev} -> ${shortHead} (full diff, ${prevFindings.length} prior findings checked)`
             : `Incremental Review Delta: ${shortPrev} -> ${shortHead} (${newCommits.length} new commits, ${prevFindings.length} prior findings checked)`,
           promptBlock: promptParts.join("\n\n"),
@@ -506,7 +512,7 @@ export async function startOrPollReview(ref: string, force: boolean, repo?: stri
       const finalIncremental = incrementalCtx && live.incremental && runLlm
         ? {
             ...live.incremental,
-            resolvedFindings: incrementalCtx.prevFindings.filter((pf) => {
+            resolvedFindings: live.incremental.rerun ? [] : incrementalCtx.prevFindings.filter((pf) => {
               const pfFile = String(pf.file || "").toLowerCase();
               const pfTitle = String(pf.title || "").toLowerCase().slice(0, 32);
               const stillPresent = review.findings.some((nf) => {

@@ -129,6 +129,8 @@ After a rebase or force push the last reviewed commit is no longer in the pull r
 
 The same holds when a new commit is a merge, such as **Update branch** on GitHub or `git merge main` and a push: a merge can bring in base-branch changes, so the re-review covers the full diff and the comment says **Re-review after merge**.
 
+Re-running a review when nothing was pushed since the last one has no delta either: it covers the full diff, checks the earlier findings, marks none of them resolved (the code did not change), and the comment says **Re-run on the same commit**.
+
 ### Resolve fixed comments
 
 On a re-review, CodeOtter's own inline comments that the push since fixed are resolved. A finding the re-review no longer reports is checked against the delta diff (a yes/no answer from the decision model, or the language model), and only the ones judged fixed are touched. What happens depends on the git server:

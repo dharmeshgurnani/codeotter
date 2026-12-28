@@ -1,4 +1,4 @@
-// An incremental re-review after a rebase, a force push or a merge reviews the full diff, not the base branch's commits.
+// An incremental re-review after a rebase, a force push, a merge or on the same commit reviews the full diff, not the base branch's commits.
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -33,7 +33,7 @@ test("a re-review after a rebase, force push or merge gets no head-to-head delta
   ctx.diagnostic("a merge commit among the new commits means no delta");
 
   const url = "https://github.com/acme/shop/pull/7";
-  const record = (incremental: { prevSha: string; headSha: string; newCommits: { sha: string; message: string }[]; rewritten?: boolean; merged?: boolean; resolvedFindings: [] }) => ({
+  const record = (incremental: { prevSha: string; headSha: string; newCommits: { sha: string; message: string }[]; rewritten?: boolean; merged?: boolean; rerun?: boolean; resolvedFindings: [] }) => ({
     pr: { url, number: 7, title: "bump", author: { login: "dev" }, baseRefName: "main", headRefName: "bump", changedFiles: 1, additions: 1, deletions: 1, files: [] },
     blast: { score: 10, files: 1, lines: 2, dirs: 1, hotspots: [], testFiles: 0, outsideCallers: 0, outsideFiles: 0 },
     review: { summary: "ok", verdict: "comment" as const, scores: { quality: 80, correctness_risk: 10, test_coverage: 50, readability: 80, pr_hygiene: 80 }, findings: [], walkthrough: [] },
@@ -48,5 +48,10 @@ test("a re-review after a rebase, force push or merge gets no head-to-head delta
   assert.match(formatScoresComment(afterMerge), /Re-review after merge:\*\* `aaaaaaa` → `eeeeeee` \(full diff\)/);
   const pushed = record({ prevSha: "aaaaaaa", headSha: "ccccccc", newCommits: [b, c], resolvedFindings: [] });
   assert.match(formatScoresComment(pushed), /Incremental delta:\*\* `aaaaaaa` → `ccccccc` \(2 new commits\)/);
-  ctx.diagnostic("posted comments say a rebased re-review covers the full diff");
+  const rerun = record({ prevSha: "ccccccc", headSha: "ccccccc", newCommits: [], rerun: true, resolvedFindings: [] });
+  for (const body of [formatScoresComment(rerun), formatReviewComment(rerun)]) {
+    assert.match(body, /Re-run on the same commit:\*\* `ccccccc` \(full diff\)/);
+    assert.doesNotMatch(body, /Incremental delta|new commits/);
+  }
+  ctx.diagnostic("posted comments say a rebased re-review or a same-commit re-run covers the full diff");
 });
