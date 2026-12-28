@@ -15,3 +15,12 @@ it("makes the logo and the Auth providers link real in-app links", async () => {
   expect(go).toHaveBeenCalledWith("/settings/oauth");
   expect(screen.getAllByAltText("CodeOtter")[0].closest("a")).toHaveAttribute("href", "/");
 });
+
+it("shows the PocketBase error instead of claiming sign-in is unconfigured", async () => {
+  const showcase = { headline: "", sub: "", groups: [] };
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ showcase, signInAvailable: true, configured: false, providers: [], error: "Storage 503: unavailable" })));
+  render(<LoginPage error="" onLogin={() => {}} go={() => {}} />);
+  expect(await screen.findByText("Storage 503: unavailable")).toBeInTheDocument();
+  expect(screen.queryByText(/Sign-in is not configured yet/)).not.toBeInTheDocument();
+  expect(screen.queryByText("Settings / System / Auth providers")).not.toBeInTheDocument();
+});

@@ -24,6 +24,7 @@ auth.get("/api/login", async (c) => {
   const file = join(import.meta.dirname, "..", "showcase.json");
   const showcase = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : { headline: "Code Otter", sub: "", groups: [] };
   let providers: { id: string; label: string }[] = [];
+  let error = "";
   if (PB_URL) {
     try {
       const m = await store.authMethods();
@@ -33,9 +34,11 @@ auth.get("/api/login", async (c) => {
         if (!p || (only && spec.pb !== SSO_PB)) return [];
         return [{ id, label: spec.pb === SSO_PB ? p.displayName || spec.label : spec.label }];
       });
-    } catch {}
+    } catch (e) {
+      error = errorMessage(e);
+    }
   }
-  return c.json({ showcase, signInAvailable: !!PB_URL, configured: providers.length > 0, providers });
+  return c.json({ showcase, signInAvailable: !!PB_URL, configured: providers.length > 0, providers, ...(error ? { error } : {}) });
 });
 
 auth.get("/api/me", async (c) => {

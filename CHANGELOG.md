@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **The sign-in page shows PocketBase auth-methods errors.** When the auth-methods lookup fails, `/api/login` now returns the error message instead of swallowing it, and the login page displays that error instead of saying sign-in is not configured yet (Refs #432).
+
 ## 0.18.2 (2026-12-28)
 
 ### Changes

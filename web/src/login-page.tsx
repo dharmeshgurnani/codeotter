@@ -10,7 +10,7 @@ export type Showcase = {
   sub: string;
   groups: { title: string; items: { label: string; hint?: string; href?: string }[] }[];
 };
-type LoginData = { showcase: Showcase; signInAvailable: boolean; configured: boolean; providers: { id: string; label: string }[] };
+type LoginData = { showcase: Showcase; signInAvailable: boolean; configured: boolean; providers: { id: string; label: string }[]; error?: string };
 
 export const GitHubMark = () => (
   <svg viewBox="0 0 16 16" className="size-5" fill="currentColor" aria-hidden="true">
@@ -119,7 +119,7 @@ export function LoginPage({ error, onLogin, go }: { error: string; onLogin: (pro
     return () => { alive = false; };
   }, []);
   const canLogin = !!d?.signInAvailable && !!d?.configured;
-  const reason = !d ? "" : !d.signInAvailable ? "Sign-in is not available on this instance." : !d.configured ? "Sign-in is not configured yet." : "";
+  const reason = !d ? "" : !d.signInAvailable ? "Sign-in is not available on this instance." : d.error ? d.error : !d.configured ? "Sign-in is not configured yet." : "";
 
   return (
     <div className="grid min-h-svh grid-cols-1 bg-white lg:grid-cols-[minmax(420px,5fr)_7fr]">
@@ -145,8 +145,8 @@ export function LoginPage({ error, onLogin, go }: { error: string; onLogin: (pro
               {`Continue with ${provider.label}`}
             </button>)}
             {reason && (
-              <p className="mt-4 text-sm text-neutral-500">
-                {reason}{!d?.configured && d?.signInAvailable && <> Set it up under <Link path="/settings/oauth" go={go} className="text-brand">Settings / System / Auth providers</Link>.</>}
+              <p className={`mt-4 text-sm ${d?.error ? "text-red-700" : "text-neutral-500"}`}>
+                {reason}{!d?.configured && !d?.error && d?.signInAvailable && <> Set it up under <Link path="/settings/oauth" go={go} className="text-brand">Settings / System / Auth providers</Link>.</>}
               </p>
             )}
             <p className="mt-8 text-xs leading-relaxed text-neutral-500">Only your public profile and email are requested. Reviews run on the model you configure; nothing is sent anywhere else.</p>
