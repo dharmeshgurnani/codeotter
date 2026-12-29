@@ -1247,9 +1247,10 @@ SETTINGS_PAGES.models = {
     const row = (m: LocalModel): Row => {
       const st = localStatus(m);
       const d = downloadState(m.id);
+      const ready = modelReady(m);
       const active = m.kind === "s1" ? s1.provider === m.id : llm.provider === `local_${m.id}`;
       const label = m.label.replace(" (local)", "");
-      const pct = st.state === "downloading" && d?.total ? Math.round((d.done / d.total) * 100) : undefined;
+      const pct = st.state === "downloading" && d?.active && d.total ? Math.round((d.done / d.total) * 100) : undefined;
       return {
         id: m.id,
         label,
@@ -1260,13 +1261,13 @@ SETTINGS_PAGES.models = {
           context: m.contextTokens ? `${m.contextTokens} tokens` : "",
           runtime: RUNTIME_LABEL[m.runtime] || m.runtime,
           device: deviceOf(m.runtime),
-          status: active ? { text: "Active", tone: "ok" } : st.state === "ready" ? { text: "Downloaded", tone: "ok" } : st.state === "downloading" ? { text: st.text, tone: "warn", ...(pct !== undefined ? { progress: pct } : {}) } : st.state === "missing" ? { text: "Not downloaded", tone: "muted" } : { text: st.text, tone: "warn" },
+          status: st.state === "error" ? { text: st.text, tone: "bad" } : active ? { text: "Active", tone: "ok" } : st.state === "ready" ? { text: "Downloaded", tone: "ok" } : st.state === "downloading" ? { text: st.text, tone: "warn", ...(pct !== undefined ? { progress: pct } : {}) } : { text: "Not downloaded", tone: "muted" },
         },
         actions: [
           st.state === "ready"
             ? { id: "use", label: "Use", icon: "check", variant: "default", ...(active ? { disabled: true } : {}) }
-            : { id: "download", label: "Download", icon: "download", variant: "default", ...(st.state === "downloading" ? { loading: true } : st.state === "missing" ? {} : { disabled: true }) },
-          { id: "delete", label: `Delete ${label}`, icon: "trash", iconOnly: true, danger: true, variant: "outline", ...(st.state === "ready" ? {} : { disabled: true }) },
+            : { id: "download", label: "Download", icon: "download", variant: "default", ...(st.state === "downloading" ? { loading: true } : {}) },
+          { id: "delete", label: `Delete ${label}`, icon: "trash", iconOnly: true, danger: true, variant: "outline", ...(ready && st.state !== "downloading" ? {} : { disabled: true }) },
         ],
         state: st.state,
       };
@@ -1276,8 +1277,20 @@ SETTINGS_PAGES.models = {
     const runtimeRows = Object.keys(RUNTIMES).map((name): Row => {
       const sc = Object.values(sidecars).find((x) => x.proc && x.ready && LOCAL[String(x.id)]?.runtime === name);
       const py = RUNTIMES[name].kind === "python";
+      const rd = downloadState(`runtime:${name}`);
       const installed = py ? existsSync(venvPython(name)) : existsSync(runtimeBin(name));
       const usedBy = [...new Set(Object.values(LOCAL).filter((m) => m.runtime === name).map((m) => (m.kind === "s1" ? "System One" : "Language model")))].join(", ");
+      const status: CellObject = rd?.active
+        ? { text: rd.label || "Installing", tone: "warn" }
+        : rd?.error
+        ? { text: rd.error, tone: "bad" }
+        : installed
+        ? { text: "Installed", tone: "ok" }
+        : py
+        ? (findPython() ? { text: "Created with the first download", tone: "muted" } : { text: "Needs Python 3.10+", tone: "warn" })
+        : runtimeAssets(name).length
+        ? { text: "Fetched with the first download", tone: "muted" }
+        : { text: `No build for ${process.platform}-${process.arch}`, tone: "bad" };
       return {
         id: name,
         label: name,
@@ -1285,10 +1298,11 @@ SETTINGS_PAGES.models = {
           runtime: { text: RUNTIME_LABEL[name] || name, info: py ? "Python venv built from the catalog's pip list; uses CUDA when available, else CPU." : `Prefers a discrete GPU via Vulkan; falls back to CPU. ${name === "laya" ? "S1_DEVICE" : "LLM_DEVICE"} overrides.` },
           usedBy,
           version: py ? "venv" : { text: RUNTIMES[name].version, mono: true },
-          status: installed ? { text: "Installed", tone: "ok" } : py ? (findPython() ? { text: "Created with the first download", tone: "muted" } : { text: "Needs Python 3.10+", tone: "warn" }) : runtimeAssets(name).length ? { text: "Fetched with the first download", tone: "muted" } : { text: `No build for ${process.platform}-${process.arch}`, tone: "bad" },
+          status,
           state: sc ? { text: `Running · ${LOCAL[String(sc.id)].label.replace(" (local)", "")}`, tone: "ok" } : { text: "Idle", tone: "muted" },
           device: deviceOf(name),
         },
+        state: rd?.active ? "downloading" : rd?.error ? "error" : installed ? "ready" : "missing",
       };
     });
     const poll = (rows: Row[]) => (rows.some((r) => r.state === "downloading") ? 2000 : 0);
@@ -1313,6 +1327,7 @@ SETTINGS_PAGES.models = {
         title: "Runtimes",
         description: "Processes that serve local models. Each downloads with the first model that needs it.",
         fields: [{ key: "rows", label: "Runtimes", type: "table", columns: [{ key: "runtime", label: "Runtime" }, { key: "usedBy", label: "Used by" }, { key: "version", label: "Version" }, { key: "status", label: "Status" }, { key: "state", label: "State" }, { key: "device", label: "Runs on" }] }],
+        poll: poll(runtimeRows),
       },
     ];
     return { sections, values: { llm: { rows: llmRows }, s1: { rows: s1Rows }, runtime: { rows: runtimeRows } } };
@@ -1323,12 +1338,14 @@ SETTINGS_PAGES.models = {
       const m = localModel(body);
       const haveModel = modelReady(m);
       if (!haveModel && !downloadState(m.id)?.active) downloadModel(m);
-      ensureRuntime(m.runtime).catch(() => {});
+      if (!downloadState(`runtime:${m.runtime}`)?.active) ensureRuntime(m.runtime).catch(() => {});
       return { message: haveModel ? `Installing the ${m.runtime} runtime…` : `Downloading ${m.label} (${m.sizeMB} MB)…` };
     },
     async use(body) {
       const m = localModel(body);
       if (!modelReady(m)) throw new Error(`${m.label} is not downloaded`);
+      const st = localStatus(m);
+      if (st.state === "error") throw new Error(st.text);
       if (sidecars[m.kind].id && sidecars[m.kind].id !== m.id) stopSidecar(m.kind);
       if (m.kind === "s1") await store.setSetting("s1", { provider: m.id });
       else await store.setSetting("llm", { provider: `local_${m.id}` });

@@ -43,6 +43,8 @@ Every model in `models.json` names a Hugging Face commit (`revision`, 40 hex cha
 
 The local-models manager installs a runtime when you download the first model that needs it. It tries the archives that `models.json` lists for your platform in order, keeps the first one that downloads and unpacks, and moves to the next only if that one fails. For `llama-server`, Windows x64, Linux x64 and Linux arm64 list a Vulkan build before a CPU build, macOS has one build each for Apple Silicon and Intel, and Windows arm64 has a CPU build only. `ggmlc laya` has one build each for Windows x64 (Vulkan), Linux x64 (Vulkan) and Apple Silicon (Metal) and no CPU-only build; on other platforms, pick a hosted decision model.
 
+If runtime installation fails (for example, an unreachable download, checksum mismatch, or missing Python 3.10+ for CodeReviewer), **Settings → System → Local models** displays the failure on both the downloaded model's row and the **Runtimes** table, and **Settings → System → Model provider** shows it in the local model's **Status** field instead of `Ready`. Click **Download** again on the model row to retry the runtime install.
+
 ### Device and Python overrides
 
 | Variable | Default | Purpose |

@@ -5,10 +5,10 @@ Settings › System › Local models lists the catalog of models that run on thi
 ## Sub-features
 
 - `models-list` shows `System One models`, `Language models` and `Runtimes`, each a table with size, context, runtime, `Runs on` and `Status`.
-- `models-download` fetches a model at its pinned revision with checksums, and its runtime with it; the row polls its progress.
+- `models-download` fetches a model at its pinned revision with checksums, and its runtime with it; the row polls its progress. If the runtime install fails, the row shows `Runtime install failed: <reason>` with `Download` enabled for retry instead of `Downloaded` / `Active`, and `Use` refuses to activate the model.
 - `models-use` makes a downloaded model active (`Active` badge) and stops the other sidecar of that kind.
 - `models-delete` removes the files; deleting the active model resets that engine's provider.
-- `models-runtime` shows each runtime (`ggmlc`, `llama.cpp`, `Python (PyTorch)`) as `Installed`, `Fetched with the first download`, `Created with the first download`, `Needs Python 3.10+` or `No build for <platform>`, and `Idle` or `Running · <model>`.
+- `models-runtime` shows each runtime (`ggmlc`, `llama.cpp`, `Python (PyTorch)`) as `Installed`, `Installing` (while in progress), the install error (when an install failed), `Fetched with the first download`, `Created with the first download`, `Needs Python 3.10+` or `No build for <platform>`, and `Idle` or `Running · <model>`.
 
 ## How to get to it (user POV)
 

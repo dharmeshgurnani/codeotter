@@ -73,19 +73,19 @@ export async function downloadFile(url: string, dest: string, key: string, sha25
     const ctl = new AbortController();
     let idle = setTimeout(() => ctl.abort(new Error("Download stalled: no data for 60 s")), 60000);
     const touch = () => { clearTimeout(idle); idle = setTimeout(() => ctl.abort(new Error("Download stalled: no data for 60 s")), 60000); };
-    let res = await fetch(url, { headers: have ? { range: `bytes=${have}-` } : {}, redirect: "follow", signal: ctl.signal });
-    if (res.status === 416) {
-      rmSync(part, { force: true });
-      have = 0;
-      res = await fetch(url, { redirect: "follow", signal: ctl.signal });
-    }
-    if (!res.ok && res.status !== 206) throw new Error(`Download failed: HTTP ${res.status}`);
-    const resumed = res.status === 206;
-    st.done = resumed ? have : 0;
-    st.total = st.done + Number(res.headers.get("content-length") || 0);
-    const out = createWriteStream(part, { flags: resumed ? "a" : "w" });
-    const counter = new Transform({ transform(chunk: Buffer, _e: BufferEncoding, cb: TransformCallback) { st.done += chunk.length; touch(); cb(null, chunk); } });
     try {
+      let res = await fetch(url, { headers: have ? { range: `bytes=${have}-` } : {}, redirect: "follow", signal: ctl.signal });
+      if (res.status === 416) {
+        rmSync(part, { force: true });
+        have = 0;
+        res = await fetch(url, { redirect: "follow", signal: ctl.signal });
+      }
+      if (!res.ok && res.status !== 206) throw new Error(`Download failed: HTTP ${res.status}`);
+      const resumed = res.status === 206;
+      st.done = resumed ? have : 0;
+      st.total = st.done + Number(res.headers.get("content-length") || 0);
+      const out = createWriteStream(part, { flags: resumed ? "a" : "w" });
+      const counter = new Transform({ transform(chunk: Buffer, _e: BufferEncoding, cb: TransformCallback) { st.done += chunk.length; touch(); cb(null, chunk); } });
       await pipeline(Readable.fromWeb(res.body as NodeReadableStream<Uint8Array>), counter, out);
     } finally {
       clearTimeout(idle);
@@ -115,14 +115,18 @@ const pyReady = new Set<string>();
 export const venvPython = (name: string): string => join(runtimeDir(name), "venv", process.platform === "win32" ? "Scripts/python.exe" : "bin/python");
 export async function ensureRuntime(name: string): Promise<string> {
   const rt: Runtime = RUNTIMES[name];
+  const key = `runtime:${name}`;
   if (rt.kind === "python") {
     const py = venvPython(name);
-    if (pyReady.has(name)) return py;
-    if (existsSync(py) && spawnSync(py, ["-c", "import torch, transformers"], { timeout: 120000, windowsHide: true }).status === 0) { pyReady.add(name); return py; }
-    const sys = findPython();
-    if (!sys) throw new Error("Python 3.10+ is needed for this model and was not found on PATH (set PR_SCORER_PYTHON)");
-    const key = `runtime:${name}`;
+    if (pyReady.has(name)) { downloads.delete(key); return py; }
+    if (existsSync(py) && spawnSync(py, ["-c", "import torch, transformers"], { timeout: 120000, windowsHide: true }).status === 0) { pyReady.add(name); downloads.delete(key); return py; }
     if (downloads.get(key)?.active) throw new Error("Runtime install already in progress");
+    const sys = findPython();
+    if (!sys) {
+      const msg = "Python 3.10+ is needed for this model and was not found on PATH (set PR_SCORER_PYTHON)";
+      downloads.set(key, { active: false, done: 0, total: 0, error: msg });
+      throw new Error(msg);
+    }
     const st: DownloadState = { active: true, done: 0, total: 0, error: "", label: "Installing Python packages" };
     downloads.set(key, st);
     try {
@@ -142,6 +146,7 @@ export async function ensureRuntime(name: string): Promise<string> {
       await run(py, ["-m", "pip", "install", "--quiet", "--upgrade", "pip"]);
       for (const step of rt.pip) await run(py, ["-m", "pip", "install", "--quiet", ...(step.index ? ["--index-url", step.index] : []), ...step.packages]);
       pyReady.add(name);
+      downloads.delete(key);
       return py;
     } catch (e) {
       st.error = errMessage(e);
@@ -151,27 +156,34 @@ export async function ensureRuntime(name: string): Promise<string> {
     }
   }
   const bin = runtimeBin(name);
-  if (existsSync(bin)) return bin;
-  const assets = runtimeAssets(name);
-  if (!assets.length) throw new Error(`No ${name} runtime for ${process.platform}-${process.arch}; use a hosted model`);
-  mkdirSync(runtimeDir(name), { recursive: true });
-  let last = "";
-  for (const asset of assets) {
-    const archive = join(runtimeDir(name), asset);
-    try {
-      if (!existsSync(archive)) await downloadFile(`${rt.source}${asset}`, archive, `runtime:${name}`, rt.sha256[asset] || "");
-      if (downloads.get(`runtime:${name}`)?.error) throw new Error(downloads.get(`runtime:${name}`)?.error);
-      await verifySha256(archive, rt.sha256[asset], asset);
-      execFileSync(TAR, ["-xf", asset], { cwd: runtimeDir(name) });
-      if (!existsSync(bin)) for (const d of readdirSync(runtimeDir(name))) { const inner = join(runtimeDir(name), d, process.platform === "win32" ? `${rt.bin}.exe` : rt.bin); if (existsSync(inner)) for (const f of readdirSync(join(runtimeDir(name), d))) renameSync(join(runtimeDir(name), d, f), join(runtimeDir(name), f)); }
-      if (existsSync(bin)) return bin;
-      last = `${asset} did not contain ${rt.bin}`;
-    } catch (e) {
-      last = errMessage(e);
-      rmSync(archive, { force: true });
+  if (existsSync(bin)) { downloads.delete(key); return bin; }
+  if (downloads.get(key)?.active) throw new Error("Runtime install already in progress");
+  try {
+    const assets = runtimeAssets(name);
+    if (!assets.length) throw new Error(`No ${name} runtime for ${process.platform}-${process.arch}; use a hosted model`);
+    mkdirSync(runtimeDir(name), { recursive: true });
+    downloads.delete(key);
+    let last = "";
+    for (const asset of assets) {
+      const archive = join(runtimeDir(name), asset);
+      try {
+        if (!existsSync(archive)) await downloadFile(`${rt.source}${asset}`, archive, key, rt.sha256[asset] || "");
+        if (downloads.get(key)?.error) throw new Error(downloads.get(key)?.error);
+        await verifySha256(archive, rt.sha256[asset], asset);
+        execFileSync(TAR, ["-xf", asset], { cwd: runtimeDir(name) });
+        if (!existsSync(bin)) for (const d of readdirSync(runtimeDir(name))) { const inner = join(runtimeDir(name), d, process.platform === "win32" ? `${rt.bin}.exe` : rt.bin); if (existsSync(inner)) for (const f of readdirSync(join(runtimeDir(name), d))) renameSync(join(runtimeDir(name), d, f), join(runtimeDir(name), f)); }
+        if (existsSync(bin)) { downloads.delete(key); return bin; }
+        last = `${asset} did not contain ${rt.bin}`;
+      } catch (e) {
+        last = errMessage(e);
+        rmSync(archive, { force: true });
+      }
     }
+    throw new Error(`Could not install the ${name} runtime: ${last}`);
+  } catch (e) {
+    downloads.set(key, { active: false, done: 0, total: 0, error: errMessage(e) });
+    throw e;
   }
-  throw new Error(`Could not install the ${name} runtime: ${last}`);
 }
 const hfUrl = (m: LocalModel, file: string) => `https://huggingface.co/${m.repo}/resolve/${m.revision}/${file}`;
 export async function downloadModel(m: LocalModel): Promise<void> {
@@ -205,6 +217,7 @@ export const localStatus = (m: LocalModel): LocalStatus => {
   if (d?.active) return { state: "downloading", text: `Downloading ${d.total ? Math.round((d.done / d.total) * 100) : 0}% (${Math.round(d.done / 1e6)} of ${d.total ? Math.round(d.total / 1e6) : m.sizeMB} MB)` };
   if (rd?.active && modelReady(m)) return { state: "downloading", text: rd.label || "Installing runtime" };
   if (d?.error) return { state: "error", text: `Download failed: ${d.error}` };
+  if (rd?.error && modelReady(m)) return { state: "error", text: `Runtime install failed: ${rd.error}` };
   if (modelReady(m)) return { state: "ready", text: sc.proc && sc.id === m.id ? `Ready · running on ${sc.device || "local"}` : "Ready" };
   return { state: "missing", text: `Not downloaded (${m.sizeMB} MB, ${m.license})` };
 };
