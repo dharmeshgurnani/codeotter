@@ -145,16 +145,16 @@ Full guides: **[Quickstart](https://docs.codeotter.io/docs/quickstart?utm_source
 
 ## 🦦 Why CodeOtter
 
-| | Typical hosted AI reviewer | **CodeOtter** |
+| | **CodeOtter** | Typical hosted AI reviewer |
 | :--- | :--- | :--- |
-| Price | $24–$30 per developer per month | **$0, free to self-host** |
-| Where your code goes | Vendor cloud | **Your server; never leaves it with local models** |
-| Air-gapped / offline | No | **Yes, once the runtimes and models are on disk: llama.cpp, ggmlc and CodeT5 sidecars** |
-| Models | Vendor's choice | **Claude, OpenAI, MiniMax, OpenRouter or any local GGUF** |
-| Scores | Prose opinions | **6 scores from 0 to 100 + 9 merge gates from a System 1 model** |
-| Git providers | Usually GitHub first | **GitHub, Forgejo, Gitea; GitLab, Bitbucket Cloud & Data Center and Azure DevOps stub-tested, not yet run against live servers** |
-| Team conventions | Config files per vendor | **Your existing `AGENTS.md` / `CLAUDE.md`** |
-| Source | Closed | **Open source, AGPL-3.0** |
+| Price | **$0, free to self-host** | $24–$30 per developer per month |
+| Where your code goes | **Your server; never leaves it with local models** | Vendor cloud |
+| Air-gapped / offline | **Yes, once the runtimes and models are on disk: llama.cpp, ggmlc and CodeT5 sidecars** | No |
+| Models | **Claude, OpenAI, MiniMax, OpenRouter or any local GGUF** | Vendor's choice |
+| Scores | **6 scores from 0 to 100 + 9 merge gates from a System 1 model** | Prose opinions |
+| Git providers | **GitHub, Forgejo, Gitea; GitLab, Bitbucket Cloud & Data Center and Azure DevOps stub-tested, not yet run against live servers** | Usually GitHub first |
+| Team conventions | **Your existing `AGENTS.md` / `CLAUDE.md`** | Config files per vendor |
+| Source | **Open source, AGPL-3.0** | Closed |
 
 ---
 
