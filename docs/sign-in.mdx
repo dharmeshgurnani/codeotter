@@ -107,3 +107,4 @@ SSO invites match only a verified email in an allowed domain. **Auto-admit** let
 - **Redirect URI mismatch**: the callback registered with the provider must equal the one in the dialog exactly, including `https` and no trailing slash. Check `APP_URL`.
 - **Row is disabled**: Forgejo, Gitea and GitLab need their server saved under **Git providers** first.
 - **"Not invited"**: the account signed in but has no invite. An owner adds one under **Manage accounts**.
+- **Storage error on the sign-in page**: if CodeOtter cannot read sign-in providers from PocketBase, the sign-in page shows the PocketBase error instead of "Sign-in is not configured yet." Check that PocketBase is running and reachable at `PB_URL`.
