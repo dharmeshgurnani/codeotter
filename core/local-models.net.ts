@@ -181,7 +181,8 @@ export async function ensureRuntime(name: string): Promise<string> {
     }
     throw new Error(`Could not install the ${name} runtime: ${last}`);
   } catch (e) {
-    downloads.set(key, { active: false, done: 0, total: 0, error: errMessage(e) });
+    const prev = downloads.get(key);
+    downloads.set(key, { ...prev, active: false, done: prev?.done ?? 0, total: prev?.total ?? 0, error: errMessage(e) });
     throw e;
   }
 }

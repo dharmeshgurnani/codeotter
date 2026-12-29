@@ -6,6 +6,12 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 
 const home = mkdtempSync(join(tmpdir(), "codeotter-local-runtime-error-"));
+const savedEnv = {
+  CODEOTTER_HOME: process.env.CODEOTTER_HOME,
+  PR_SCORER_DATA: process.env.PR_SCORER_DATA,
+  CODEOTTER_UPDATE_CHECK: process.env.CODEOTTER_UPDATE_CHECK,
+  PB_URL: process.env.PB_URL,
+};
 process.env.CODEOTTER_HOME = home;
 process.env.PR_SCORER_DATA = join(home, "data");
 process.env.CODEOTTER_UPDATE_CHECK = "0";
@@ -32,6 +38,7 @@ test("failed runtime install is shown on localStatus, Local models, and Model pr
     globalThis.fetch = realFetch;
     clearDownload(model.id);
     clearDownload(`runtime:${model.runtime}`);
+    for (const [k, v] of Object.entries(savedEnv)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
     rmSync(home, { recursive: true, force: true });
   });
 
@@ -102,6 +109,15 @@ test("failed runtime install is shown on localStatus, Local models, and Model pr
 
   const assets = runtimeAssets(model.runtime);
   if (assets.length) {
+    clearDownload(`runtime:${model.runtime}`);
+    globalThis.fetch = (async () => new Response("corrupt-archive", { status: 200, headers: { "content-length": "15" } })) as typeof fetch;
+    await assert.rejects(() => ensureRuntime(model.runtime), /Checksum mismatch/);
+    assert.match(downloadState(`runtime:${model.runtime}`)?.error || "", /Checksum mismatch/);
+    assert.equal(downloadState(`runtime:${model.runtime}`)?.label, "Verifying");
+    assert.equal(localStatus(model).state, "error");
+    assert.match(localStatus(model).text, /Runtime install failed:.*Checksum mismatch/);
+    ctx.diagnostic("download-time checksum failure preserves the Verifying label and records the error");
+
     clearDownload(`runtime:${model.runtime}`);
     for (const asset of assets) touch(join(runtimeDir(model.runtime), asset));
     await assert.rejects(() => ensureRuntime(model.runtime), /Checksum mismatch/);
