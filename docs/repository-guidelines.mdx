@@ -10,6 +10,7 @@ Every repository onboarded in CodeOtter is checked at its root, through its forg
 - **Zero configuration**: when either file (or both) exists, its guidelines are added to the review context.
 - **Enforced at the merge gate**: violations of architecture conventions, file structure or coding guidelines fail the `Repository guidelines` gate. A [local decision model](/docs/local-gguf-sidecar) skips this gate; use a hosted one to enforce guidelines.
 - **Per-repository control**: turn guideline enforcement on or off per repository with **Repository settings → Review guidelines**.
+- **Failed guide reads are shown**: if `AGENTS.md` or `CLAUDE.md` cannot be read through the forge API, Repository settings reports the read error instead of claiming no guide exists.
 - **Try a change on a branch**: set **Repository settings → Review → Rules source** to **Head branch** and a pull request from the same repository is reviewed with the guides of its head commit. A fork is always reviewed with the base branch's guides. See [Review rules and checks](/docs/repo-rules#rules-source).
 
 Releases before 0.10.0 read the guides from the pull request's head instead of its base.

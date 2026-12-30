@@ -303,9 +303,14 @@ export const SETTINGS_PAGES: Record<string, SettingsPage> = {
     async load({ org } = {}) {
       const list = (await repos()).filter((r) => !org || r.startsWith(`${org}/`));
       const items = await Promise.all(list.map(async (r) => {
-        const [files, rc, learnings, accepted] = await Promise.all([guideFiles(r), reviewConfig(r), getRepoLearnings(r), getRepoAccepted(r)]);
+        const [guides, rc, learnings, accepted] = await Promise.all([
+          guideFiles(r).then((files) => ({ files, error: "" }), (e: unknown) => ({ files: [] as string[], error: errorMessage(e) })),
+          reviewConfig(r),
+          getRepoLearnings(r),
+          getRepoAccepted(r),
+        ]);
         const meta = [
-          files.join(" + "),
+          guides.error ? `Guide files unavailable: ${guides.error}` : guides.files.join(" + "),
           rc.auto ? "Auto-review" : "",
           rc.postScores ? "Post scores" : "",
           rc.postReview ? "Post review" : "",
@@ -376,7 +381,7 @@ export const SETTINGS_PAGES: Record<string, SettingsPage> = {
     access: "admin",
     async load({ org = "", repo = "" } = {}) {
       await onboardedRepo(repo, org);
-      const [rc, files, guides, rules, accepted, onboarded, configFile, sbx, docker, slas, rs0] = await Promise.all([reviewConfig(repo), guideFiles(repo), store.getSetting("guides"), repoRules(repo), getRepoAccepted(repo), repos(),
+      const [rc, guideInfo, guides, rules, accepted, onboarded, configFile, sbx, docker, slas, rs0] = await Promise.all([reviewConfig(repo), guideFiles(repo).then((files) => ({ files, error: "" }), (e: unknown) => ({ files: [] as string[], error: errorMessage(e) })), store.getSetting("guides"), repoRules(repo), getRepoAccepted(repo), repos(),
         repoConfigFile(repo).then((f) => (f ? `${CONFIG_FILE} on the default branch sets ${Object.keys(f).join(", ") || "nothing"}; those keys override the fields below` : `No ${CONFIG_FILE} at the root`), (e: Error) => e.message), sandboxConfig(repo), dockerStatus(),
         store.getSetting("reviewSla"), store.getSetting("repoSettings")]);
       const orgSla = slaHoursOf(repo, slas || {});
@@ -427,7 +432,7 @@ export const SETTINGS_PAGES: Record<string, SettingsPage> = {
             },
             { key: "overrides", label: "Check overrides", type: "checkbox", text: "Requested reviewers may override failing checks with /override <check|all> <reason>; never the PR author" },
             { key: "related", label: "Related repositories", type: "multiselect", options: relatedChoices(repo, onboarded).map((value) => ({ value, label: repoLabel(value) })), hint: `Up to ${RELATED_MAX}, same organization and provider. Reviews search them for usages of changed exported symbols.` },
-            files.length ? { key: "useGuides", label: "Review guidelines", type: "checkbox", text: `Follow ${files.join(" + ")}` } : { key: "noGuides", label: "Review guidelines", type: "readonly" },
+            guideInfo.files.length ? { key: "useGuides", label: "Review guidelines", type: "checkbox", text: `Follow ${guideInfo.files.join(" + ")}` } : { key: "noGuides", label: "Review guidelines", type: "readonly" },
             { key: "autoLearn", label: "Auto-promote suggested rules", type: "checkbox", text: "Switch a suggested rule on by itself once enough similar findings were pushed back on (off: suggest only)" },
             { key: "promoteAfter", label: "Promote after", type: "select", options: PROMOTE_AFTER.map((v) => ({ value: v, label: `${v} findings pushed back on` })) },
             { key: "ruleMinSamples", label: "Rule health sample", type: "select", options: RULE_MIN_SAMPLES.map((v) => ({ value: v, label: `${v} closed findings` })) },
@@ -482,7 +487,7 @@ export const SETTINGS_PAGES: Record<string, SettingsPage> = {
             ...Object.fromEntries((Object.keys(REVIEW_DEFAULTS) as (keyof ReviewSettings)[]).map((k) => [k, rc[k]])),
             ...rulesAsText(rc),
             configFile,
-            ...(files.length ? { useGuides: guides?.[repo]?.use ?? true } : { noGuides: "No AGENTS.md or CLAUDE.md at the root" }),
+            ...(guideInfo.files.length ? { useGuides: guides?.[repo]?.use ?? true } : { noGuides: guideInfo.error ? `Could not check AGENTS.md or CLAUDE.md: ${guideInfo.error}` : "No AGENTS.md or CLAUDE.md at the root" }),
             accepted,
             loadedAccepted: accepted,
           },

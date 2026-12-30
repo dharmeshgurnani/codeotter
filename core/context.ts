@@ -161,7 +161,7 @@ async function fileAt(repo: string, file: string, ref: string): Promise<string |
 const GUIDE_FILES = ["AGENTS.md", "CLAUDE.md"];
 const GUIDE_CHARS = 20000;
 export async function guideFiles(repo: string): Promise<string[]> {
-  const texts = await Promise.all(GUIDE_FILES.map((f) => (isForgeRepo(repo) ? fileAt(repo, f, "") : fileAt(repo, f, "").catch(() => null))));
+  const texts = await Promise.all(GUIDE_FILES.map((f) => fileAt(repo, f, "")));
   return GUIDE_FILES.filter((_, i) => texts[i] !== null);
 }
 const joinGuides = (parts: [string, string][]): Guide => {

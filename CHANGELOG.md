@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- **Repository settings surfaces guide read failures.** When `AGENTS.md` or `CLAUDE.md` cannot be read through the forge API, Repository settings shows the read error instead of claiming no guide exists (Refs #432).
 
 - **Local models and Model provider surface failed runtime installs.** `ensureRuntime` now records every install failure in runtime download state, `localStatus` returns `state: "error"` instead of `"ready"` when a model is on disk but its runtime failed to install, and **Settings → System → Local models** shows the error on both the model row (keeping **Download** enabled to retry and refusing **Use**) and the **Runtimes** table (Refs #432).
 - **The sign-in page shows PocketBase auth-methods errors.** When the auth-methods lookup fails, `/api/login` now returns the error message instead of swallowing it, and the login page displays that error instead of saying sign-in is not configured yet (Refs #432).
