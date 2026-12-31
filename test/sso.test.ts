@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { serverBlocks } from "./helpers/server-blocks.ts";
+import { PB, fakePocketBase } from "./helpers/pocketbase.ts";
 
 type Account = { id: string; role: string; email?: string; verified?: boolean };
 type Invite = { id: string; provider: string; pb: string; login: string; role: string; repos: string[] };
@@ -82,37 +83,22 @@ ctx.diagnostic("auto-admit is off by default, SSO-only and limited to the allowe
 ctx.diagnostic("Microsoft directory-email invites still match");
 
 const home = mkdtempSync(join(tmpdir(), "codeotter-sso-"));
-Object.assign(process.env, { CODEOTTER_HOME: home, PATH: dirname(process.execPath), REPO: "acme/api", CODEOTTER_UPDATE_CHECK: "0", PB_URL: "http://pb.test", PB_ADMIN_PASSWORD: "fixture" });
+Object.assign(process.env, { CODEOTTER_HOME: home, PATH: dirname(process.execPath), REPO: "acme/api", CODEOTTER_UPDATE_CHECK: "0", PB_URL: PB, PB_ADMIN_PASSWORD: "fixture" });
 delete process.env.PR_SCORER_RECOVERY;
-const PB = "http://pb.test/api/";
 const ISSUER = "https://idp.acme.test";
 const db = {
   oauth: { enabled: true, providers: [{ name: "github", clientId: "gh" }, { name: "oidc", clientId: "forgejo-app", authURL: "https://git.acme.test/login/oauth/authorize" }] as Provider[] },
   settings: { repos: ["acme/api"], onboardingComplete: true } as Record<string, unknown>,
-  identities: [] as { provider: string; recordRef: string }[],
+  users: [{ id: "o", role: "owner", name: "olive" }],
+  tokens: { towner: "o" },
+  collections: { _externalAuths: [] as { provider: string; recordRef: string }[] },
   discovery: { issuer: ISSUER, authorization_endpoint: `${ISSUER}/oauth2/v1/authorize`, token_endpoint: `${ISSUER}/oauth2/v1/token`, userinfo_endpoint: `${ISSUER}/oauth2/v1/userinfo`, jwks_uri: `${ISSUER}/oauth2/v1/keys` } as Record<string, unknown>,
 };
 const realFetch = globalThis.fetch;
+const pocketBase = fakePocketBase(db);
 globalThis.fetch = async (input, init) => {
-  const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-  const method = (init?.method || "GET").toUpperCase();
-  const body = init?.body ? JSON.parse(String(init.body)) : {};
-  const send = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
-  if (url === `${ISSUER}/.well-known/openid-configuration`) return send(db.discovery);
-  if (!url.startsWith(PB)) throw new Error(`network blocked in test: ${url}`);
-  const u = new URL(url);
-  const path = u.pathname.replace(/^\/api\//, "");
-  const filter = /^(\w+)="(.*)"$/.exec(u.searchParams.get("filter") || "");
-  if (path === "collections/_superusers/auth-with-password") return send({ token: "su" });
-  if (path === "collections/users" && method === "GET") return send({ oauth2: db.oauth });
-  if (path === "collections/users" && method === "PATCH") { db.oauth = body.oauth2; return send({}); }
-  if (path === "collections/users/auth-methods") return send({ oauth2: { enabled: db.oauth.enabled, providers: db.oauth.providers.map((p) => ({ name: p.name, displayName: p.displayName, state: "st", codeVerifier: "cv", authURL: `${p.authURL}?redirect_uri=` })) } });
-  if (path === "collections/users/auth-refresh") return send({ token: "towner", record: { id: "o", role: "owner", name: "olive" } });
-  if (path === "collections/users/records") return send({ items: [{ id: "o", role: "owner" }], totalPages: 1 });
-  if (path === "collections/_externalAuths/records") return send({ items: db.identities.filter((i) => !filter || i[filter[1] as "provider"] === filter[2]), totalPages: 1 });
-  if (path === "collections/settings/records" && method === "GET") return send({ items: filter && filter[2] in db.settings ? [{ id: filter[2], key: filter[2], value: db.settings[filter[2]] }] : [] });
-  if (path.startsWith("collections/settings/records")) { db.settings[String(body.key)] = body.value; return send({}); }
-  return send({ message: `fake pb: ${method} ${path}` }, 404);
+  const url = input instanceof Request ? input.url : String(input);
+  return url === `${ISSUER}/.well-known/openid-configuration` ? Response.json(db.discovery) : pocketBase(input, init);
 };
 ctx.after(() => { globalThis.fetch = realFetch; rmSync(home, { recursive: true, force: true }); });
 
@@ -160,11 +146,11 @@ ctx.diagnostic("Auth providers has an OIDC (SSO) row with issuer, client, displa
 ctx.diagnostic("saving discovers the endpoints, checks the issuer and fills PocketBase's oidc2 slot beside Forgejo's oidc");
 
 {
-  db.identities.push({ provider: "oidc2", recordRef: "u1" });
+  db.collections._externalAuths.push({ provider: "oidc2", recordRef: "u1" });
   db.settings.sso = { ...(db.settings.sso as object), issuer: "https://old.acme.test" };
   await assert.rejects(save({ ...okta, clientSecret: "" }), /Cannot change the SSO issuer while accounts are linked/);
   db.settings.sso = { ...(db.settings.sso as object), issuer: ISSUER };
-  db.identities = [];
+  db.collections._externalAuths = [];
 }
 ctx.diagnostic("the issuer cannot change while accounts are linked to it");
 
@@ -194,10 +180,10 @@ ctx.diagnostic("SSO invites are emails in an allowed domain");
   const { token } = await createMcpToken({ id: "o", name: "olive", email: "", role: "owner", avatar: "", token: "" }, "laptop");
   assert.equal(await me(), null, "a session without an SSO identity stops working");
   assert.equal(await mcpTokenUser(token), null, "and so does its MCP token");
-  db.identities.push({ provider: "oidc2", recordRef: "o" });
+  db.collections._externalAuths.push({ provider: "oidc2", recordRef: "o" });
   assert.equal((await me())?.id, "o");
   assert.equal((await mcpTokenUser(token))?.id, "o");
-  db.identities.pop();
+  db.collections._externalAuths.pop();
   await save({}, false);
   assert.equal(db.oauth.providers.some((p) => p.name === "oidc2"), false, "turning SSO off removes its client");
   assert.deepEqual(db.settings.sso, { issuer: ISSUER, domains: ["acme.com", "acme.io"], autoAdmit: false, require: false }, "and Require SSO with it");
