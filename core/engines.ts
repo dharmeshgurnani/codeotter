@@ -328,7 +328,6 @@ const SEV_MAP: Record<string, Severity> = {
   low: "low",
   nit: "nit",
 };
-/** False for a suggestion of several lines that does not say which lines it replaces. */
 export const committable = (f: Pick<Finding, "suggestion" | "startLine">): boolean => !!f.suggestion && (!f.suggestion.includes("\n") || !!f.startLine);
 export type RawFinding = { [field: string]: unknown } | null | undefined;
 export function deriveSuggestionFromDetail(raw: unknown, diff = ""): Finding {
