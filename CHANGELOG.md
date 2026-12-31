@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changes
+
+- **GitLab is verified against a live server.** The adapter was run end to end against self-managed GitLab CE 19.7.0, so the docs and README no longer call it stub-tested ([GitLab](https://docs.codeotter.io/docs/gitlab), #208).
+
 ## 0.18.3 (2026-12-31)
 
 ### Changes
