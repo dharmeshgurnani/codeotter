@@ -469,7 +469,8 @@ const checkTask = (pr: Pick<PullRequest, "number" | "title">): string => `You ar
 const findingList = (findings: Finding[]): string => findings.map((f, i) => `${i}. [${f.severity}] ${f.file}${f.line ? `:${f.line}` : ""}: ${f.title}\n${f.detail.slice(0, 800)}${f.suggestion ? `\nSuggested code:\n${f.suggestion.slice(0, 600)}` : ""}`).join("\n\n");
 function keepScored<F extends Finding>(findings: F[], given: unknown[], c: LlmConfig, r: Pick<ReviewSettings, "reflectMin">): (F & { confidence: number })[] {
   const scores = new Map((given as ({ index?: unknown; score?: unknown } | null)[]).map((x): [number, number] => [Number(x?.index), Number(x?.score)]).filter(([i, v]) => Number.isInteger(i) && Number.isFinite(v)));
-  if (findings.some((_, i) => !scores.has(i))) throw new Error(`${c.provider}/${c.model} did not score every finding when checking them`);
+  const missing = findings.map((_, i) => i).filter((i) => !scores.has(i));
+  if (missing.length) throw new Error(`${c.provider}/${c.model} did not score every finding. Missing indices: ${missing.join(", ")}. Resubmit the complete scores array, including previously scored findings.`);
   return findings
     .map((f, i) => ({ ...f, confidence: Math.max(0, Math.min(10, Math.round(scores.get(i)!))) / 10 }))
     .filter((f) => f.confidence * 10 >= r.reflectMin)
@@ -573,7 +574,7 @@ export async function judge(pr: PullRequest, diff: string, c: LlmConfig, r: Revi
 const CHECK_FINAL: FinalTool = {
   name: "submit_check", description: "Hand in a score for every finding. Call it once, last.",
   parameters: { type: "object", properties: { scores: { type: "array", items: { type: "object", properties: { index: { type: "integer", description: "Number of the finding" }, score: { type: "number", minimum: 0, maximum: 10 }, why: { type: "string", description: "What you read that confirms or refutes it, in one sentence" } }, required: ["index", "score", "why"] } } }, required: ["scores"] },
-  keys: ["scores"], placeholder: { scores: [] }, received: "Check received", nudge: "That was not a check. Call submit_check with a score for every finding.",
+  keys: ["scores"], placeholder: { scores: [] }, received: "Check received", nudge: "No check received. Reply with only the JSON object described above. No native tool call is needed. Include every finding.",
 };
 export async function checkFindings(pr: Pick<PullRequest, "number" | "title" | "body">, diff: string, c: LlmConfig, r: Pick<ReviewSettings, "diffChars" | "reflectMin">, findings: Finding[], guide: Guide | null, access: AgentAccess = {}): Promise<(Finding & { confidence: number })[]> {
   const files = readsFiles(c) ? access.files || null : null;
@@ -583,7 +584,7 @@ export async function checkFindings(pr: Pick<PullRequest, "number" | "title" | "
   const rules = guide ? guide.text.slice(0, share(0.2, 20000)) : "";
   const list = findingList(findings);
   const context = `${body ? `\nPull request description:\n${body}\n` : ""}${rules ? `\nRepository guidelines from ${guide!.file}${rules.length < guide!.text.length ? " (cut to fit)" : ""}:\n${rules}\n` : "\nThis repository has no review guidelines.\n"}`;
-  const prompt = `${checkTask(pr)} Before you score a finding, use read, grep and list on the reviewed commit to confirm or refute it: read the flagged lines and the code around them; grep before you accept that something is unused, missing, never called or untested; for a finding that cites a repository rule, find that rule in the guidelines below, read the rest of them for a rule that allows or requires what the finding objects to, and when they name what enforces the rule (a lint rule, a test, a script), grep for it and read what it allows. A finding you could not confirm scores 5 at most. Finish by calling submit_check once with a score for every finding.
+  const prompt = `${checkTask(pr)} Before you score a finding, use read, grep and list on the reviewed commit to confirm or refute it: read the flagged lines and the code around them; grep before you accept that something is unused, missing, never called or untested; for a finding that cites a repository rule, find that rule in the guidelines below, read the rest of them for a rule that allows or requires what the finding objects to, and when they name what enforces the rule (a lint rule, a test, a script), grep for it and read what it allows. A finding you could not confirm scores 5 at most. Finish by calling submit_check once with a score for every finding. If native tools are unavailable, reply with ONLY the equivalent JSON object. The review agent will submit it for you. Use this shape: {"scores":[{"index":0,"score":5,"why":"one sentence of evidence"}]}. Include exactly one entry for each of these zero-based indices: ${findings.map((_, i) => i).join(", ")}.
 ${context}
 Findings:
 ${list}

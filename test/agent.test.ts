@@ -212,10 +212,48 @@ test("the self-check is an agent: it reads the commit before scoring, and a revi
   assert.match(asked, /Repository guidelines from AGENTS.md:\\n- Keep math pure\./);
   assert.match(asked, /Pull request description:\\nwhy/);
   assert.match(JSON.stringify(bodies[2].messages.at(-1)), /src\/use\.ts:2/);
-  assert.match(JSON.stringify(bodies[3].messages), /did not score every finding/);
+  assert.match(JSON.stringify(bodies[3].messages), /did not score every finding. Missing indices: 1/);
   assert.deepEqual(log.entries.flatMap((e) => (e.type === "start" ? [e.note || ""] : [])), ["", "Self-check of 2 findings"]);
   assert.deepEqual(tools(log.entries), ["submit_review:ok", "grep:ok", "submit_check:error", "submit_check:ok"]);
   assert.deepEqual(entryFor(log.entries.find((e) => e.type === "tool" && e.name === "submit_check" && e.status === "ok")!, false), { ...log.entries.find((e) => e.type === "tool" && e.name === "submit_check" && e.status === "ok")!, input: "", output: "" }, "a developer without every related repository sees no check arguments");
+});
+
+test("self-check recovers a missing native tool through the validated JSON submission", async () => {
+  const files = await open();
+  const log = agentLog();
+  serve(
+    () => openAiStream([], [{ name: "submit_review", arguments: good }]),
+    () => openAiStream(["submit_check is unavailable in this session."]),
+    () => openAiStream(['{"scores":[{"index":0,"score":9,"why":"The diff subtracts."}]}']),
+  );
+  const j = await judge(pr, diff, llm, { ...REVIEW_DEFAULTS, reflectMin: 5 }, null, false, null, [], [], null, null, [], [], [], null, { files, log });
+  assert.match(JSON.stringify(bodies[2].messages), /No native tool call is needed/);
+  assert.deepEqual(j.findings.map((f) => f.confidence), [0.9]);
+  assert.deepEqual(tools(log.entries), ["submit_review:ok", "submit_check:ok"]);
+});
+
+test("self-check supplies the score schema even when the endpoint rejects native tools", async () => {
+  const files = await open();
+  serve(
+    () => openAiStream([], [{ name: "submit_review", arguments: good }]),
+    (body) => {
+      if (body.tools) return Response.json({ error: { message: "m does not support tools" } }, { status: 400 });
+      assert.match(JSON.stringify(body.messages), /equivalent JSON object/);
+      return openAiStream(['{"scores":[{"index":0,"score":8,"why":"The operator is minus."}]}']);
+    },
+  );
+  const j = await judge(pr, diff, llm, { ...REVIEW_DEFAULTS, reflectMin: 5 }, null, false, null, [], [], null, null, [], [], [], null, { files });
+  assert.deepEqual(bodies.map((b) => !!b.tools), [true, true, false]);
+  assert.deepEqual(j.findings.map((f) => f.confidence), [0.8]);
+});
+
+test("self-check never accepts a missing score after exhausting retries", async () => {
+  const files = await open();
+  serve(
+    () => openAiStream([], [{ name: "submit_review", arguments: good }]),
+    () => openAiStream(['{"scores":[]}']),
+  );
+  await assert.rejects(judge(pr, diff, llm, { ...REVIEW_DEFAULTS, reflectMin: 5 }, null, false, null, [], [], null, null, [], [], [], null, { files }), /Missing indices: 0/);
 });
 
 test("the self-check without repository files scores from the diff in one answer", async () => {
