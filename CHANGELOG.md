@@ -1,10 +1,15 @@
 # Changelog
 
 ## Unreleased
-- **Repository settings surfaces guide read failures.** When `AGENTS.md` or `CLAUDE.md` cannot be read through the forge API, Repository settings shows the read error instead of claiming no guide exists (Refs #432).
 
-- **Local models and Model provider surface failed runtime installs.** `ensureRuntime` now records every install failure in runtime download state, `localStatus` returns `state: "error"` instead of `"ready"` when a model is on disk but its runtime failed to install, and **Settings → System → Local models** shows the error on both the model row (keeping **Download** enabled to retry and refusing **Use**) and the **Runtimes** table (Refs #432).
-- **The sign-in page shows PocketBase auth-methods errors.** When the auth-methods lookup fails, `/api/login` now returns the error message instead of swallowing it, and the login page displays that error instead of saying sign-in is not configured yet (Refs #432).
+## 0.18.3 (2026-12-31)
+
+### Changes
+
+- **The self-check reads the code before it keeps a finding.** It used to score each finding against the diff alone, so it could not refute a claim the diff does not show, such as "this variable is unused" when line 400 uses it. When the model can read the repository, the self-check is now a second agent run with the review's read, grep and list tools, the PR description and the repository guidelines, and its steps show in the review transcript. A finding it could not confirm scores 5 at most ([Self-check](https://docs.codeotter.io/docs/review-features#self-check), #483).
+- **Repository settings shows why a guide could not be read.** When `AGENTS.md` or `CLAUDE.md` cannot be read through the git server API, Repository settings shows the read error instead of saying the repository has no guide ([Repository guidelines](https://docs.codeotter.io/docs/repository-guidelines), #432).
+- **Local models shows a failed runtime install.** A model on disk whose runtime failed to install was reported as ready. **Settings → System → Local models** now shows the error on the model row and in the **Runtimes** table, keeps **Download** enabled to retry and refuses **Use** ([Local GGUF sidecar](https://docs.codeotter.io/docs/local-gguf-sidecar), #432).
+- **The sign-in page shows why sign-in methods could not be loaded.** When PocketBase could not list its sign-in methods, the sign-in page said sign-in was not configured yet. It now shows PocketBase's error ([Sign-in](https://docs.codeotter.io/docs/sign-in), #432).
 
 ## 0.18.2 (2026-12-28)
 
@@ -16,7 +21,6 @@
 
 ### Changes
 
-- **The self-check reads the code before it keeps a finding.** It used to score each finding against the diff alone, so it could not refute a claim the diff does not show, such as "this variable is unused" when line 400 uses it. When the model can read the repository, the self-check is now a second agent run with the review's read, grep and list tools, the PR description and the repository guidelines, and its steps show in the review transcript. A finding it could not confirm scores 5 at most ([Self-check](https://docs.codeotter.io/docs/review-features#self-check), #483).
 - **A re-review after merging the base into the branch reviews the pull request, not the base.** After **Update branch** or `git merge main`, the incremental delta ran from the last reviewed commit to the merge and carried the base branch's changes, which the review reported and used to resolve comments. A new merge commit now means a full-diff re-review, and the comment says **Re-review after merge** ([Incremental delta reviews](https://docs.codeotter.io/docs/review-features#incremental-delta-reviews), #455).
 - **The CLI posts its scorecard in the review language.** `codeotter pr <url> --lang ta-IN --post-comment` posted a Tamil summary under English headings, metric names, assessments, gate statuses and footer. The whole scorecard is now in the review language; English reviews post the same text as before ([CLI](https://docs.codeotter.io/docs/cli), #479).
 
