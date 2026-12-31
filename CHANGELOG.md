@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changes
+
+- **A suggestion of several lines replaces the whole block.** A finding named one line, so a suggestion that rewrote a whole function replaced only its first line, and `/fix stacked` could commit the rest of the old function twice. The model now says where the block starts, and the suggestion covers all of it. A suggestion of several lines without a range is shown as code and never committed ([Suggested fixes](https://docs.codeotter.io/docs/review-features#suggested-fixes), #499).
+
 ## 0.18.3 (2026-12-31)
 
 ### Changes

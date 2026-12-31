@@ -52,4 +52,5 @@ Preconditions:
 - `control page` has no picklist action, so only the first tool, Describe, runs from the page. Run the others with `control api POST api/tools`.
 - The copy buttons need a clipboard (HTTPS or localhost); without one the page says `Could not copy`. Read the prompt from `agentPrompts`.
 - Comment commands and thread replies cannot be driven here. The stub gives the comment poll no comments and grants nobody collaborator permission, and `control api` cannot sign a webhook. Report them as not covered.
+- A suggestion of several lines is committed only when its finding has a `startLine`. Without one, `Open fix PR` lists it as skipped: `the review did not say which lines it replaces`.
 - The stub's links are `http://`, so `Fix PR →` never appears after `Open fix PR`.

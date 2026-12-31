@@ -5,7 +5,7 @@ import { audit, orgOfRepo } from "./audit.ts";
 import { beforeHunk, fileHeaderAt, hunksOf, parseDiff } from "./diff-parse.ts";
 import { askModel, llmConfig } from "./models.ts";
 import { headFileTexts, prGuide } from "./context.ts";
-import { deriveSuggestionFromDetail } from "./engines.ts";
+import { committable, deriveSuggestionFromDetail } from "./engines.ts";
 import { postInlineSuggestionsOnPr, resolvePr } from "./review.ts";
 import type { PullRequest } from "./context.ts";
 import type { Finding } from "./engines.ts";
@@ -46,14 +46,14 @@ export function hunkAt(diff: string, file: string, line = 0): string {
 
 function findingSection(raw: Finding, heading: string): string {
   const f = deriveSuggestionFromDetail(raw, "");
-  const where = `${f.file}${f.line ? `:L${f.startLine ? `${f.startLine}-` : ""}${f.line}` : ""}`;
+  const where = `${f.file}${f.line ? `:L${f.startLine && f.startLine < f.line ? `${f.startLine}-` : ""}${f.line}` : ""}`;
   const explanation = beforeHunk(f.detail).trim();
   const hunk = typeof raw.hunk === "string" ? raw.hunk.slice(0, 6000) : "";
   return [
     `${heading} [${String(f.severity).toUpperCase()}] ${where}: ${oneLine(f.title, 300) || "Finding"}`,
     ...(explanation ? ["", explanation] : []),
     ...(hunk ? ["", "Code at the finding (diff hunk):", fence(hunk, "diff")] : []),
-    ...(f.suggestion ? ["", `Suggested replacement for ${f.startLine ? `lines ${f.startLine}-${f.line}` : `line ${f.line || "?"}`}:`, fence(f.suggestion)] : []),
+    ...(f.suggestion ? ["", `Suggested replacement for ${f.startLine && f.line && f.startLine < f.line ? `lines ${f.startLine}-${f.line}` : `line ${f.line || "?"}`}:`, fence(f.suggestion)] : []),
   ].join("\n");
 }
 function promptHeader(ctx: PromptContext, what: string): string[] {
@@ -215,7 +215,7 @@ ${numberedLines(files.get(d.file)!, d.line || 0)}`;
   if (!ok.length) throw new Error(`the patch from ${c.provider}/${c.model} did not apply to ${sha || "the head"}${rejected.length ? ` (${rejected.slice(0, 3).join("; ")})` : ""}`);
   const suggestions: Finding[] = ok.map((r) => {
     const near = usable.filter((t) => t.f.file === r.file).sort((x, y) => Math.abs((x.f.line || 0) - r.endLine) - Math.abs((y.f.line || 0) - r.endLine))[0];
-    return { file: r.file, line: r.endLine, ...(r.startLine < r.endLine ? { startLine: r.startLine } : {}), severity: near.f.severity, title: `Fix for finding ${near.n}: ${oneLine(near.f.title, 200)}`, detail: "", suggestion: r.text };
+    return { file: r.file, line: r.endLine, ...(r.startLine < r.endLine || r.text.includes("\n") ? { startLine: r.startLine } : {}), severity: near.f.severity, title: `Fix for finding ${near.n}: ${oneLine(near.f.title, 200)}`, detail: "", suggestion: r.text };
   });
   const { posted, mode } = await postInlineSuggestionsOnPr({ pr, review: { findings: suggestions } }, repo, { agentPrompts: false });
   return `posted ${posted} suggestion${posted === 1 ? "" : "s"} checked against \`${sha}\`${mode === "pr_comment_fallback" ? " as a PR comment (lines outside the diff)" : ""}${rejected.length ? `; ${rejected.length} hunk${rejected.length === 1 ? "" : "s"} did not apply` : ""}. Nothing was pushed.`;
@@ -236,6 +236,7 @@ export function planStackedFix(targets: StackTarget[], reviewed: Map<string, str
     const start = d.startLine && d.startLine <= end ? d.startLine : end;
     const before = reviewed.get(d.file), now = head.get(d.file);
     if (!d.suggestion || !end) { skipped.push({ ...t, why: "no suggested change" }); continue; }
+    if (!committable(d)) { skipped.push({ ...t, why: "the review did not say which lines it replaces" }); continue; }
     if (before === undefined || now === undefined) { skipped.push({ ...t, why: "file not readable at the head" }); continue; }
     const old = splitLines(before);
     if (end > old.length) { skipped.push({ ...t, why: "lines outside the reviewed file" }); continue; }

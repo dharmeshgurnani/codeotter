@@ -76,7 +76,7 @@ Replies work on GitHub, GitLab (diff discussions), Forgejo, Gitea, Bitbucket Clo
 
 ## Suggested fixes
 
-A finding can carry an exact replacement for its lines. **Copy fix** copies it, and **Post inline suggestion** (`POST /api/review-suggestions`) posts the finding on the pull request as the review produced it. Authors can then click **Commit suggestion** on GitHub. Forgejo and Gitea review comments cover one line, so they show a replacement for several lines as a code block.
+A finding can carry an exact replacement for its lines. **Copy fix** copies it, and **Post inline suggestion** (`POST /api/review-suggestions`) posts the finding on the pull request as the review produced it. Authors can then click **Commit suggestion** on GitHub. Forgejo and Gitea review comments cover one line, so they show a replacement for several lines as a code block. When a review does not say which lines a replacement of several lines covers, CodeOtter shows it as a code block on every git server and `/fix stacked` skips it, because committing it could leave part of the old code behind.
 
 ## Fix with AI
 

@@ -228,3 +228,13 @@ test("the self-check without repository files scores from the diff in one answer
   assert.equal(bodies.length, 2);
   assert.equal(bodies[1].tools, undefined);
 });
+
+test("a review says which lines a suggestion replaces", async () => {
+  const block = { ...good.findings[0], startLine: 1, line: 3, suggestion: "a\nb\nc" };
+  serve(() => openAiStream([], [{ name: "submit_review", arguments: { ...good, findings: [block, { ...block, startLine: undefined, line: 2 }] } }]));
+  const j = await run();
+  const schema = JSON.stringify(bodies[0].tools?.find((t) => t.function.name === "submit_review"));
+  assert.match(schema, /"startLine":\{"type":"integer"/);
+  assert.match(JSON.stringify(bodies[0].messages), /A suggestion of several lines needs `startLine`/);
+  assert.deepEqual(j.findings.map((f) => [f.startLine, f.line]), [[1, 3], [undefined, 2]]);
+});

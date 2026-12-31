@@ -15,7 +15,7 @@ test("Fix with AI: prompts, patch check, /fix", async (ctx) => {
   globalThis.fetch = async (url) => { throw new Error(`unexpected fetch ${url}`); };
   ctx.after(() => { globalThis.fetch = realFetch; rmSync(home, { recursive: true, force: true }); });
   const fix = await import("../core/fix.ts");
-  const { deriveSuggestionFromDetail } = await import("../core/engines.ts");
+  const { committable, deriveSuggestionFromDetail } = await import("../core/engines.ts");
 
   const diff = [
     "diff --git a/src/cart.js b/src/cart.js",
@@ -65,6 +65,12 @@ test("Fix with AI: prompts, patch check, /fix", async (ctx) => {
   assert.equal(deriveSuggestionFromDetail({ file: "a.js", line: 2, title: "t", suggestion: "```js\n  x();\n```" }).suggestion, "  x();");
   assert.equal(deriveSuggestionFromDetail({ file: "README.md", line: 2, title: "t", suggestion: "````suggestion\n```sh\nnpm test\n```\n````" }).suggestion, "```sh\nnpm test\n```");
   assert.equal(deriveSuggestionFromDetail({ file: "README.md", line: 2, title: "t", suggestion: "Run:\n```sh\nnpm test\n```" }).suggestion, "Run:\n```sh\nnpm test\n```");
+  const ranged = (startLine: number | undefined, suggestion: string) => { const d = deriveSuggestionFromDetail({ file: "a.js", line: 5, startLine, title: "t", suggestion }); return [d.startLine, committable(d)]; };
+  assert.deepEqual(ranged(3, "x\ny"), [3, true]);
+  assert.deepEqual(ranged(5, "x\ny"), [5, true]);
+  assert.deepEqual(ranged(undefined, "x\ny"), [undefined, false]);
+  assert.deepEqual(ranged(9, "x\ny"), [undefined, false], "a range that starts after its end is no range");
+  assert.deepEqual(ranged(5, "x"), [undefined, true]);
   ctx.diagnostic("suggestions keep indentation");
 
   const head = "export function total(items) {\n  const t = sum(items);\n  return t * 1.15;\n}\n";
