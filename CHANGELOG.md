@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changes
+
+- **A reworded finding is still the same finding.** When a re-review described an open finding in other words, it counted as resolved, was posted again as a second inline comment and was recorded as fixed for learned rules. The model now says which earlier finding it is reporting again, and the finding keeps its first title ([Incremental delta reviews](https://docs.codeotter.io/docs/review-features#incremental-delta-reviews), #501).
+
 ## 0.18.3 (2026-12-31)
 
 ### Changes

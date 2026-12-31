@@ -398,7 +398,7 @@ export async function startOrPollReview(ref: string, force: boolean, repo?: stri
             : []),
           ...(prevFindings.length
             ? [
-                `Prior review findings at commit ${shortPrev} (MANDATORY: verify whether each prior finding was fixed in the latest code/delta; do NOT re-report findings that have been resolved):\n` +
+                `Prior review findings at commit ${shortPrev} (MANDATORY: verify whether each prior finding was fixed in the latest code/delta; do NOT re-report findings that have been resolved. When you report a prior finding that is still present, set \`prior\` on it to its number in this list):\n` +
                   prevFindings.map((pf, idx) => `${idx + 1}. [${pf.severity}] ${pf.file}: ${pf.title}`).join("\n"),
               ]
             : []),

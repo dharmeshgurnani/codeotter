@@ -123,7 +123,7 @@ Automatic switches are written to the audit log as `rule.auto-off` and `rule.aut
 
 ## Incremental delta reviews
 
-Re-reviewing a pull request runs an incremental, commit-by-commit review (`prevSha → headSha`) of the new commits and tracks which earlier findings were resolved.
+Re-reviewing a pull request runs an incremental, commit-by-commit review (`prevSha → headSha`) of the new commits and tracks which earlier findings were resolved. A finding that is still there keeps the title it was first reported with, even when the model words it differently, so it is not counted as resolved and its inline comment is not posted twice on the same line.
 
 After a rebase or force push the last reviewed commit is no longer in the pull request's history, so there is no delta: the re-review covers the full pull request diff, still checks the earlier findings, and the posted comment says **Re-review after rebase** instead of **Incremental delta**. Commits the base branch gained in between are not reviewed as pull request changes, and fixed comments are not resolved on that run.
 

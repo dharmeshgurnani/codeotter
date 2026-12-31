@@ -528,6 +528,17 @@ export async function judge(pr: PullRequest, diff: string, c: LlmConfig, r: Revi
   const wanted = wantScores && !perHunk ? SCORE_KEYS : [];
   const reviewed = perHunk ? incrementalCtx?.deltaDiff || diff : diff;
   const ruleOf = (f: unknown) => { const i = Number((f as { rule?: unknown } | null)?.rule); return Number.isInteger(i) && i >= 1 && i <= learnings.length ? ruleId(learnings[i - 1]) : ""; };
+  const prevFindings = incrementalCtx?.prevFindings || [];
+  const claimed = (rows: unknown[]) => {
+    const taken = new Set<Finding>();
+    return rows.map((f) => {
+      const { file, prior } = (f || {}) as { file?: unknown; prior?: unknown };
+      const was = prevFindings[Number(prior) - 1];
+      if (!was || taken.has(was) || was.file.toLowerCase() !== str(file, 300).trim().toLowerCase()) return "";
+      taken.add(was);
+      return was.title;
+    });
+  };
   const accept = (out: Record<string, unknown>): Judgement => {
     if (!perHunk && !/[\p{L}\p{N}]/u.test(str(out.summary, 100))) throw new Error(`${c.provider}/${c.model} returned a review without a summary`);
     const scores = (unpacked(out.scores) || {}) as Record<string, unknown>;
@@ -541,7 +552,9 @@ export async function judge(pr: PullRequest, diff: string, c: LlmConfig, r: Revi
     });
     const unanswered = checkGates.filter((x) => Number.isNaN(x.yes)).map((x) => x.g.label);
     if (unanswered.length) throw new Error(`${c.provider}/${c.model} did not answer the pre-merge check(s): ${unanswered.join(", ")}`);
-    let findings: Finding[] = listOf(out.findings).slice(0, 20).map((f) => { const d = deriveSuggestionFromDetail(f, reviewed); delete d.rule; delete d.translation; const rule = ruleOf(f); return rule ? { ...d, rule } : d; });
+    const rows = listOf(out.findings).slice(0, 20);
+    const titles = claimed(rows);
+    let findings: Finding[] = rows.map((f, i) => { const d = deriveSuggestionFromDetail(f, reviewed); delete d.rule; delete d.translation; const rule = ruleOf(f); return { ...d, ...(titles[i] ? { title: titles[i] } : {}), ...(rule ? { rule } : {}) }; });
     if (r.profile === "chill" && !perHunk) findings = findings.filter((f) => f.severity === "high" || f.severity === "medium");
     findings = findings.map(({ analyzer, ...f }) => (analyzer && analyzers.some((a) => a.analyzer === analyzer && a.file === f.file) ? { ...f, analyzer } : f));
     if (!perHunk) findings = findings.slice(0, r.maxFindings);
@@ -559,7 +572,7 @@ export async function judge(pr: PullRequest, diff: string, c: LlmConfig, r: Revi
   const review = await runReviewAgent({
     prompt: perHunk ? `Review pull request #${pr.number}` : prompt(pr, diff, c, r, guide, wantScores, gitHistory, linkedIssues, learnings, incrementalCtx, outsideImpact, accepted, checkDefs, analyzers, sandbox, !!files),
     c: { ...c, temperature: r.temperature },
-    submit: { scores: wanted, checks: checkDefs, rules: learnings.length > 0 },
+    submit: { scores: wanted, checks: checkDefs, rules: learnings.length > 0, prior: prevFindings.length > 0 },
     accept, ...access, files,
     codereviewer: { hunks: perHunk ? splitHunks(reviewed) : [] },
   });

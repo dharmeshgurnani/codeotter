@@ -228,3 +228,20 @@ test("the self-check without repository files scores from the diff in one answer
   assert.equal(bodies.length, 2);
   assert.equal(bodies[1].tools, undefined);
 });
+
+test("a finding reported again in other words keeps its first title", async () => {
+  const was = (title: string, file = "src/math.ts") => ({ severity: "high" as const, file, line: 1, title, detail: "" });
+  const prevFindings = [was("Missing test for add()"), was("add breaks existing callers"), was("Elsewhere", "src/use.ts")];
+  const ctx = { prevSha: "a", headSha: "b", newCommits: [], prevFindings, deltaDiff: "", summaryText: "", promptBlock: "Prior review findings" } as unknown as import("../core/engines.ts").IncrementalContext;
+  const now = (title: string, prior?: unknown) => ({ ...good.findings[0], title, prior });
+  const titles = async (findings: object[], incremental: typeof ctx | null = ctx) => {
+    serve(() => openAiStream([], [{ name: "submit_review", arguments: { ...good, findings } }]));
+    return (await judge(pr, diff, llm, rules, null, false, null, [], [], incremental)).findings.map((f) => f.title);
+  };
+  assert.deepEqual(await titles([now("add still breaks existing callers", 2), now("Missing test for sub()")]), ["add breaks existing callers", "Missing test for sub()"], "a similar title alone is a new finding");
+  assert.match(JSON.stringify(bodies[0].tools), /"prior":\{"type":"integer"/);
+  assert.deepEqual(await titles([now("One", 2), now("Two", 2)]), ["add breaks existing callers", "Two"], "an earlier finding is claimed once");
+  assert.deepEqual(await titles([now("Other file", 3), now("Zero", 0), now("Beyond", 9), now("Text", "x")]), ["Other file", "Zero", "Beyond", "Text"], "a number that names no finding in this file is ignored");
+  assert.deepEqual(await titles([now("First review", 1)], null), ["First review"]);
+  assert.doesNotMatch(JSON.stringify(bodies[0].tools), /"prior"/);
+});
