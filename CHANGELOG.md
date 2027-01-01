@@ -5,6 +5,7 @@
 ### Changes
 
 - **A reworded finding is still the same finding.** When a re-review described an open finding in other words, it counted as resolved, was posted again as a second inline comment and was recorded as fixed for learned rules. The model now says which earlier finding it is reporting again, and the finding keeps its first title ([Incremental delta reviews](https://docs.codeotter.io/docs/review-features#incremental-delta-reviews), #501).
+- **GitLab is verified against a live server.** The adapter was run end to end against self-managed GitLab CE 19.7.0, so the docs and README no longer call it stub-tested ([GitLab](https://docs.codeotter.io/docs/gitlab), #208).
 
 ## 0.18.3 (2026-12-31)
 
