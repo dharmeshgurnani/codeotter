@@ -11,7 +11,7 @@ import { beforeHunk, parseDiff } from "./diff-parse.ts";
 import { errorMessage } from "./values.ts";
 import { relatedImpact, usableRelated } from "./related.ts";
 import { addRepoAccepted, extractHeadSha, fetchGitHistory, fetchLinkedIssues, getRepoAccepted, getRepoLearnings, effectiveRules, headFileTexts, headRulesRef, prGuide, postable, reviewConfig, shaMatch, commitsSince } from "./context.ts";
-import { confirmFixedFindings, deriveSuggestionFromDetail, judge, REVIEW_SCORE_KEYS, S1_SCORES, scoreTriage, scoreWithSystemOne, verifyFindingsWithSystemOne } from "./engines.ts";
+import { confirmFixedFindings, deriveSuggestionFromDetail, goneFindings, judge, REVIEW_SCORE_KEYS, S1_SCORES, scoreTriage, scoreWithSystemOne, verifyFindingsWithSystemOne } from "./engines.ts";
 import { agentLog, readsFiles } from "./agent.pi.ts";
 import type { AgentEntry, AgentLog } from "./agent.pi.ts";
 import { fetchRepoFiles } from "./repo-files.ts";
@@ -512,15 +512,7 @@ export async function startOrPollReview(ref: string, force: boolean, repo?: stri
       const finalIncremental = incrementalCtx && live.incremental && runLlm
         ? {
             ...live.incremental,
-            resolvedFindings: live.incremental.rerun ? [] : incrementalCtx.prevFindings.filter((pf) => {
-              const pfFile = String(pf.file || "").toLowerCase();
-              const pfTitle = String(pf.title || "").toLowerCase().slice(0, 32);
-              const stillPresent = review.findings.some((nf) => {
-                const nfTitle = nf.title.toLowerCase().slice(0, 32);
-                return nf.file.toLowerCase() === pfFile && (nfTitle === pfTitle || (pfTitle.length >= 10 && nfTitle.includes(pfTitle.slice(0, 16))) || (nfTitle.length >= 10 && pfTitle.includes(nfTitle.slice(0, 16))));
-              });
-              return !stillPresent;
-            }),
+            resolvedFindings: live.incremental.rerun ? [] : goneFindings(incrementalCtx.prevFindings, review.findings),
           }
         : live.incremental;
       const { pending: _pending, ...finished } = live;

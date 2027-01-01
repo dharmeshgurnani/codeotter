@@ -31,6 +31,7 @@ export interface Finding {
   hunk?: string;
   analyzer?: AnalyzerId;
   rule?: string;
+  prior?: number;
   translation?: { title: string; detail: string };
 }
 export type Verdict = "approve" | "comment" | "request_changes";
@@ -449,7 +450,7 @@ export function prompt(pr: PullRequest, diff: string, c: LlmConfig, r: ReviewSet
   const meets = [issueBlock && "the linked issues", guide && "the repository guidelines"].filter(Boolean);
   const head = `You are CodeOtter, a strict senior staff code reviewer. Review this pull request using ${sources.join(", ")}.${guide ? "" : " This repository has no review guidelines: never cite AGENTS.md, CLAUDE.md or repository rules."}${files ? " Use read, grep and list on the reviewed commit to confirm a problem before you report it: callers, types, tests, the rest of a changed file." : ""} Finish by calling submit_review once with the fields below (if you cannot call tools, reply with ONLY that JSON object):
 {"summary":"…","verdict":"approve|comment|request_changes",
-${wantScores ? ` "scores":{"quality":0-100,"correctness_risk":0-100 (100 = very risky),"test_coverage":0-100,"readability":0-100,"pr_hygiene":0-100 (title, description, scope, commit focus),"blast_radius":0-100 (100 = system-wide or critical-path impact)},\n` : ""} "findings":[{"severity":"blocker|major|minor|nit|high|medium|low","file":"path","line":42,"title":"short","detail":"specific line/behaviour and fix${cite.length ? ` (cite ${cite.join(", ")} if relevant)` : ""}","suggestion":"optional exact replacement code"${learnings.length ? ',"rule":"optional number of the team learning this finding enforces"' : ""}}],
+${wantScores ? ` "scores":{"quality":0-100,"correctness_risk":0-100 (100 = very risky),"test_coverage":0-100,"readability":0-100,"pr_hygiene":0-100 (title, description, scope, commit focus),"blast_radius":0-100 (100 = system-wide or critical-path impact)},\n` : ""} "findings":[{"severity":"blocker|major|minor|nit|high|medium|low","file":"path","line":42,"title":"short","detail":"specific line/behaviour and fix${cite.length ? ` (cite ${cite.join(", ")} if relevant)` : ""}","suggestion":"optional exact replacement code"${learnings.length ? ',"rule":"optional number of the team learning this finding enforces"' : ""}${incrementalCtx?.prevFindings.length ? ',"prior":"only when this reports a prior finding again: its number in that list"' : ""}}],
  "walkthrough":[{"file":"path","change":"concise summary of change in this file"}]${checks.length ? `,\n "checks":{${checks.map((g) => `"${g.id}":true|false`).join(",")}}` : ""}}
 For each finding, include the integer target \`line\` number in the new file and an optional \`suggestion\` containing the exact replacement code snippet for the target line/block (without markdown backticks) so the fix can be applied in one click. The summary is your own 3-5 sentences on this change: what it does and how, ${meets.length ? `how it meets ${meets.join(" and ")}, ` : ""}and whether outside callers stay safe. Be concrete; cite exact files${guide ? " and rules" : ""}. Max ${r.maxFindings} findings, most severe first.${PROFILE_PROMPT[r.profile] ? ` ${PROFILE_PROMPT[r.profile]}` : ""} Today is ${new Date().toISOString().slice(0, 10)}.
 
@@ -519,6 +520,17 @@ ${list(kept)}`, { ...c, temperature: 0 });
 }
 // </reflect>
 
+export function goneFindings(prev: Finding[], now: Finding[]): Finding[] {
+  const head = (f: Finding, n: number) => String(f.title || "").toLowerCase().slice(0, n);
+  const fileOf = (f: Finding) => String(f.file || "").toLowerCase();
+  const same = (a: Finding, b: Finding) => fileOf(a) === fileOf(b) && a.title === b.title;
+  const loose = now.filter((f) => !prev.some((p) => same(p, f)));
+  const alike = (p: Finding, f: Finding) => {
+    const [was, is] = [head(p, 32), head(f, 32)];
+    return fileOf(p) === fileOf(f) && (is === was || (was.length >= 10 && is.includes(was.slice(0, 16))) || (is.length >= 10 && was.includes(is.slice(0, 16))));
+  };
+  return prev.filter((p) => !now.some((f) => same(p, f)) && !loose.some((f) => alike(p, f)));
+}
 export interface AgentAccess { files?: RepoFiles | null; note?: string; log?: AgentLog | null; secrets?: string[] }
 const unpacked = (v: unknown): unknown => { if (typeof v !== "string") return v; try { return JSON.parse(v); } catch { return v; } };
 const listOf = (v: unknown): unknown[] => { const x = unpacked(v); return Array.isArray(x) ? x : []; };
@@ -529,14 +541,13 @@ export async function judge(pr: PullRequest, diff: string, c: LlmConfig, r: Revi
   const reviewed = perHunk ? incrementalCtx?.deltaDiff || diff : diff;
   const ruleOf = (f: unknown) => { const i = Number((f as { rule?: unknown } | null)?.rule); return Number.isInteger(i) && i >= 1 && i <= learnings.length ? ruleId(learnings[i - 1]) : ""; };
   const prevFindings = incrementalCtx?.prevFindings || [];
-  const claimed = (rows: unknown[]) => {
-    const taken = new Set<Finding>();
-    return rows.map((f) => {
-      const { file, prior } = (f || {}) as { file?: unknown; prior?: unknown };
-      const was = prevFindings[Number(prior) - 1];
-      if (!was || taken.has(was) || was.file.toLowerCase() !== str(file, 300).trim().toLowerCase()) return "";
-      taken.add(was);
-      return was.title;
+  const priorOf = (f: unknown, file: string) => { const n = (f as { prior?: unknown } | null)?.prior; const i = typeof n === "number" || typeof n === "string" ? Number(n) : NaN; return prevFindings[i - 1]?.file === file ? i : 0; };
+  const keepTitles = (findings: Finding[]): Finding[] => {
+    const taken = new Set<number>();
+    return findings.map(({ prior, ...f }) => {
+      if (!prior || taken.has(prior)) return f;
+      taken.add(prior);
+      return { ...f, title: prevFindings[prior - 1].title };
     });
   };
   const accept = (out: Record<string, unknown>): Judgement => {
@@ -552,9 +563,7 @@ export async function judge(pr: PullRequest, diff: string, c: LlmConfig, r: Revi
     });
     const unanswered = checkGates.filter((x) => Number.isNaN(x.yes)).map((x) => x.g.label);
     if (unanswered.length) throw new Error(`${c.provider}/${c.model} did not answer the pre-merge check(s): ${unanswered.join(", ")}`);
-    const rows = listOf(out.findings).slice(0, 20);
-    const titles = claimed(rows);
-    let findings: Finding[] = rows.map((f, i) => { const d = deriveSuggestionFromDetail(f, reviewed); delete d.rule; delete d.translation; const rule = ruleOf(f); return { ...d, ...(titles[i] ? { title: titles[i] } : {}), ...(rule ? { rule } : {}) }; });
+    let findings: Finding[] = listOf(out.findings).slice(0, 20).map((f) => { const d = deriveSuggestionFromDetail(f, reviewed); delete d.rule; delete d.translation; const rule = ruleOf(f); const prior = priorOf(f, d.file); return { ...d, ...(rule ? { rule } : {}), ...(prior ? { prior } : {}) }; });
     if (r.profile === "chill" && !perHunk) findings = findings.filter((f) => f.severity === "high" || f.severity === "medium");
     findings = findings.map(({ analyzer, ...f }) => (analyzer && analyzers.some((a) => a.analyzer === analyzer && a.file === f.file) ? { ...f, analyzer } : f));
     if (!perHunk) findings = findings.slice(0, r.maxFindings);
@@ -576,12 +585,12 @@ export async function judge(pr: PullRequest, diff: string, c: LlmConfig, r: Revi
     accept, ...access, files,
     codereviewer: { hunks: perHunk ? splitHunks(reviewed) : [] },
   });
-  if (perHunk || !(r.reflectMin > 0) || !review.findings.length) return review;
+  if (perHunk || !(r.reflectMin > 0) || !review.findings.length) return { ...review, findings: keepTitles(review.findings) };
   const findings = await checkFindings(pr, diff, c, r, review.findings, guide, { ...access, files });
   const dropped = review.findings.filter((f) => !findings.some((k) => k.file === f.file && k.line === f.line && k.title === f.title));
   const { summary, verdict } = dropped.length ? await restateReview(pr, c, review, findings, dropped) : review;
   const reflected = ` Self-check kept ${findings.length} of ${review.findings.length} finding(s).`;
-  return { ...review, findings, ...(verdict ? { verdict } : {}), summary: summary.slice(0, 2500 - reflected.length) + reflected };
+  return { ...review, findings: keepTitles(findings), ...(verdict ? { verdict } : {}), summary: summary.slice(0, 2500 - reflected.length) + reflected };
 }
 const CHECK_FINAL: FinalTool = {
   name: "submit_check", description: "Hand in a score for every finding. Call it once, last.",
