@@ -5,6 +5,7 @@
 ### Changes
 
 - **A suggestion of several lines replaces the whole block.** A finding named one line, so a suggestion that rewrote a whole function replaced only its first line, and `/fix stacked` could commit the rest of the old function twice. The model now says where the block starts, and the suggestion covers all of it. A suggestion of several lines without a range is shown as code and never committed ([Suggested fixes](https://docs.codeotter.io/docs/review-features#suggested-fixes), #499).
+- **GitLab is verified against a live server.** The adapter was run end to end against self-managed GitLab CE 19.7.0, so the docs and README no longer call it stub-tested ([GitLab](https://docs.codeotter.io/docs/gitlab), #208).
 
 ## 0.18.3 (2026-12-31)
 
