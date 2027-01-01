@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { anthropicStream } from "./helpers/llm-stream.ts";
+import { PB, fakePocketBase } from "./helpers/pocketbase.ts";
 
 type Json = Record<string, unknown>;
 type Section = { id: string; kind: string; items?: { label: string; value: string | number; hint?: string }[]; rows?: unknown[][] };
@@ -12,46 +13,31 @@ type Report = { period: { value: number; options: { value: number }[] }; section
 
 test("analytics: metering, cost and the scoped report", async (ctx) => {
   const home = mkdtempSync(join(tmpdir(), "codeotter-analytics-"));
-  const PB = "http://pb.test";
   Object.assign(process.env, { CODEOTTER_HOME: home, PATH: dirname(process.execPath), REPO: "acme/api", CODEOTTER_UPDATE_CHECK: "0", PB_URL: PB, PB_ADMIN_PASSWORD: "fixture" });
 
   const users = [{ id: "o1", role: "owner", name: "Owner" }, { id: "a1", role: "admin", name: "Admin" }, { id: "d1", role: "developer", name: "Dev" }];
   const tokens: Record<string, string> = { towner: "o1", tadmin: "a1", tdev: "d1" };
   const settings: Json = { repos: ["acme/api", "acme/secret", "other/tool"], access: { d1: ["acme/api"] } };
   const events: Json[] = [];
-  const ok = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+  const ok = (body: unknown) => Response.json(body);
   const realFetch = globalThis.fetch;
-  globalThis.fetch = async (input, init = {}) => {
-    const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
-    const method = (init.method || "GET").toUpperCase();
-    const body = typeof init.body === "string" && init.body ? (JSON.parse(init.body) as Json) : {};
-    const filter = url.searchParams.get("filter") || "";
-    const auth = new Headers(init.headers).get("authorization") || "";
-    if (url.host === "api.anthropic.test") return anthropicStream("hi", { input_tokens: 100, cache_read_input_tokens: 20, output_tokens: 30 });
-    if (url.host === "router.test") return ok({ choices: [{ message: { content: "hi" } }], usage: { prompt_tokens: 50, completion_tokens: 5, cost: 0.0042, is_byok: false } });
-    if (url.origin !== PB) throw new Error(`unexpected fetch ${url}`);
-    const p = url.pathname;
-    if (p === "/api/health") return ok({});
-    if (p === "/api/collections/_superusers/auth-with-password") return ok({ token: "su" });
-    if (p === "/api/collections/users/auth-refresh") { const rec = users.find((u) => u.id === tokens[auth]); return rec ? ok({ token: auth, record: rec }) : ok({ message: "invalid" }, 401); }
-    if (p === "/api/collections/users/records") return ok({ items: users, totalPages: 1 });
-    if (p === "/api/collections/users") return ok({ oauth2: { enabled: true, providers: [] } });
-    if (p === "/api/collections/_externalAuths/records") return ok({ items: [], totalPages: 1 });
-    if (p === "/api/collections/reviews/records") return ok({ items: [], totalPages: 1 });
-    if (p === "/api/collections/settings/records" && method === "GET") { const k = /key="([^"]+)"/.exec(filter)?.[1] || ""; return ok({ items: k in settings ? [{ id: k, key: k, value: settings[k] }] : [] }); }
-    if (p.startsWith("/api/collections/settings/records")) { settings[String(body.key)] = body.value; return ok({}); }
-    if (p === "/api/collections/analytics/records" && method === "POST") { events.push({ id: `e${events.length + 1}`, ...body }); return ok({}); }
-    if (p.startsWith("/api/collections/analytics/records/") && method === "DELETE") { const i = events.findIndex((e) => e.id === p.split("/").pop()); if (i >= 0) events.splice(i, 1); return new Response(null, { status: 204 }); }
-    if (p === "/api/collections/analytics/records" && filter.startsWith("at<")) {
+  const pocketBase = fakePocketBase({ users, tokens, settings, oauth: { enabled: true, providers: [] }, collections: { _externalAuths: [], reviews: [] } }, ({ method, path, filter, body }) => {
+    if (path === "collections/analytics/records" && method === "POST") { events.push({ id: `e${events.length + 1}`, ...body }); return ok({}); }
+    if (path.startsWith("collections/analytics/records/") && method === "DELETE") { const i = events.findIndex((e) => e.id === path.split("/").pop()); if (i >= 0) events.splice(i, 1); return new Response(null, { status: 204 }); }
+    if (path !== "collections/analytics/records") return;
+    if (filter.startsWith("at<")) {
       const before = /at<"([^"]+)"/.exec(filter)?.[1] || "";
       return ok({ items: events.filter((e) => String(e.at).replace("T", " ") < before).map((e) => ({ id: e.id })) });
     }
-    if (p === "/api/collections/analytics/records") {
-      const since = /at>="([^"]+)"/.exec(filter)?.[1] || "";
-      const items = events.filter((e) => String(e.at).replace("T", " ") >= since).sort((a, b) => String(b.at).localeCompare(String(a.at)));
-      return ok({ items, totalPages: 1 });
-    }
-    return ok({ message: `fake pb: ${method} ${p}` }, 404);
+    const since = /at>="([^"]+)"/.exec(filter)?.[1] || "";
+    const items = events.filter((e) => String(e.at).replace("T", " ") >= since).sort((a, b) => String(b.at).localeCompare(String(a.at)));
+    return ok({ items, totalPages: 1 });
+  });
+  globalThis.fetch = async (input, init) => {
+    const { host } = new URL(input instanceof Request ? input.url : input);
+    if (host === "api.anthropic.test") return anthropicStream("hi", { input_tokens: 100, cache_read_input_tokens: 20, output_tokens: 30 });
+    if (host === "router.test") return ok({ choices: [{ message: { content: "hi" } }], usage: { prompt_tokens: 50, completion_tokens: 5, cost: 0.0042, is_byok: false } });
+    return pocketBase(input, init);
   };
   ctx.after(() => { globalThis.fetch = realFetch; rmSync(home, { recursive: true, force: true }); });
 

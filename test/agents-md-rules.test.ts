@@ -6,9 +6,9 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
+import { PB, fakePocketBase } from "./helpers/pocketbase.ts";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
-const PB = "http://pb.test";
 const PUBLIC = new Set([
   "GET /api/auth/start",
   "GET /api/login",
@@ -158,17 +158,7 @@ test("AGENTS.md whole-program rules", async (ctx) => {
   Object.assign(process.env, { CODEOTTER_HOME: home, CODEOTTER_UPDATE_CHECK: "0", PB_URL: PB, PB_ADMIN_PASSWORD: "test-only" });
   delete process.env.PR_SCORER_RECOVERY;
   const realFetch = globalThis.fetch;
-  globalThis.fetch = (async (input: string | URL | Request) => {
-    const url = new URL(String(input));
-    if (url.origin !== PB) throw new Error(`unexpected fetch ${url.href}`);
-    const path = url.pathname.replace(/^\/api\//, "");
-    if (path === "health") return Response.json({ code: 200 });
-    if (path === "collections/_superusers/auth-with-password") return Response.json({ token: "superuser" });
-    if (path === "collections/users/records") return Response.json({ items: [{ id: "owner1", role: "owner", username: "owner", email: "" }], page: 1, totalItems: 1 });
-    if (path === "collections/users/auth-methods") return Response.json({ oauth2: { enabled: false, providers: [] } });
-    if (path.endsWith("/records")) return Response.json({ items: [], page: 1, totalItems: 0 });
-    return Response.json({ message: "not found" }, { status: 404 });
-  }) as typeof fetch;
+  globalThis.fetch = fakePocketBase({ users: [{ id: "owner1", role: "owner", username: "owner", email: "" }] });
   ctx.after(() => { globalThis.fetch = realFetch; rmSync(home, { recursive: true, force: true }); });
 
   const { app } = await import("../core/app.http.ts");

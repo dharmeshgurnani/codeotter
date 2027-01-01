@@ -4,9 +4,9 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
+import { PB, fakePocketBase } from "./helpers/pocketbase.ts";
 
 const GITEA = "https://gitea.test";
-const PB = "http://pb.test";
 
 test("review next: ranking, groups, SLA, org scope and developer filtering", async (ctx) => {
   const home = mkdtempSync(join(tmpdir(), "codeotter-next-"));
@@ -39,33 +39,16 @@ test("review next: ranking, groups, SLA, org scope and developer filtering", asy
       access: { "u-dev": ["gitea~acme/api"] },
       triageResults: { [url("acme/api", 1)]: { url: url("acme/api", 1), repo: "gitea~acme/api", number: 1, title: "pr 1", headSha: "sha1", at: ago(1), risk: 90, blast: 60, verdict: "attention", stopAt: 75, model: "s1", seconds: 1 } },
     } as Record<string, unknown>,
-    reviews: [] as { pr: { url: string } }[],
+    oauth: { enabled: true, providers: [{ name: "github" }] },
+    collections: { _externalAuths: [], reviews: [], audit: [], analytics: [] },
   };
   const realFetch = globalThis.fetch;
   const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
+  const pocketBase = fakePocketBase(db, ({ method, path }) => (path === "collections/audit/records" && method === "POST" ? Response.json({}) : undefined));
   globalThis.fetch = async (input: string | URL | Request, init: RequestInit = {}) => {
     const u = new URL(typeof input === "string" || input instanceof URL ? String(input) : input.url);
     const method = (init.method || "GET").toUpperCase();
-    if (u.origin === PB) {
-      const p = u.pathname;
-      const f = /^(\w+)="(.*)"$/.exec(u.searchParams.get("filter") || "");
-      const body = typeof init.body === "string" && init.body ? JSON.parse(init.body) as { key?: string; value?: unknown } : {};
-      if (p === "/api/health") return json({ code: 200 });
-      if (p === "/api/collections/_superusers/auth-with-password") return json({ token: "su" });
-      if (p === "/api/collections/users/auth-refresh") {
-        const auth = new Headers(init.headers).get("authorization") || "";
-        const rec = db.users.find((x) => x.id === db.tokens[auth]);
-        return rec ? json({ token: auth, record: rec }) : json({ message: "invalid" }, 401);
-      }
-      if (p === "/api/collections/users/records") return json({ items: db.users, totalPages: 1 });
-      if (p === "/api/collections/users/auth-methods" || p === "/api/collections/users") return json({ oauth2: { enabled: true, providers: [{ name: "github" }] } });
-      if (p.startsWith("/api/collections/_externalAuths/records")) return json({ items: [], totalPages: 1 });
-      if (p.startsWith("/api/collections/reviews/records")) return json({ items: db.reviews.filter((r) => !f || r.pr.url === f[2]).map((r, i) => ({ id: String(i), data: r })), totalPages: 1 });
-      if (p.startsWith("/api/collections/audit/records") || p.startsWith("/api/collections/analytics/records")) return json({ items: [], totalPages: 1 });
-      if (p === "/api/collections/settings/records" && method === "GET") return json({ items: f && f[2] in db.settings ? [{ id: f[2], key: f[2], value: db.settings[f[2]] }] : [] });
-      if (p.startsWith("/api/collections/settings/records")) { db.settings[String(body.key)] = body.value; return json({}); }
-      return json({ message: `fake pb: ${method} ${p}` }, 404);
-    }
+    if (u.origin === PB) return pocketBase(input, init);
     if (u.origin === GITEA) {
       const m = /^\/api\/v1\/repos\/([^/]+\/[^/]+)\/pulls$/.exec(u.pathname);
       if (m && method === "GET" && u.searchParams.get("state") === "closed") return json(m[1] === "acme/api" ? [

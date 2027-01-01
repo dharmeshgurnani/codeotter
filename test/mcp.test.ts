@@ -5,13 +5,14 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { PB, fakePocketBase } from "./helpers/pocketbase.ts";
 
 type Rec = Record<string, unknown>;
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 test("MCP protocol, Streamable HTTP route, and Claude/Codex plugin manifests", async (ctx) => {
   const home = mkdtempSync(join(tmpdir(), "codeotter-mcp-"));
-  Object.assign(process.env, { CODEOTTER_HOME: home, PATH: dirname(process.execPath), REPO: "acme/api", CODEOTTER_UPDATE_CHECK: "0", PB_URL: "http://pb.test", PB_ADMIN_PASSWORD: "fixture" });
+  Object.assign(process.env, { CODEOTTER_HOME: home, PATH: dirname(process.execPath), REPO: "acme/api", CODEOTTER_UPDATE_CHECK: "0", PB_URL: PB, PB_ADMIN_PASSWORD: "fixture" });
   delete process.env.PR_SCORER_RECOVERY;
 
   const users: Rec[] = [
@@ -68,42 +69,7 @@ test("MCP protocol, Streamable HTTP route, and Claude/Codex plugin manifests", a
   ];
 
   const realFetch = globalThis.fetch;
-  globalThis.fetch = async (input, init = {}) => {
-    const url = new URL(String(input));
-    if (url.origin !== "http://pb.test") throw new Error(`unexpected fetch ${url}`);
-    const path = url.pathname.replace(/^\/api\//, "");
-    const method = (init.method || "GET").toUpperCase();
-    const auth = new Headers(init.headers).get("authorization") || "";
-    if (path === "health") return Response.json({ code: 200 });
-    if (path === "collections/_superusers/auth-with-password") return Response.json({ token: "su" });
-    if (path === "collections/users/auth-refresh") {
-      const u = users.find((x) => x.id === tokens[auth]);
-      return u ? Response.json({ token: auth, record: u }) : Response.json({ message: "no" }, { status: 401 });
-    }
-    if (path === "collections/users/records") return Response.json({ items: users, totalItems: users.length, totalPages: 1 });
-    if (path.startsWith("collections/settings/records") && (method === "POST" || method === "PATCH")) {
-      const body = JSON.parse(String(init.body)) as { key: string; value: unknown };
-      settings[body.key] = body.value;
-      return Response.json({ id: body.key, ...body });
-    }
-    if (path === "collections/settings/records") {
-      const filter = url.searchParams.get("filter") || "";
-      const m = /^key="([^"]+)"$/.exec(filter);
-      if (m) {
-        const val = settings[m[1]];
-        return Response.json({ items: val !== undefined ? [{ id: m[1], key: m[1], value: val }] : [], totalItems: val !== undefined ? 1 : 0 });
-      }
-      const items = Object.entries(settings).map(([key, value]) => ({ id: key, key, value }));
-      return Response.json({ items, totalItems: items.length });
-    }
-    if (path === "collections/reviews/records") {
-      const filter = url.searchParams.get("filter") || "";
-      const m = /^url="([^"]+)"$/.exec(filter);
-      const items = m ? storedReviews.filter((r) => r.url === m[1]) : storedReviews;
-      return Response.json({ items, totalItems: items.length, totalPages: 1 });
-    }
-    throw new Error(`fake PocketBase has no ${method} ${path}`);
-  };
+  globalThis.fetch = fakePocketBase({ users, tokens, settings, collections: { reviews: storedReviews } });
   ctx.after(() => { globalThis.fetch = realFetch; delete process.env.PB_URL; rmSync(home, { recursive: true, force: true }); });
 
   const { app } = await import("../core/app.http.ts");

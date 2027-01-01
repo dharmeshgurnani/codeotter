@@ -9,6 +9,7 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { serverBlocks } from "./helpers/server-blocks.ts";
+import { PB, fakePocketBase } from "./helpers/pocketbase.ts";
 
 type Account = { id: string; role: string; name?: string; email?: string; verified?: boolean };
 type Invite = { id: string; provider: string; pb: string; login: string; role: string; repos: string[] };
@@ -120,41 +121,28 @@ ctx.diagnostic("email invites match only a verified GitHub email; unverified or 
 ctx.diagnostic("visibleRepos/canSeeRepo: owners and admins see everything, developers their onboarded assignments");
 
 const review = (repo: string, n: number, quality: number) => ({ pr: { url: `https://github.com/${repo}/pull/${n}`, number: n, title: `pr ${n}`, changedFiles: 1, additions: 1, deletions: 0 }, review: { verdict: "comment", scores: { quality }, findings: [], summary: "s", walkthrough: [] }, blast: { score: 10 }, at: new Date().toISOString(), model: "m" });
-const db: { users: Account[]; tokens: Record<string, string>; settings: Record<string, unknown> & { access: Record<string, string[]>; invites?: Invite[] }; reviews: ReturnType<typeof review>[]; deleted: string[]; oauth: OAuthReply[] } = {
+const db: { users: Account[]; tokens: Record<string, string>; settings: Record<string, unknown> & { access: Record<string, string[]>; invites?: Invite[] }; collections: Record<string, Record<string, unknown>[]>; oauth: { enabled: boolean; providers: { name: string; clientId: string; clientSecret: string }[] }; deleted: string[]; signIns: OAuthReply[] } = {
   users: [{ id: "u-owner", role: "owner", name: "olive" }, { id: "u-admin", role: "admin", name: "adam" }, { id: "u-dev", role: "developer", name: "devon" }],
   tokens: { towner: "u-owner", tadmin: "u-admin", tdev: "u-dev" },
   settings: { repos: ["acme/api", "acme/secret", "other/tool"], onboardingComplete: true, access: { "u-dev": ["acme/api"] } },
-  reviews: [review("acme/api", 1, 80), review("acme/secret", 2, 30)],
+  collections: { _externalAuths: [], reviews: [review("acme/api", 1, 80), review("acme/secret", 2, 30)].map((data) => ({ id: data.pr.number, url: data.pr.url, data })) },
+  oauth: { enabled: true, providers: [{ name: "github", clientId: "gh-client", clientSecret: "gh-client-secret" }] },
   deleted: [],
-  oauth: [],
+  signIns: [],
 };
+const pocketBase = fakePocketBase(db, ({ method, path, body }) => {
+  if (path === "collections/users/auth-methods") return Response.json({ oauth2: { enabled: true, providers: [{ name: "github", state: "st", codeVerifier: "cv", authURL: "https://github.com/login/oauth/authorize?redirect_uri=" }] } });
+  if (path === "collections/users/auth-with-oauth2") { const next = db.signIns.shift() as OAuthReply; if (!db.users.some((x) => x.id === next.record.id)) db.users.push(next.record); return Response.json(next); }
+  const id = /^collections\/users\/records\/(.+)$/.exec(path)?.[1];
+  if (!id) return;
+  if (method === "DELETE") { db.deleted.push(decodeURIComponent(id)); db.users = db.users.filter((x) => x.id !== decodeURIComponent(id)); return new Response(null, { status: 204 }); }
+  const rec = db.users.find((x) => x.id === decodeURIComponent(id));
+  return rec ? Response.json(Object.assign(rec, body)) : Response.json({ message: "missing" }, { status: 404 });
+});
 const pbFake = http.createServer(async (req, res) => {
-  const u = new URL(req.url ?? "", "http://pb");
-  const body = await new Promise<{ key?: string; value?: unknown }>((ok) => { let b = ""; req.on("data", (d) => (b += d)).on("end", () => ok(b ? JSON.parse(b) : {})); });
-  const send = (o: unknown, status = 200) => { res.statusCode = status; res.setHeader("content-type", "application/json"); res.end(JSON.stringify(o)); };
-  const f = /^(\w+)="(.*)"$/.exec(u.searchParams.get("filter") || "");
-  const p = u.pathname;
-  let m: RegExpExecArray | null;
-  if (p === "/api/health") return send({ code: 200 });
-  if (p === "/api/collections/_superusers/auth-with-password") return send({ token: "su" });
-  if (p === "/api/collections/users/auth-methods") return send({ oauth2: { enabled: true, providers: [{ name: "github", state: "st", codeVerifier: "cv", authURL: "https://github.com/login/oauth/authorize?redirect_uri=" }] } });
-  if (p === "/api/collections/users/auth-with-oauth2") { const next = db.oauth.shift() as OAuthReply; if (!db.users.some((x) => x.id === next.record.id)) db.users.push(next.record); return send(next); }
-  if (p === "/api/collections/users/auth-refresh") { const rec = db.users.find((x) => x.id === db.tokens[req.headers.authorization ?? ""]); return rec ? send({ token: req.headers.authorization, record: rec }) : send({ message: "invalid" }, 401); }
-  if (p === "/api/collections/users/records") return send({ items: db.users, totalPages: 1 });
-  if ((m = /^\/api\/collections\/users\/records\/(.+)$/.exec(p))) {
-    const id = decodeURIComponent(m[1]);
-    if (req.method === "DELETE") { db.deleted.push(id); db.users = db.users.filter((x) => x.id !== id); res.statusCode = 204; return res.end(); }
-    const rec = db.users.find((x) => x.id === id);
-    if (!rec) return send({ message: "missing" }, 404);
-    Object.assign(rec, body);
-    return send(rec);
-  }
-  if (p === "/api/collections/_externalAuths/records") return send({ items: [], totalPages: 1 });
-  if (p === "/api/collections/reviews/records") return send({ items: db.reviews.filter((r) => !f || r.pr.url === f[2]).map((r) => ({ id: r.pr.number, data: r })), totalPages: 1 });
-  if (p === "/api/collections/settings/records" && req.method === "GET") return send({ items: f && f[2] in db.settings ? [{ id: f[2], key: f[2], value: db.settings[f[2]] }] : [] });
-  if (p.startsWith("/api/collections/settings/records")) { db.settings[String(body.key)] = body.value; return send({}); }
-  if (p === "/api/collections/users") return send({ oauth2: { enabled: true, providers: [{ name: "github", clientId: "gh-client", clientSecret: "gh-client-secret" }] } });
-  send({ message: `fake pb: ${req.method} ${p}` }, 404);
+  const body = await new Promise<string>((ok) => { let b = ""; req.on("data", (d) => (b += d)).on("end", () => ok(b)); });
+  const r = await pocketBase(new URL(req.url ?? "", PB), { method: req.method, headers: { authorization: req.headers.authorization ?? "" }, body });
+  res.writeHead(r.status, { "content-type": "application/json" }).end(await r.text());
 });
 const listen = (s: http.Server) => new Promise<number>((ok) => s.listen(0, "127.0.0.1", () => ok((s.address() as AddressInfo).port)));
 const pbPort = await listen(pbFake);
@@ -275,7 +263,7 @@ try {
   ctx.diagnostic("the gear dialog assigns repositories; access follows immediately");
 
   const signIn = async (reply: OAuthReply) => {
-    db.oauth.push(reply);
+    db.signIns.push(reply);
     const start = await call("/api/auth/start?provider=github");
     const key = /pr_oauth=([^;]+)/.exec(start.headers.get("set-cookie") ?? "")?.[1];
     const cb = await call("/auth/callback?state=st&code=c", { cookie: `pr_oauth=${key}` });

@@ -3,9 +3,9 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { PB, fakePocketBase } from "./helpers/pocketbase.ts";
 
 const home = mkdtempSync(join(tmpdir(), "codeotter-login-error-"));
-const PB = "http://pb.test";
 process.env.CODEOTTER_HOME = home;
 process.env.CODEOTTER_UPDATE_CHECK = "0";
 process.env.PB_URL = PB;
@@ -20,15 +20,7 @@ test("GET /api/login reports auth-methods lookup errors instead of claiming sign
     rmSync(home, { recursive: true, force: true });
   });
 
-  globalThis.fetch = (async (input: string | URL | Request) => {
-    const url = new URL(String(input));
-    if (url.origin !== PB) throw new Error(`unexpected fetch ${url.href}`);
-    const path = url.pathname.replace(/^\/api\//, "");
-    if (path === "collections/users/auth-methods") return Response.json({ message: "unavailable" }, { status: 503 });
-    if (path === "collections/_superusers/auth-with-password") return Response.json({ token: "superuser" });
-    if (path.endsWith("/records")) return Response.json({ items: [], page: 1, totalItems: 0 });
-    return Response.json({ message: "not found" }, { status: 404 });
-  }) as typeof fetch;
+  globalThis.fetch = fakePocketBase({}, ({ path }) => (path === "collections/users/auth-methods" ? Response.json({ message: "unavailable" }, { status: 503 }) : undefined));
 
   const res = await app.request("/api/login");
   assert.equal(res.status, 200);
@@ -39,15 +31,7 @@ test("GET /api/login reports auth-methods lookup errors instead of claiming sign
   assert.match(body.error ?? "", /Storage 503/);
   ctx.diagnostic("auth-methods 503 is returned in error instead of being swallowed");
 
-  globalThis.fetch = (async (input: string | URL | Request) => {
-    const url = new URL(String(input));
-    if (url.origin !== PB) throw new Error(`unexpected fetch ${url.href}`);
-    const path = url.pathname.replace(/^\/api\//, "");
-    if (path === "collections/users/auth-methods") return Response.json({ oauth2: { enabled: false, providers: [] } });
-    if (path === "collections/_superusers/auth-with-password") return Response.json({ token: "superuser" });
-    if (path.endsWith("/records")) return Response.json({ items: [], page: 1, totalItems: 0 });
-    return Response.json({ message: "not found" }, { status: 404 });
-  }) as typeof fetch;
+  globalThis.fetch = fakePocketBase();
 
   const okRes = await app.request("/api/login");
   assert.equal(okRes.status, 200);
