@@ -121,13 +121,13 @@ function fileTools(files: RepoFiles, budget: number, perCall: number, final: str
   ];
 }
 const SEVERITIES = ["blocker", "major", "minor", "nit", "high", "medium", "low"];
-export interface SubmitShape { scores: string[]; checks: { id: string; q: string }[]; rules: boolean }
+export interface SubmitShape { scores: string[]; checks: { id: string; q: string }[]; rules: boolean; prior?: boolean }
 const accepted = ({ scores, checks }: SubmitShape): Record<string, unknown> => ({
   summary: "", verdict: "comment", findings: [], walkthrough: [],
   ...(scores.length ? { scores: Object.fromEntries(scores.map((k) => [k, 0])) } : {}),
   ...(checks.length ? { checks: Object.fromEntries(checks.map((g) => [g.id, false])) } : {}),
 });
-function submitParameters({ scores, checks, rules }: SubmitShape): object {
+function submitParameters({ scores, checks, rules, prior }: SubmitShape): object {
   return object({
     summary: str("What changed and how it holds up"),
     verdict: { type: "string", enum: ["approve", "comment", "request_changes"] },
@@ -135,6 +135,7 @@ function submitParameters({ scores, checks, rules }: SubmitShape): object {
     findings: { type: "array", items: object({
       severity: { type: "string", enum: SEVERITIES }, file: str("Path"), line: int("Line in the new file"), title: str("Short title"), detail: str("The problem and the fix"), suggestion: str("Exact replacement code for the line"),
       ...(rules ? { rule: int("Number of the team learning this finding enforces") } : {}),
+      ...(prior ? { prior: int("Number of the prior review finding this one reports again") } : {}),
     }, ["severity", "file", "title", "detail"]) },
     walkthrough: { type: "array", items: object({ file: str("Path"), change: str("What changed in it") }, ["file", "change"]) },
     ...(checks.length ? { checks: object(Object.fromEntries(checks.map((g) => [g.id, { type: "boolean", description: g.q }])), checks.map((g) => g.id)) } : {}),

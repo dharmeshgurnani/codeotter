@@ -10,7 +10,7 @@ import { openAiStream } from "./helpers/llm-stream.ts";
 type Body = { messages: { role: string; content: unknown }[]; tools?: { function: { name: string } }[] };
 const home = mkdtempSync(join(tmpdir(), "codeotter-agent-"));
 Object.assign(process.env, { CODEOTTER_HOME: home, CODEOTTER_UPDATE_CHECK: "0", PB_URL: "" });
-const { judge } = await import("../core/engines.ts");
+const { goneFindings, judge } = await import("../core/engines.ts");
 const { agentLog, entryFor, updateFor } = await import("../core/agent.pi.ts");
 const { REVIEW_DEFAULTS } = await import("../core/context.ts");
 const { metered, newUsage } = await import("../core/models.ts");
@@ -227,4 +227,53 @@ test("the self-check without repository files scores from the diff in one answer
   assert.deepEqual(j.findings.map((f) => f.confidence), [0.8]);
   assert.equal(bodies.length, 2);
   assert.equal(bodies[1].tools, undefined);
+});
+
+test("a finding reported again in other words keeps its first title", async () => {
+  const was = (title: string, file = "src/math.ts") => ({ severity: "high" as const, file, line: 1, title, detail: "" });
+  const prevFindings = [was("Missing test for add()"), was("add breaks existing callers"), was("Elsewhere", "src/use.ts")];
+  const ctx = { prevSha: "a", headSha: "b", newCommits: [], prevFindings, deltaDiff: "", summaryText: "", promptBlock: "Prior review findings" } as unknown as import("../core/engines.ts").IncrementalContext;
+  const now = (title: string, prior?: unknown) => ({ ...good.findings[0], title, prior });
+  const titles = async (findings: object[], incremental: typeof ctx | null = ctx) => {
+    serve(() => openAiStream([], [{ name: "submit_review", arguments: { ...good, findings } }]));
+    return (await judge(pr, diff, llm, rules, null, false, null, [], [], incremental)).findings.map((f) => f.title);
+  };
+  assert.deepEqual(await titles([now("add still breaks existing callers", 2), now("Missing test for sub()")]), ["add breaks existing callers", "Missing test for sub()"], "a similar title alone is a new finding");
+  assert.match(JSON.stringify(bodies[0].tools), /"prior":\{"type":"integer"/);
+  assert.deepEqual(await titles([now("One", 2), now("Two", 2)]), ["add breaks existing callers", "Two"], "an earlier finding is claimed once");
+  assert.deepEqual(await titles([now("Other file", 3), now("Zero", 0), now("Beyond", 9), now("Text", "x")]), ["Other file", "Zero", "Beyond", "Text"], "a number that names no finding in this file is ignored");
+  assert.deepEqual(await titles([now("True", true), now("List", [2]), now("Part", 1.5)]), ["True", "List", "Part"], "only a whole number names a finding");
+  assert.deepEqual(await titles([{ ...now("Case"), file: "src/Math.ts", prior: 1 }]), ["Case"], "paths that differ in case are different files");
+  assert.match(JSON.stringify(bodies[0].messages), /\\"prior\\":/, "the JSON form of the answer names the field");
+  assert.deepEqual(await titles([now("First review", 1)], null), ["First review"]);
+  assert.doesNotMatch(JSON.stringify(bodies[0]), /\\?"prior\\?"/);
+});
+
+test("a finding that is dropped does not use up the earlier finding it names", async () => {
+  const prevFindings = [{ severity: "high" as const, file: "src/math.ts", line: 1, title: "add breaks existing callers", detail: "" }];
+  const ctx = { prevSha: "a", headSha: "b", newCommits: [], prevFindings, deltaDiff: "", summaryText: "", promptBlock: "" } as unknown as import("../core/engines.ts").IncrementalContext;
+  const findings = [{ ...good.findings[0], severity: "low", title: "Weak", prior: 1 }, { ...good.findings[0], title: "Strong", prior: 1 }];
+  const review = () => openAiStream([], [{ name: "submit_review", arguments: { ...good, findings } }]);
+  serve(review);
+  const chill = await judge(pr, diff, llm, { ...rules, profile: "chill" }, null, false, null, [], [], ctx);
+  assert.deepEqual(chill.findings.map((f) => f.title), ["add breaks existing callers"]);
+  serve(
+    review,
+    () => openAiStream([], [{ name: "submit_check", arguments: { scores: [{ index: 0, score: 1, why: "No" }, { index: 1, score: 9, why: "Yes" }] } }]),
+    () => openAiStream(['{"summary":"One problem remains.","verdict":"comment"}']),
+  );
+  const checked = await judge(pr, diff, llm, { ...REVIEW_DEFAULTS, reflectMin: 5 }, null, false, null, [], [], ctx, null, [], [], [], null, { files: await open() });
+  assert.deepEqual(checked.findings.map((f) => f.title), ["add breaks existing callers"]);
+  assert.ok(checked.findings.every((f) => !("prior" in f)), "the number is not stored");
+});
+
+test("a finding that kept its title does not keep a similar one open", () => {
+  const f = (title: string, file = "src/math.ts") => ({ severity: "high" as const, file, title, detail: "" });
+  const gone = (prev: ReturnType<typeof f>[], now: ReturnType<typeof f>[]) => goneFindings(prev, now).map((x) => x.title);
+  const prev = [f("Missing test for add()"), f("Missing test for sub()")];
+  assert.deepEqual(gone(prev, [f("Missing test for sub()")]), ["Missing test for add()"]);
+  assert.deepEqual(gone(prev, prev), []);
+  assert.deepEqual(gone([f("Missing test for add()")], [f("Missing test for add() and sub()")]), [], "without a kept title, a similar one still matches");
+  assert.deepEqual(gone(prev, []), ["Missing test for add()", "Missing test for sub()"]);
+  assert.deepEqual(gone([f("Missing test for add()")], [f("Missing test for add()", "src/use.ts")]), ["Missing test for add()"]);
 });

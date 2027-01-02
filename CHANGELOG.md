@@ -4,6 +4,7 @@
 
 ### Changes
 
+- **A reworded finding is still the same finding.** When a re-review described an open finding in other words, it counted as resolved, was posted again as a second inline comment and was recorded as fixed for learned rules. The model now says which earlier finding it is reporting again, and the finding keeps its first title. A fixed finding no longer stays open because another one in the same file has a similar title ([Incremental delta reviews](https://docs.codeotter.io/docs/review-features#incremental-delta-reviews), #501).
 - **Reviews with OpenAI's newer models can read the repository.** OpenAI refuses tools on Chat Completions for `gpt-6.2-sol`, `gpt-6.2-astra` and `gpt-6-luna`, so reviews ran without them and the self-check failed with "did not submit a review". Requests to OpenAI itself now use its Responses API. A restricted API key needs write access to Responses. Gateways and other providers keep `/chat/completions` ([Hosted providers](https://docs.codeotter.io/docs/byok-config#hosted-providers), #500).
 - **GitLab is verified against a live server.** The adapter was run end to end against self-managed GitLab CE 19.7.0, so the docs and README no longer call it stub-tested ([GitLab](https://docs.codeotter.io/docs/gitlab), #208).
 
