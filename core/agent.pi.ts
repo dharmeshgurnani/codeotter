@@ -133,7 +133,7 @@ function submitParameters({ scores, checks, rules }: SubmitShape): object {
     verdict: { type: "string", enum: ["approve", "comment", "request_changes"] },
     ...(scores.length ? { scores: object(Object.fromEntries(scores.map((k) => [k, { type: "number", minimum: 0, maximum: 100 }])), scores) } : {}),
     findings: { type: "array", items: object({
-      severity: { type: "string", enum: SEVERITIES }, file: str("Path"), line: int("Line in the new file"), title: str("Short title"), detail: str("The problem and the fix"), suggestion: str("Exact replacement code for the line"),
+      severity: { type: "string", enum: SEVERITIES }, file: str("Path"), startLine: int("First line the suggestion replaces. Required when the suggestion has several lines; same as line when it replaces one line"), line: int("Line in the new file; with startLine, the last line the suggestion replaces"), title: str("Short title"), detail: str("The problem and the fix"), suggestion: str("Exact replacement code for lines startLine to line, and nothing outside them"),
       ...(rules ? { rule: int("Number of the team learning this finding enforces") } : {}),
     }, ["severity", "file", "title", "detail"]) },
     walkthrough: { type: "array", items: object({ file: str("Path"), change: str("What changed in it") }, ["file", "change"]) },

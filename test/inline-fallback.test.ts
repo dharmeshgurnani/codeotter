@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-type Sent = { commit_id?: string; comments?: { path: string; body: string }[] };
+type Sent = { commit_id?: string; comments?: { path: string; line?: number; start_line?: number; body: string }[] };
 const sentBody = (args: string[]): Sent => (args.includes("--input") ? JSON.parse(readFileSync(args[args.indexOf("--input") + 1], "utf8")) : {});
 
 test("inline suggestions fall back per comment, not per review", async (ctx) => {
@@ -102,7 +102,7 @@ test("inline suggestions fall back per comment, not per review", async (ctx) => 
   ctx.diagnostic("a rate limit mid fan-out sends the remaining comments to the PR comment");
 
   const readme = "Run:\n```sh\nnpm test\n```";
-  const fenced = (files: string[]) => postInlineSuggestionsOnPr({ ...target(files), review: { findings: target(files).review.findings.map((f) => ({ ...f, suggestion: readme })) } } as unknown as Parameters<typeof postInlineSuggestionsOnPr>[0], repo, { agentPrompts: false });
+  const fenced = (files: string[]) => postInlineSuggestionsOnPr({ ...target(files), review: { findings: target(files).review.findings.map((f) => ({ ...f, startLine: f.line, suggestion: readme })) } } as unknown as Parameters<typeof postInlineSuggestionsOnPr>[0], repo, { agentPrompts: false });
   const block = `\`\`\`\`suggestion\n${readme}\n\`\`\`\``;
   reset();
   await fenced(["README.md"]);
@@ -111,6 +111,13 @@ test("inline suggestions fall back per comment, not per review", async (ctx) => 
   reset();
   await fenced(["bad.js"]);
   assert.ok(prComments()[0][prComments()[0].indexOf("--body") + 1].endsWith(block), "so is the fallback comment's");
+  reset();
+  await postInlineSuggestionsOnPr({ ...target([]), review: { findings: [{ ...target(["a.js"]).review.findings[0], suggestion: "x = 1\ny = 2" }, { ...target(["b.js"]).review.findings[0], startLine: 8, suggestion: "x = 1\ny = 2" }] } } as unknown as Parameters<typeof postInlineSuggestionsOnPr>[0], repo, { agentPrompts: false });
+  const [unknown, ranged] = sent(reviews()[0]).comments || [];
+  assert.ok(unknown.body?.endsWith("```\nx = 1\ny = 2\n```") && !unknown.body.includes("```suggestion"), "several lines without a range are shown, not offered as a commit");
+  assert.ok(ranged.body?.endsWith("```suggestion\nx = 1\ny = 2\n```"));
+  assert.deepEqual([ranged.start_line, ranged.line], [8, 10]);
+  ctx.diagnostic("a suggestion of several lines is committable only with its range");
   const { formatReviewComment } = await import("../core/comments.ts");
   const comment = formatReviewComment({ pr: { url: target([]).pr.url, number: 3, title: "t", author: { login: "dev" }, baseRefName: "main", headRefName: "f", changedFiles: 1, additions: 1, deletions: 0, files: [] }, blast: { score: 1, files: 1, lines: 1, dirs: 1, hotspots: [], testFiles: 0, outsideCallers: 0, outsideFiles: 0 }, review: { summary: "s", verdict: "comment", scores: { quality: 80, correctness_risk: 10, test_coverage: 50, readability: 80, pr_hygiene: 80 }, findings: [{ file: "README.md", line: 4, title: "Docs", severity: "low", detail: "d", suggestion: readme }], walkthrough: [] } } as unknown as Parameters<typeof formatReviewComment>[0]);
   assert.ok(comment.includes(block), "and the review comment's");

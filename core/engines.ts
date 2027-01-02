@@ -328,6 +328,7 @@ const SEV_MAP: Record<string, Severity> = {
   low: "low",
   nit: "nit",
 };
+export const committable = (f: Pick<Finding, "suggestion" | "startLine">): boolean => !!f.suggestion && (!f.suggestion.includes("\n") || !!f.startLine);
 export type RawFinding = { [field: string]: unknown } | null | undefined;
 export function deriveSuggestionFromDetail(raw: unknown, diff = ""): Finding {
   const f = raw as RawFinding;
@@ -399,7 +400,7 @@ export function deriveSuggestionFromDetail(raw: unknown, diff = ""): Finding {
   return {
     file,
     ...(line > 0 ? { line } : {}),
-    ...(line > 0 && startLine > 0 && startLine < line && line - startLine < 200 ? { startLine } : {}),
+    ...(line > 0 && startLine > 0 && line - startLine < 200 && (startLine < line || (startLine === line && suggestion.includes("\n"))) ? { startLine } : {}),
     severity,
     title,
     detail,
@@ -449,9 +450,9 @@ export function prompt(pr: PullRequest, diff: string, c: LlmConfig, r: ReviewSet
   const meets = [issueBlock && "the linked issues", guide && "the repository guidelines"].filter(Boolean);
   const head = `You are CodeOtter, a strict senior staff code reviewer. Review this pull request using ${sources.join(", ")}.${guide ? "" : " This repository has no review guidelines: never cite AGENTS.md, CLAUDE.md or repository rules."}${files ? " Use read, grep and list on the reviewed commit to confirm a problem before you report it: callers, types, tests, the rest of a changed file." : ""} Finish by calling submit_review once with the fields below (if you cannot call tools, reply with ONLY that JSON object):
 {"summary":"…","verdict":"approve|comment|request_changes",
-${wantScores ? ` "scores":{"quality":0-100,"correctness_risk":0-100 (100 = very risky),"test_coverage":0-100,"readability":0-100,"pr_hygiene":0-100 (title, description, scope, commit focus),"blast_radius":0-100 (100 = system-wide or critical-path impact)},\n` : ""} "findings":[{"severity":"blocker|major|minor|nit|high|medium|low","file":"path","line":42,"title":"short","detail":"specific line/behaviour and fix${cite.length ? ` (cite ${cite.join(", ")} if relevant)` : ""}","suggestion":"optional exact replacement code"${learnings.length ? ',"rule":"optional number of the team learning this finding enforces"' : ""}}],
+${wantScores ? ` "scores":{"quality":0-100,"correctness_risk":0-100 (100 = very risky),"test_coverage":0-100,"readability":0-100,"pr_hygiene":0-100 (title, description, scope, commit focus),"blast_radius":0-100 (100 = system-wide or critical-path impact)},\n` : ""} "findings":[{"severity":"blocker|major|minor|nit|high|medium|low","file":"path","startLine":40,"line":42,"title":"short","detail":"specific line/behaviour and fix${cite.length ? ` (cite ${cite.join(", ")} if relevant)` : ""}","suggestion":"optional exact replacement code"${learnings.length ? ',"rule":"optional number of the team learning this finding enforces"' : ""}}],
  "walkthrough":[{"file":"path","change":"concise summary of change in this file"}]${checks.length ? `,\n "checks":{${checks.map((g) => `"${g.id}":true|false`).join(",")}}` : ""}}
-For each finding, include the integer target \`line\` number in the new file and an optional \`suggestion\` containing the exact replacement code snippet for the target line/block (without markdown backticks) so the fix can be applied in one click. The summary is your own 3-5 sentences on this change: what it does and how, ${meets.length ? `how it meets ${meets.join(" and ")}, ` : ""}and whether outside callers stay safe. Be concrete; cite exact files${guide ? " and rules" : ""}. Max ${r.maxFindings} findings, most severe first.${PROFILE_PROMPT[r.profile] ? ` ${PROFILE_PROMPT[r.profile]}` : ""} Today is ${new Date().toISOString().slice(0, 10)}.
+For each finding, include the integer target \`line\` number in the new file and an optional \`suggestion\` containing the exact replacement code (without markdown backticks) so the fix can be applied in one click. A suggestion replaces lines \`startLine\` to \`line\` and nothing else: when it holds a whole block, \`startLine\` is the first line of that block and \`line\` its last. A suggestion of several lines needs \`startLine\`, equal to \`line\` when it replaces a single line. The summary is your own 3-5 sentences on this change: what it does and how, ${meets.length ? `how it meets ${meets.join(" and ")}, ` : ""}and whether outside callers stay safe. Be concrete; cite exact files${guide ? " and rules" : ""}. Max ${r.maxFindings} findings, most severe first.${PROFILE_PROMPT[r.profile] ? ` ${PROFILE_PROMPT[r.profile]}` : ""} Today is ${new Date().toISOString().slice(0, 10)}.
 
 PR #${pr.number}: ${pr.title}
 Author: ${pr.author.login}  Base: ${pr.baseRefName} <- Head: ${pr.headRefName}${pr.headSha ? ` (${pr.headSha.slice(0, 7)})` : ""}  Files: ${pr.changedFiles}  +${pr.additions} -${pr.deletions}
@@ -466,7 +467,7 @@ ${compressDiff(diff, diffBudget).diff}`;
 
 // <reflect>
 const checkTask = (pr: Pick<PullRequest, "number" | "title">): string => `You are checking another reviewer's findings on pull request #${pr.number} (${pr.title}). For each finding, score 0-10 how sure you are that it names a real, concrete problem that this diff introduces or leaves broken and that the author should fix: 0 = wrong, not supported by the diff, or a question or style preference; 5 = plausible but unproven; 10 = certain defect. A suggested fix that is wrong lowers the score.`;
-const findingList = (findings: Finding[]): string => findings.map((f, i) => `${i}. [${f.severity}] ${f.file}${f.line ? `:${f.line}` : ""}: ${f.title}\n${f.detail.slice(0, 800)}${f.suggestion ? `\nSuggested code:\n${f.suggestion.slice(0, 600)}` : ""}`).join("\n\n");
+const findingList = (findings: Finding[]): string => findings.map((f, i) => `${i}. [${f.severity}] ${f.file}${f.line ? `:${f.startLine && f.startLine < f.line ? `${f.startLine}-` : ""}${f.line}` : ""}: ${f.title}\n${f.detail.slice(0, 800)}${f.suggestion ? `\nSuggested code:\n${f.suggestion.slice(0, 600)}` : ""}`).join("\n\n");
 function keepScored<F extends Finding>(findings: F[], given: unknown[], c: LlmConfig, r: Pick<ReviewSettings, "reflectMin">): (F & { confidence: number })[] {
   const scores = new Map((given as ({ index?: unknown; score?: unknown } | null)[]).map((x): [number, number] => [Number(x?.index), Number(x?.score)]).filter(([i, v]) => Number.isInteger(i) && Number.isFinite(v)));
   if (findings.some((_, i) => !scores.has(i))) throw new Error(`${c.provider}/${c.model} did not score every finding when checking them`);

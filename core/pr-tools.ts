@@ -171,7 +171,7 @@ const suggestionItems = (out: Record<string, unknown>, diff: string, labels: str
   });
 const suggestionsMarkdown = (items: Suggestion[]) => items.length
   ? items.map((f, i) => [
-      `**${i + 1}. ${mdCell(f.title, 200)}** · \`${mdCell(f.file, 300)}:L${f.startLine ? `${f.startLine}-` : ""}${f.line}\` · ${f.label}${typeof f.confidence === "number" ? ` · ${Math.round(f.confidence * 10)}/10` : ""}`,
+      `**${i + 1}. ${mdCell(f.title, 200)}** · \`${mdCell(f.file, 300)}:L${f.startLine && f.line && f.startLine < f.line ? `${f.startLine}-` : ""}${f.line}\` · ${f.label}${typeof f.confidence === "number" ? ` · ${Math.round(f.confidence * 10)}/10` : ""}`,
       ...(f.detail ? ["", f.detail] : []),
       "", fenceTicks(f.suggestion || ""), f.suggestion, fenceTicks(f.suggestion || ""),
     ].join("\n")).join("\n\n")

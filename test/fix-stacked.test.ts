@@ -17,7 +17,7 @@ test("/fix stacked", async (ctx) => {
   globalThis.fetch = async (url) => { throw new Error(`unexpected fetch ${url}`); };
   ctx.after(() => { globalThis.fetch = realFetch; rmSync(home, { recursive: true, force: true }); });
   const fix = await import("../core/fix.ts");
-  const { deriveSuggestionFromDetail } = await import("../core/engines.ts");
+  const { committable, deriveSuggestionFromDetail } = await import("../core/engines.ts");
   const { makeForge, FIX_BRANCH_RE } = await import("../core/forges.forge.ts");
   const { parseCommand } = await import("../core/pr-tools.ts");
 
@@ -60,6 +60,16 @@ test("/fix stacked", async (ctx) => {
     const crlf = new Map([["src/cart.js", reviewedText.replace(/\n/g, "\r\n")]]);
     assert.equal(fix.planStackedFix([{ n: 1, f: fTax }], crlf, crlf).files[0].content, reviewedText.replace("  return t * 1.15;", "  return t;").replace(/\n/g, "\r\n"));
   }
+  {
+    const whole = { ...fTax, line: 1, title: "Signature", suggestion: "export function total(items, tax) {\n  const t = sum(items);\n  return t * tax;\n}" };
+    const at = (f: Finding) => fix.planStackedFix([{ n: 1, f }], same, same);
+    const unknown = at(whole);
+    assert.deepEqual([unknown.files, unknown.skipped.map((s) => s.why)], [[], ["the review did not say which lines it replaces"]], "a block anchored to one line would leave the old block behind");
+    const block = at({ ...whole, startLine: 1, line: 4 });
+    assert.equal(block.files[0].content, `${whole.suggestion}\n\nexport const name = 'cart';\n`);
+    const grown = at({ ...fTax, startLine: 3, suggestion: "  const taxed = t * 1.15;\n  return taxed;" });
+    assert.equal(grown.files[0].content, reviewedText.replace("  return t * 1.15;", "  const taxed = t * 1.15;\n  return taxed;"), "one line can become several when the review says so");
+  }
   ctx.diagnostic("suggestions apply to the head or are skipped with a reason");
 
   const HEAD = "abc1234def5678abc1234def5678abc1234def56";
@@ -80,7 +90,7 @@ test("/fix stacked", async (ctx) => {
       resolvePr: async (url: string) => ({ urlGuess: url, spec: [url] }),
       readPr: async () => JSON.stringify(pr),
       headFileTexts: async (_pr: unknown, paths: string[], { ref }: { ref: string }) => { calls.push(["read", ref]); return new Map(paths.filter((p) => p === "src/cart.js").map((p) => [p, ref === HEAD ? headText : reviewedText])); },
-      deriveSuggestionFromDetail,
+      committable, deriveSuggestionFromDetail,
       isForgeRepo: (r: string) => r.includes("~"),
       forgeOf: () => ({ stacked: stackedOps }),
       githubStacked: stackedOps,

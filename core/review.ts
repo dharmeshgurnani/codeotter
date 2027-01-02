@@ -11,7 +11,7 @@ import { beforeHunk, parseDiff } from "./diff-parse.ts";
 import { errorMessage } from "./values.ts";
 import { relatedImpact, usableRelated } from "./related.ts";
 import { addRepoAccepted, extractHeadSha, fetchGitHistory, fetchLinkedIssues, getRepoAccepted, getRepoLearnings, effectiveRules, headFileTexts, headRulesRef, prGuide, postable, reviewConfig, shaMatch, commitsSince } from "./context.ts";
-import { confirmFixedFindings, deriveSuggestionFromDetail, judge, REVIEW_SCORE_KEYS, S1_SCORES, scoreTriage, scoreWithSystemOne, verifyFindingsWithSystemOne } from "./engines.ts";
+import { committable, confirmFixedFindings, deriveSuggestionFromDetail, judge, REVIEW_SCORE_KEYS, S1_SCORES, scoreTriage, scoreWithSystemOne, verifyFindingsWithSystemOne } from "./engines.ts";
 import { agentLog, readsFiles } from "./agent.pi.ts";
 import type { AgentEntry, AgentLog } from "./agent.pi.ts";
 import { fetchRepoFiles } from "./repo-files.ts";
@@ -689,7 +689,7 @@ export async function postInlineSuggestionsOnPr(r: InlineTarget, repo = repoOf(r
         `🦦 **CodeOtter [${t(f.severity.toUpperCase())}]**${f.analyzer ? ` · ${f.analyzer}` : ""} — ${heading} (\`${f.file}:L${targetLine}\`)`,
         ...(explanation ? ["", explanation] : []),
         ...(f.suggestion
-          ? ["", f.startLine && isForgeRepo(repo) && !forgeOf(repo).multiLineSuggestions ? `${t("Replaces lines")} ${f.startLine}-${targetLine}:\n${fence(f.suggestion)}` : fence(f.suggestion, "suggestion")]
+          ? ["", f.startLine && f.startLine < targetLine && isForgeRepo(repo) && !forgeOf(repo).multiLineSuggestions ? `${t("Replaces lines")} ${f.startLine}-${targetLine}:\n${fence(f.suggestion)}` : fence(f.suggestion, committable(f) ? "suggestion" : "")]
           : []),
         ...(withPrompts ? ["", promptDetails(findingPrompt({ repo, pr: r.pr, guide: r.guide }, { ...f, hunk: rawF.hunk }))] : []),
       ];

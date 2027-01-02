@@ -192,6 +192,16 @@ test("a viewer without every related repository sees the tool calls, not the mod
   assert.deepEqual(entryFor({ type: "tool", id: "", name: "", input: "acme/secret", status: "writing", output: "" }, false), { type: "tool", id: "", name: "", input: "", status: "writing", output: "" });
 });
 
+test("a review says which lines a suggestion replaces", async () => {
+  const block = { ...good.findings[0], startLine: 1, line: 3, suggestion: "a\nb\nc" };
+  serve(() => openAiStream([], [{ name: "submit_review", arguments: { ...good, findings: [block, { ...block, startLine: undefined, line: 2 }] } }]));
+  const j = await run();
+  const schema = JSON.stringify(bodies[0].tools?.find((t) => t.function.name === "submit_review"));
+  assert.match(schema, /"startLine":\{"type":"integer"/);
+  assert.match(JSON.stringify(bodies[0].messages), /A suggestion of several lines needs `startLine`/);
+  assert.deepEqual(j.findings.map((f) => [f.startLine, f.line]), [[1, 3], [undefined, 2]]);
+});
+
 test("the self-check is an agent: it reads the commit before scoring, and a review's log shows both runs", async () => {
   const files = await open();
   const log = agentLog();
