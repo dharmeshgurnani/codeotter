@@ -3,6 +3,7 @@ import { createAssistantMessageEventStream, normalizeContext, parseJsonWithRepai
 import type { Api, AssistantMessage, AssistantMessageEventStream, ClassifierContext, ClassifierModel, Model, SimpleStreamOptions, ToolCall, TranscriptContext } from "@earendil-works/pi-ai";
 import { anthropicMessagesApi } from "@earendil-works/pi-ai/api/anthropic-messages.lazy";
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
+import { openAIResponsesApi } from "@earendil-works/pi-ai/api/openai-responses.lazy";
 import { typesafeSystemOneApi } from "@earendil-works/pi-ai/api/typesafe-system-one.lazy";
 import { PROVIDERS, S1_PROVIDERS } from "./providers.ts";
 import { ensureSidecar } from "./local-models.net.ts";
@@ -124,6 +125,7 @@ export function assertModel(c: LlmConfig): void {
   if (!c.local && !c.apiKey && !PROVIDERS[c.provider]?.noKey && !isLocalUrl(c.baseUrl)) throw new Error(`No API key for ${PROVIDERS[c.provider]?.label || c.provider}: open Settings`);
 }
 const isLocalServer = (c: LlmConfig) => !!c.local || isLocalUrl(c.baseUrl);
+const isOpenAI = (c: LlmConfig) => !c.local && c.api === "openai" && URL.canParse(c.baseUrl) && /^([a-z]+\.)?api\.openai\.com$/.test(new URL(c.baseUrl).hostname);
 const CLAUDE_4_PLUS = /(^|\/)claude-(opus|sonnet|haiku|fable)-\d/;
 const OUTPUT_TOKENS = 16000;
 const LOCAL_OUTPUT_TOKENS = 3000;
@@ -131,6 +133,7 @@ const LOCAL_OUTPUT_TOKENS = 3000;
 function shapeRequest(payload: unknown, c: LlmConfig, seen: Signatures): unknown {
   if (!isRecord(payload)) return undefined;
   if (c.api === "anthropic") return { ...payload, ...(/^claude-(opus|sonnet|fable)-5/.test(c.model) ? { output_config: { effort: "high" } } : {}) };
+  if (isOpenAI(c)) { const { max_output_tokens: _m, ...rest } = payload; return { ...rest, include: ["reasoning.encrypted_content"] }; }
   const { max_completion_tokens: _a, max_tokens: _b, store: _c, ...rest } = payload;
   if (Array.isArray(rest.messages)) rest.messages = withSignatures(rest.messages, seen).map((m: unknown) => (isRecord(m) && Array.isArray(m.content) && m.content.every((p: unknown) => isRecord(p) && p.type === "text") ? { ...m, content: m.content.map((p: { text?: unknown }) => String(p.text ?? "")).join("\n") } : m));
   const max = PROVIDERS[c.provider]?.maxTokens || (CLAUDE_4_PLUS.test(c.model) ? OUTPUT_TOKENS : c.local ? LOCAL_OUTPUT_TOKENS : 0);
@@ -154,12 +157,13 @@ export interface ModelRun {
 }
 export function modelRun(c: LlmConfig): ModelRun {
   const anthropic = c.api === "anthropic";
+  const responses = isOpenAI(c);
   const label = c.local?.label || PROVIDERS[c.provider]?.label || c.provider;
   const model: Model<Api> = {
-    id: c.model, name: c.model, provider: c.provider, api: anthropic ? "anthropic-messages" : "openai-completions", baseUrl: "",
+    id: c.model, name: c.model, provider: c.provider, api: anthropic ? "anthropic-messages" : responses ? "openai-responses" : "openai-completions", baseUrl: "",
     reasoning: false, input: ["text"], cost: NO_COST, contextWindow: 0, maxTokens: OUTPUT_TOKENS,
   };
-  const api = anthropic ? anthropicMessagesApi() : openAICompletionsApi();
+  const api = anthropic ? anthropicMessagesApi() : responses ? openAIResponsesApi() : openAICompletionsApi();
   let last: Wire | undefined;
   const signatures: Signatures = new Map();
   return {
@@ -167,7 +171,7 @@ export function modelRun(c: LlmConfig): ModelRun {
     failure: () => last?.failure(),
     async stream(context, options = {}, retries = 0) {
       const base = c.local ? `http://127.0.0.1:${await ensureSidecar(c.local)}/v1` : c.baseUrl.replace(/\/+$/, "");
-      last = wire(`llm:${c.provider}`, label, anthropic ? "Anthropic" : "LLM", base, c.provider, anthropic ? 600000 : isLocalServer(c) ? 900000 : 180000, anthropic ? async (r) => r : async (r) => keepSignatures(await asEventStream(r), signatures), withoutRefused);
+      last = wire(`llm:${c.provider}`, label, anthropic ? "Anthropic" : "LLM", base, c.provider, anthropic ? 600000 : isLocalServer(c) ? 900000 : 180000, anthropic || responses ? async (r) => r : async (r) => keepSignatures(await asEventStream(r), signatures), withoutRefused);
       const signals = [options.signal, c.signal].filter((s): s is AbortSignal => !!s);
       return api.streamSimple({ ...model, baseUrl: base }, context, {
         ...options,
