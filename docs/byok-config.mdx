@@ -23,7 +23,7 @@ CodeOtter runs a [dual engine](/docs/dual-engine): a language model that writes 
 **Settings → System → Model provider** has one row per engine. Open the settings of the Language model row, pick the provider (Anthropic for Claude), paste the key and save:
 
 - **Claude**: Claude Opus or Sonnet via `ANTHROPIC_API_KEY`.
-- **OpenAI**: GPT-class models via `OPENAI_API_KEY` (default `gpt-6.2-sol`). Any OpenAI model id is passed through unchanged. CodeOtter leaves `temperature` out for GPT-5 and later and o-series models, which refuse it.
+- **OpenAI**: GPT-class models via `OPENAI_API_KEY` (default `gpt-6.2-sol`). Any OpenAI model id is passed through unchanged. CodeOtter leaves `temperature` out for GPT-5 and later and o-series models, which refuse it. Requests to OpenAI itself use its Responses API, because its newer models refuse tools on Chat Completions, and ask OpenAI not to store them (`store: false`). A restricted API key needs write access to Responses. With any other base URL, such as a gateway, CodeOtter uses `/chat/completions`.
 - **Google Gemini**: `gemini-2.5-flash` or `gemini-2.5-pro` via `GEMINI_API_KEY`.
 - **MiniMax**: MiniMax-M3 or MiniMax-M2.5 through the MiniMax API, using the key issued by MiniMax (`MINIMAX_API_KEY`).
 - **OpenRouter**: one `OPENROUTER_API_KEY` for every model OpenRouter routes to, including Claude, OpenAI and MiniMax, on one bill. Use it to switch language model providers without re-entering credentials.

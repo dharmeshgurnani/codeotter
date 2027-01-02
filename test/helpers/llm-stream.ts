@@ -21,3 +21,17 @@ export function openAiStream(pieces: string[], calls: { name: string; arguments:
     { data: "[DONE]" },
   ]);
 }
+
+export function responsesStream(text: string, calls: { name: string; arguments: unknown }[] = [], reasoning = ""): Response {
+  const output: Record<string, unknown>[] = [
+    ...(reasoning ? [{ type: "reasoning", id: "rs_1", summary: [], encrypted_content: reasoning }] : []),
+    ...(text ? [{ type: "message", id: "msg_1", role: "assistant", status: "completed", content: [{ type: "output_text", text, annotations: [] }] }] : []),
+    ...calls.map((call, i) => ({ type: "function_call", id: `fc_${i}`, call_id: `call_${i}_${call.name}`, name: call.name, arguments: JSON.stringify(call.arguments), status: "completed" })),
+  ];
+  const list: Record<string, unknown>[] = [
+    { type: "response.created", response: { id: "resp_1", status: "in_progress", output: [] } },
+    ...output.flatMap((item, output_index) => [{ type: "response.output_item.added", output_index, item }, { type: "response.output_item.done", output_index, item }]),
+    { type: "response.completed", response: { id: "resp_1", status: "completed", output, usage: { input_tokens: 10, output_tokens: 5, total_tokens: 15, input_tokens_details: { cached_tokens: 0 }, output_tokens_details: { reasoning_tokens: 0 } } } },
+  ];
+  return events(list.map((data) => ({ event: String(data.type), data })));
+}
