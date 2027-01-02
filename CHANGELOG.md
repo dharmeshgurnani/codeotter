@@ -4,6 +4,7 @@
 
 ### Changes
 
+- **The self-check recovers when a model cannot call its scoring tool.** When a provider dropped the tool definitions, or the model said `submit_check` was unavailable, the retry repeated the tool instruction and the review failed. The prompt now gives the JSON form of the scores and asks for it, and a submission that skips a finding is told which ones are missing. A check that stays incomplete still fails the review ([Self-check](https://docs.codeotter.io/docs/review-features#self-check), #503).
 - **Reviews with OpenAI's newer models can read the repository.** OpenAI refuses tools on Chat Completions for `gpt-6.2-sol`, `gpt-6.2-astra` and `gpt-6-luna`, so reviews ran without them and the self-check failed with "did not submit a review". Requests to OpenAI itself now use its Responses API. A restricted API key needs write access to Responses. Gateways and other providers keep `/chat/completions` ([Hosted providers](https://docs.codeotter.io/docs/byok-config#hosted-providers), #500).
 - **GitLab is verified against a live server.** The adapter was run end to end against self-managed GitLab CE 19.7.0, so the docs and README no longer call it stub-tested ([GitLab](https://docs.codeotter.io/docs/gitlab), #208).
 
